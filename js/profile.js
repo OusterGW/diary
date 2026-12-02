@@ -8,13 +8,13 @@ async function loadMyProfile() {
   const { data } = await db.from('profiles').select('*').eq('id', currentUser.id).single();
   currentProfile = data || { id: currentUser.id, email: currentUser.email, full_name: currentUser.email, role: 'user' };
   const admin = isAdmin();
-  document.getElementById('addLessonBtn').classList.toggle('hidden', !admin);
-  document.getElementById('adminScheduleBar').classList.toggle('hidden', !admin);
-  document.getElementById('requestHwDayBtn')?.classList.toggle('hidden', admin);
+  document.getElementById('adminHwBar')?.classList.toggle('hidden', !admin);
+  document.getElementById('studentHwBar')?.classList.toggle('hidden', admin);
   document.getElementById('notifToggleBtn')?.classList.toggle('hidden', !admin);
   const reqLabel = document.getElementById('menuItemRequestsLabel');
   if (reqLabel) reqLabel.textContent = admin ? 'Уведомления ДЗ' : 'Запросы ДЗ';
   if (typeof updateRequestsBadges === 'function') updateRequestsBadges();
+  if (typeof renderDayIndicators === 'function') renderDayIndicators();
 }
 
 function renderProfilePage() {

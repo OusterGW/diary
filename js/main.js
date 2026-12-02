@@ -225,6 +225,7 @@ function hideSplash() {
 async function enterApp(user) {
   currentUser = user;
 
+  selectedDay = typeof getTodayWeekday === 'function' ? getTodayWeekday() : 1;
   let restoredPage = 'hw';
   try {
     const savedPage = sessionStorage.getItem('diary_restore_page');
@@ -254,13 +255,18 @@ async function enterApp(user) {
   if (restoredPage !== 'hw') {
     switchPage(restoredPage, false);
   }
+  if (typeof maybePromptNotificationsOnEnter === 'function') {
+    maybePromptNotificationsOnEnter();
+  }
 }
 
 function showAuthScreen() {
   closeTopMenu();
   if (typeof resetHwRequestsState === 'function') resetHwRequestsState();
   document.getElementById('notifToggleBtn')?.classList.add('hidden');
-  document.getElementById('requestHwDayBtn')?.classList.add('hidden');
+  document.getElementById('adminHwBar')?.classList.add('hidden');
+  document.getElementById('studentHwBar')?.classList.add('hidden');
+  document.getElementById('dayAdminReqBanner')?.classList.add('hidden');
   currentUser = null;
   currentProfile = null;
   document.getElementById('appView').classList.add('hidden');

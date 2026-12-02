@@ -1,23 +1,24 @@
 :root {
   --bg: #f2f2f7;
   --surface-solid: #ffffff;
-  --topbar: rgba(242, 242, 247, 0.92);
-  --dock-bg: rgba(255, 255, 255, 0.88);
+  --topbar: rgba(242, 242, 247, 0.84);
+  --dock-bg: rgba(255, 255, 255, 0.82);
   --input-bg: #ffffff;
   --subtle-bg: rgba(118, 118, 128, 0.12);
   --seg-active: #ffffff;
-  --cancelled-bg: rgba(255, 59, 48, 0.09);
-  --window-bg: rgba(142, 142, 147, 0.14);
+  --cancelled-bg: rgba(255, 59, 48, 0.08);
+  --window-bg: rgba(142, 142, 147, 0.12);
   --text: #1c1c1e;
   --muted: #8e8e93;
-  --border: rgba(60, 60, 67, 0.12);
+  --border: rgba(60, 60, 67, 0.1);
   --accent: #007aff;
   --accent-soft: rgba(0, 122, 255, 0.12);
+  --danger-soft: rgba(255, 59, 48, 0.12);
   --green: #34c759;
   --red: #ff3b30;
   --orange: #ff9500;
-  --card-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
-  --dock-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
+  --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 14px rgba(0, 0, 0, 0.03);
+  --dock-shadow: 0 10px 32px rgba(0, 0, 0, 0.11);
   --drag-shadow: 0 16px 38px rgba(0, 0, 0, 0.18);
   --radius: 18px;
   --app-width: 520px;
@@ -30,8 +31,8 @@
   :root:not([data-theme="light"]) {
     --bg: #000000;
     --surface-solid: #1c1c1e;
-    --topbar: rgba(0, 0, 0, 0.9);
-    --dock-bg: rgba(34, 34, 38, 0.9);
+    --topbar: rgba(0, 0, 0, 0.82);
+    --dock-bg: rgba(28, 28, 30, 0.84);
     --input-bg: #2c2c2e;
     --subtle-bg: rgba(118, 118, 128, 0.24);
     --seg-active: #3a3a3c;
@@ -39,9 +40,10 @@
     --window-bg: rgba(142, 142, 147, 0.15);
     --text: #f5f5f7;
     --muted: #98989d;
-    --border: rgba(255, 255, 255, 0.11);
+    --border: rgba(255, 255, 255, 0.1);
     --accent: #0a84ff;
-    --accent-soft: rgba(10, 132, 255, 0.16);
+    --accent-soft: rgba(10, 132, 255, 0.17);
+    --danger-soft: rgba(255, 69, 58, 0.16);
     --green: #30d158;
     --red: #ff453a;
     --orange: #ff9f0a;
@@ -54,8 +56,8 @@
 :root[data-theme="dark"] {
   --bg: #000000;
   --surface-solid: #1c1c1e;
-  --topbar: rgba(0, 0, 0, 0.9);
-  --dock-bg: rgba(34, 34, 38, 0.9);
+  --topbar: rgba(0, 0, 0, 0.82);
+  --dock-bg: rgba(28, 28, 30, 0.84);
   --input-bg: #2c2c2e;
   --subtle-bg: rgba(118, 118, 128, 0.24);
   --seg-active: #3a3a3c;
@@ -63,9 +65,10 @@
   --window-bg: rgba(142, 142, 147, 0.15);
   --text: #f5f5f7;
   --muted: #98989d;
-  --border: rgba(255, 255, 255, 0.11);
+  --border: rgba(255, 255, 255, 0.1);
   --accent: #0a84ff;
-  --accent-soft: rgba(10, 132, 255, 0.16);
+  --accent-soft: rgba(10, 132, 255, 0.17);
+  --danger-soft: rgba(255, 69, 58, 0.16);
   --green: #30d158;
   --red: #ff453a;
   --orange: #ff9f0a;

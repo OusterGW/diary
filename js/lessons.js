@@ -1,5 +1,9 @@
-const today = new Date().getDay();
-let selectedDay = (today >= 1 && today <= 5) ? today : 1;
+function getTodayWeekday() {
+  const d = new Date().getDay();
+  return (d >= 1 && d <= 5) ? d : 1;
+}
+
+let selectedDay = getTodayWeekday();
 let editorType = 'lesson';
 let lessonsCache = [];
 let completedSet = new Set();
@@ -20,7 +24,7 @@ function initDaysBar() {
     const btn = document.createElement('button');
     btn.className = 'day-btn';
     btn.dataset.day = d.id;
-    btn.textContent = d.short;
+    btn.innerHTML = `<span class="day-label">${d.short}</span><span class="day-req-dot hidden"></span>`;
     btn.onclick = () => selectDay(d.id);
     bar.appendChild(btn);
   });
@@ -33,7 +37,7 @@ function updateDaysUI() {
   document.querySelectorAll('#daysBar .day-btn').forEach(btn => {
     btn.classList.toggle('active', Number(btn.dataset.day) === selectedDay);
   });
-  document.getElementById('dayTitle').textContent = DAYS[idx]?.full || 'Понедельник';
+  if (typeof renderDayIndicators === 'function') renderDayIndicators();
 }
 
 function selectDay(dayId) {
@@ -102,9 +106,6 @@ function renderLessons() {
 
     const done = completedSet.has(l.id);
     const photosCount = (l.photo_urls || []).length;
-    const activeReqCount = adminMode && typeof getActiveRequestsForLesson === 'function'
-      ? getActiveRequestsForLesson(l).length
-      : 0;
     const meta = [l.lesson_time, l.teacher].filter(Boolean).map(esc).join(' · ');
 
     return `
@@ -118,7 +119,6 @@ function renderLessons() {
           <div class="lesson-title">
             <span>${esc(l.subject)}</span>
             ${l.is_cancelled ? '<span class="badge red">Отменён</span>' : ''}
-            ${activeReqCount ? `<span class="badge orange">${ICON.bell} ${activeReqCount > 1 ? `Запросы: ${activeReqCount}` : 'Запрос ДЗ'}</span>` : ''}
             ${photosCount ? `<span class="badge blue">${ICON.photoSm} ${photosCount}</span>` : ''}
           </div>
           ${meta ? `<div class="lesson-meta">${meta}</div>` : ''}
@@ -327,7 +327,39 @@ function findTeacherForSubject(rawSubject) {
   return null;
 }
 
-// --- Основное расписание ---
+// --- Основное расписание и очистка ДЗ дня ---
+async function clearCurrentDayHomework() {
+  const dayName = DAYS.find(d => d.id === selectedDay)?.full || 'этот день';
+  const dayLessons = lessonsCache.filter(l => l.day_of_week === selectedDay);
+  const withHw = dayLessons.filter(l => String(l.homework || '').trim() || (l.photo_urls || []).length);
+
+  if (!withHw.length) {
+    showToast(`За этот день (${dayName}) ДЗ и так нет`);
+    return;
+  }
+
+  if (!confirm(`Удалить всё домашнее задание и фото (${dayName})? Уроки в расписании сохранятся.`)) return;
+
+  const btn = document.getElementById('clearDayHwBtn');
+  if (btn) btn.disabled = true;
+
+  try {
+    const { error } = await db
+      .from('lessons')
+      .update({ homework: '', photo_urls: [] })
+      .eq('day_of_week', selectedDay);
+
+    if (error) throw error;
+
+    await loadHwData();
+    showToast(`Всё ДЗ (${dayName}) удалено`);
+  } catch (err) {
+    alert('Ошибка удаления ДЗ: ' + err.message);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 async function saveCurrentDayAsBase() {
   const dayName = DAYS.find(d => d.id === selectedDay)?.full || 'этот день';
   const dayLessons = lessonsCache
@@ -464,7 +496,7 @@ function switchEditorType(type) {
   updateAutoMetaPreview();
 }
 
-function openLessonModal(lessonId, prefill = null) {
+function openLessonModal(lessonId) {
   const l = lessonId ? lessonsCache.find(x => x.id === lessonId) : null;
 
   if (!isAdmin()) {
@@ -488,11 +520,7 @@ function openLessonModal(lessonId, prefill = null) {
       </div>
       <div class="hw-box">${l.homework ? linkifyText(l.homework) : '<span style="color:var(--muted)">Домашнее задание не задано</span>'}</div>
       ${photos ? `<div class="photo-grid">${photos}</div>` : ''}
-      ${!isWinStudent ? '<div id="lessonReqSlot" class="lesson-req-slot"></div>' : ''}
     `;
-    if (!isWinStudent && typeof renderLessonRequestSlot === 'function') {
-      renderLessonRequestSlot(l.id, false);
-    }
     openModal();
     return;
   }
@@ -504,22 +532,8 @@ function openLessonModal(lessonId, prefill = null) {
 
   const dayLessons = lessonsCache.filter(x => x.day_of_week === selectedDay);
   const maxNum = dayLessons.length ? Math.max(...dayLessons.map(x => x.lesson_number)) : 0;
-  const numVal = l ? l.lesson_number : (prefill?.lesson_number || maxNum + 1);
-  const subjVal = l && !isWin ? l.subject : (prefill?.subject || '');
+  const numVal = l ? l.lesson_number : maxNum + 1;
   const idArg = l ? l.id : 'null';
-
-  const activeReqs = l && !isWin && typeof getActiveRequestsForLesson === 'function'
-    ? getActiveRequestsForLesson(l)
-    : [];
-  const reqHintHtml = activeReqs.length ? `
-    <div class="req-admin-hint">
-      <div class="req-admin-hint-title">${ICON.bell}<span>Запрос ДЗ (${activeReqs.length})</span></div>
-      ${activeReqs.slice(0, 3).map(r => `
-        <div>• <b>${esc(safeFullName(r.profiles))}</b>${r.comment ? `: ${esc(r.comment)}` : ''}</div>
-      `).join('')}
-      ${activeReqs.length > 3 ? `<div>И ещё ${activeReqs.length - 3}...</div>` : ''}
-    </div>
-  ` : '';
 
   document.getElementById('modalContent').innerHTML = `
     <div class="modal-head">
@@ -527,7 +541,6 @@ function openLessonModal(lessonId, prefill = null) {
       <button class="close-x" onclick="closeModal()">${ICON.close}</button>
     </div>
     <div class="stack">
-      ${reqHintHtml}
       <div class="segmented" style="--cols:2;">
         <div class="seg-slider" id="editorTypeSlider" style="--idx:${isWin ? 1 : 0};"></div>
         <button type="button" id="edTypeLesson" class="${!isWin ? 'active' : ''}" onclick="switchEditorType('lesson')">Урок</button>
@@ -542,7 +555,7 @@ function openLessonModal(lessonId, prefill = null) {
         <div id="subjFieldWrap" class="field" style="flex:1;">
           <label>Предмет</label>
           <input id="edSubj" list="subjectSuggestions" type="text"
-            value="${esc(subjVal)}"
+            value="${l && !isWin ? esc(l.subject) : ''}"
             placeholder="Введите предмет..." />
         </div>
       </div>
@@ -683,25 +696,8 @@ async function saveLesson(lessonId) {
 
     if (error) throw error;
 
-    let resolvedCount = 0;
-    if (
-      !isWindowLesson(payload)
-      && (payload.homework || (payload.photo_urls && payload.photo_urls.length))
-      && typeof resolveHwRequestsForLesson === 'function'
-    ) {
-      resolvedCount = await resolveHwRequestsForLesson(
-        lessonId,
-        payload.day_of_week,
-        payload.lesson_number,
-        payload.subject
-      );
-    }
-
     closeModal();
     await loadHwData();
-    if (resolvedCount > 0) {
-      showToast(resolvedCount === 1 ? 'ДЗ сохранено · запрос закрыт' : `ДЗ сохранено · закрыто запросов: ${resolvedCount}`);
-    }
   } catch (err) {
     msg.textContent = err.message;
     btn.disabled = false;
