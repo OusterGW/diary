@@ -1,3 +1,4 @@
+// Diary Service Worker v2
 self.addEventListener('install', () => {
   self.skipWaiting();
 });
@@ -27,7 +28,6 @@ self.addEventListener('push', event => {
     icon: './icon.png',
     badge: './icon.png',
     tag: payload.tag || 'diary-hw-request',
-    renotify: true,
     data: {
       url: targetUrl,
       page,

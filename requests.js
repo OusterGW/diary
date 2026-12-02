@@ -164,7 +164,13 @@ async function toggleBrowserNotifPref() {
 
 function shouldFireLocalBrowserNotification() {
   if (!isBrowserNotifEnabled()) return false;
-  // Если на устройстве активен фоновый Web Push через sw.js, серверный push уже покажет уведомление
+  // Когда Web Push настроен и поддерживается браузером, уведомления доставляет sw.js — не дублируем из вкладки
+  const webPushReady = typeof supportsWebPush === 'function'
+    && supportsWebPush()
+    && typeof isWebPushConfigured === 'function'
+    && isWebPushConfigured()
+    && !(typeof pushSchemaMissing !== 'undefined' && pushSchemaMissing);
+  if (webPushReady) return false;
   if (typeof pushSubscribedActive !== 'undefined' && pushSubscribedActive) return false;
   return true;
 }
