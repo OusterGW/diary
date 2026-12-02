@@ -8,6 +8,7 @@ let hwRequestsRealtimeTimer = null;
 let hwRequestsInFlight = 0;
 let hwRequestsSeq = 0;
 let lastHwPollAt = 0;
+const notifiedHwEventKeys = new Set();
 
 const HW_POLL_INTERVAL_MS = 20000;
 const BROWSER_NOTIF_PREF_KEY = 'diary_browser_notif_enabled';
@@ -161,13 +162,26 @@ async function toggleBrowserNotifPref() {
   showToast(next === '1' ? 'Уведомления включены' : 'Уведомления приостановлены');
 }
 
-function fireBrowserNotification(title, body, targetPage = 'requests') {
-  if (!isBrowserNotifEnabled()) return;
+function shouldFireLocalBrowserNotification() {
+  if (!isBrowserNotifEnabled()) return false;
+  // Когда Web Push настроен и поддерживается браузером, уведомления доставляет sw.js — не дублируем из вкладки
+  const webPushReady = typeof supportsWebPush === 'function'
+    && supportsWebPush()
+    && typeof isWebPushConfigured === 'function'
+    && isWebPushConfigured()
+    && !(typeof pushSchemaMissing !== 'undefined' && pushSchemaMissing);
+  if (webPushReady) return false;
+  if (typeof pushSubscribedActive !== 'undefined' && pushSubscribedActive) return false;
+  return true;
+}
+
+function fireBrowserNotification(title, body, targetPage = 'requests', tag = 'diary-hw-request') {
+  if (!shouldFireLocalBrowserNotification()) return;
   try {
     const notif = new Notification(title, {
       body,
       icon: 'icon.png',
-      tag: 'diary-hw-request'
+      tag
     });
     notif.onclick = () => {
       window.focus();
@@ -178,7 +192,7 @@ function fireBrowserNotification(title, body, targetPage = 'requests') {
 }
 
 function fireBrowserHwNotification(newReqs) {
-  if (!newReqs.length || !isBrowserNotifEnabled()) return;
+  if (!newReqs.length || !shouldFireLocalBrowserNotification()) return;
   const first = newReqs[0];
   const dayFull = getDayFullName(first.day_of_week);
   const author = safeFullName(first.profiles);
@@ -188,7 +202,8 @@ function fireBrowserHwNotification(newReqs) {
   const body = newReqs.length === 1
     ? `${author}${first.comment ? `: ${first.comment}` : ''}`
     : newReqs.slice(0, 3).map(r => `${getDayFullName(r.day_of_week)} (${safeFullName(r.profiles)})`).join(', ');
-  fireBrowserNotification(title, body, 'requests');
+  const tag = newReqs.length === 1 ? `diary-hw-req-${first.day_of_week}` : 'diary-hw-req-batch';
+  fireBrowserNotification(title, body, 'requests', tag);
 }
 
 function updateRequestsBadges() {
@@ -326,8 +341,10 @@ async function loadHwRequests(silent = false) {
           !prevMap.has(r.id)
           && r.status === 'pending'
           && r.user_id !== currentUser.id
+          && !notifiedHwEventKeys.has(`${r.id}:pending`)
         );
         if (newPending.length) {
+          newPending.forEach(r => notifiedHwEventKeys.add(`${r.id}:pending`));
           const first = newPending[0];
           const text = newPending.length === 1
             ? `Запрос ДЗ (${getDayFullName(first.day_of_week)}) от ${safeFullName(first.profiles)}`
@@ -338,16 +355,21 @@ async function loadHwRequests(silent = false) {
       } else {
         const newlyDone = rows.filter(r => {
           const prev = prevMap.get(r.id);
-          return r.user_id === currentUser.id && r.status === 'done' && prev && prev.status !== 'done';
+          return r.user_id === currentUser.id
+            && r.status === 'done'
+            && prev
+            && prev.status !== 'done'
+            && !notifiedHwEventKeys.has(`${r.id}:done`);
         });
         if (newlyDone.length) {
+          newlyDone.forEach(r => notifiedHwEventKeys.add(`${r.id}:done`));
           const first = newlyDone[0];
           const dayFull = getDayFullName(first.day_of_week);
           const msg = newlyDone.length === 1
             ? `ДЗ (${dayFull}) обновлено!`
             : `ДЗ по вашим запросам обновлено (${newlyDone.length})`;
           showToast(msg);
-          fireBrowserNotification('ДЗ добавлено', msg, 'hw');
+          fireBrowserNotification('ДЗ добавлено', msg, 'hw', `diary-hw-done-${first.day_of_week}`);
           if (typeof loadHwData === 'function') loadHwData(true);
         }
       }
@@ -437,6 +459,7 @@ function resetHwRequestsState() {
   hwRequestsCache = [];
   hwRequestsLoaded = false;
   hwRequestsSchemaMissing = false;
+  notifiedHwEventKeys.clear();
   updateRequestsBadges();
   renderDayIndicators();
 }

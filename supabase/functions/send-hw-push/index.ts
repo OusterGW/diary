@@ -15,6 +15,18 @@ const DAY_NAMES: Record<number, string> = {
 };
 
 const textEncoder = new TextEncoder();
+const recentDispatches = new Map<string, number>();
+
+function isDuplicateDispatch(key: string, ttlMs = 15000): boolean {
+  const now = Date.now();
+  for (const [k, ts] of recentDispatches) {
+    if (now - ts > ttlMs) recentDispatches.delete(k);
+  }
+  const prev = recentDispatches.get(key);
+  if (prev && now - prev < ttlMs) return true;
+  recentDispatches.set(key, now);
+  return false;
+}
 
 function jsonResponse(body: Record<string, unknown>, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -223,7 +235,9 @@ Deno.serve(async req => {
       day_of_week: number;
       comment?: string;
       status: string;
+      handled_by?: string | null;
     } | null = null;
+    let callerId: string | null = null;
 
     // Режим 1: вызов из Database Webhook
     if (body?.table === 'homework_requests' && body?.record) {
@@ -250,13 +264,14 @@ Deno.serve(async req => {
       const { data: userRes, error: authErr } = await userClient.auth.getUser();
       const caller = userRes?.user;
       if (authErr || !caller) return jsonResponse({ error: 'Invalid user token' }, 401);
+      callerId = caller.id;
 
       const requestId = Number(body?.requestId);
       if (!requestId) return jsonResponse({ error: 'requestId is required' }, 400);
 
       const { data: row, error: rowErr } = await adminClient
         .from('homework_requests')
-        .select('id, user_id, day_of_week, comment, status')
+        .select('id, user_id, day_of_week, comment, status, handled_by')
         .eq('id', requestId)
         .single();
 
@@ -283,6 +298,11 @@ Deno.serve(async req => {
       return jsonResponse({ ok: true, sent: 0 });
     }
 
+    const dedupKey = `${hwRequest.id}:${hwRequest.status}`;
+    if (isDuplicateDispatch(dedupKey)) {
+      return jsonResponse({ ok: true, sent: 0, deduplicated: true });
+    }
+
     const dayName = DAY_NAMES[hwRequest.day_of_week] || 'День';
     let targetUserIds: string[] = [];
     let pushPayload: Record<string, unknown>;
@@ -294,7 +314,10 @@ Deno.serve(async req => {
         adminClient.from('homework_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending')
       ]);
 
-      targetUserIds = (admins || []).map(a => a.id);
+      // Никогда не отправляем push на аккаунт отправителя запроса
+      targetUserIds = (admins || [])
+        .map(a => a.id)
+        .filter(id => id !== hwRequest.user_id && (!callerId || id !== callerId));
       const authorName = (author?.full_name || author?.email || 'Ученик').trim();
       const comment = (hwRequest.comment || '').trim();
 
@@ -303,17 +326,19 @@ Deno.serve(async req => {
         body: comment ? `${authorName}: ${comment}` : `${authorName} просит добавить ДЗ`,
         page: 'requests',
         day: hwRequest.day_of_week,
-        tag: `diary-hw-req-${hwRequest.day_of_week}`,
+        tag: `diary-hw-req-${hwRequest.id}`,
         badgeCount: typeof pendingCount === 'number' ? pendingCount : 1
       };
     } else {
-      targetUserIds = [hwRequest.user_id];
+      const handledBySelf = (hwRequest.handled_by && hwRequest.handled_by === hwRequest.user_id)
+        || (callerId && callerId === hwRequest.user_id);
+      targetUserIds = handledBySelf ? [] : [hwRequest.user_id];
       pushPayload = {
         title: `ДЗ добавлено · ${dayName}`,
         body: 'Админ отметил ваш запрос выполненным',
         page: 'hw',
         day: hwRequest.day_of_week,
-        tag: `diary-hw-done-${hwRequest.day_of_week}`
+        tag: `diary-hw-done-${hwRequest.id}`
       };
     }
 
@@ -323,12 +348,32 @@ Deno.serve(async req => {
 
     const { data: subs, error: subsErr } = await adminClient
       .from('push_subscriptions')
-      .select('endpoint, p256dh, auth')
-      .in('user_id', targetUserIds);
+      .select('id, user_id, endpoint, p256dh, auth, user_agent, updated_at')
+      .in('user_id', targetUserIds)
+      .order('updated_at', { ascending: false });
 
     if (subsErr) throw subsErr;
     if (!subs?.length) {
       return jsonResponse({ ok: true, sent: 0 });
+    }
+
+    // Оставляем только самую свежую подписку для каждой связки (user_id + устройство), чтобы не слать дубли
+    const uniqueSubs: typeof subs = [];
+    const seenDevice = new Set<string>();
+    const seenEndpoint = new Set<string>();
+    const duplicateIds: number[] = [];
+
+    for (const sub of subs) {
+      if (seenEndpoint.has(sub.endpoint)) continue;
+      seenEndpoint.add(sub.endpoint);
+
+      const deviceKey = sub.user_agent ? `${sub.user_id}:${sub.user_agent}` : `${sub.user_id}:${sub.endpoint}`;
+      if (seenDevice.has(deviceKey)) {
+        duplicateIds.push(sub.id);
+        continue;
+      }
+      seenDevice.add(deviceKey);
+      uniqueSubs.push(sub);
     }
 
     const signingKey = await importVapidPrivateKey(vapidPublicKey, vapidPrivateKey);
@@ -337,25 +382,28 @@ Deno.serve(async req => {
     let sent = 0;
 
     const results = await Promise.allSettled(
-      subs.map(sub => sendWebPushMessage(sub, payloadStr, vapidPublicKey, vapidSubject, signingKey))
+      uniqueSubs.map(sub => sendWebPushMessage(sub, payloadStr, vapidPublicKey, vapidSubject, signingKey))
     );
 
     results.forEach((res, idx) => {
       if (res.status === 'fulfilled') {
         if (res.value.ok) sent++;
-        else if (res.value.gone) staleEndpoints.push(subs[idx].endpoint);
+        else if (res.value.gone) staleEndpoints.push(uniqueSubs[idx].endpoint);
       }
     });
 
     if (staleEndpoints.length) {
       await adminClient.from('push_subscriptions').delete().in('endpoint', staleEndpoints);
     }
+    if (duplicateIds.length) {
+      await adminClient.from('push_subscriptions').delete().in('id', duplicateIds);
+    }
 
     return jsonResponse({
       ok: true,
       sent,
-      total: subs.length,
-      cleaned: staleEndpoints.length
+      total: uniqueSubs.length,
+      cleaned: staleEndpoints.length + duplicateIds.length
     });
   } catch (err) {
     return jsonResponse({ error: err instanceof Error ? err.message : 'Internal error' }, 500);

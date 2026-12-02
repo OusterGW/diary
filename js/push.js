@@ -77,8 +77,11 @@ async function ensureServiceWorker() {
   bindServiceWorkerMessages();
   if (!swRegistrationPromise) {
     swRegistrationPromise = navigator.serviceWorker
-      .register('./sw.js', { scope: './' })
-      .then(() => navigator.serviceWorker.ready)
+      .register('./sw.js', { scope: './', updateViaCache: 'none' })
+      .then(reg => {
+        reg.update?.().catch(() => {});
+        return navigator.serviceWorker.ready;
+      })
       .catch(() => null);
   }
   return swRegistrationPromise;
@@ -107,6 +110,8 @@ async function subscribeDeviceToPush() {
       userVisibleOnly: true,
       applicationServerKey: appServerKey
     });
+  } else if (!pushSchemaMissing) {
+    pushSubscribedActive = true;
   }
 
   const json = sub.toJSON();
