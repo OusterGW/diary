@@ -102,6 +102,9 @@ function renderLessons() {
 
     const done = completedSet.has(l.id);
     const photosCount = (l.photo_urls || []).length;
+    const activeReqCount = adminMode && typeof getActiveRequestsForLesson === 'function'
+      ? getActiveRequestsForLesson(l).length
+      : 0;
     const meta = [l.lesson_time, l.teacher].filter(Boolean).map(esc).join(' · ');
 
     return `
@@ -115,6 +118,7 @@ function renderLessons() {
           <div class="lesson-title">
             <span>${esc(l.subject)}</span>
             ${l.is_cancelled ? '<span class="badge red">Отменён</span>' : ''}
+            ${activeReqCount ? `<span class="badge orange">${ICON.bell} ${activeReqCount > 1 ? `Запросы: ${activeReqCount}` : 'Запрос ДЗ'}</span>` : ''}
             ${photosCount ? `<span class="badge blue">${ICON.photoSm} ${photosCount}</span>` : ''}
           </div>
           ${meta ? `<div class="lesson-meta">${meta}</div>` : ''}
@@ -460,11 +464,12 @@ function switchEditorType(type) {
   updateAutoMetaPreview();
 }
 
-function openLessonModal(lessonId) {
+function openLessonModal(lessonId, prefill = null) {
   const l = lessonId ? lessonsCache.find(x => x.id === lessonId) : null;
 
   if (!isAdmin()) {
     if (!l) return;
+    const isWinStudent = isWindowLesson(l);
     const photos = (l.photo_urls || []).map(url => `
       <div class="photo-item">
         <img src="${esc(url)}" onclick="openLightbox('${esc(url)}')" alt="" />
@@ -475,7 +480,7 @@ function openLessonModal(lessonId) {
     document.getElementById('modalContent').innerHTML = `
       <div class="modal-head">
         <div>
-          <h3>${l.lesson_number}. ${esc(isWindowLesson(l) ? 'Нет урока' : l.subject)}</h3>
+          <h3>${l.lesson_number}. ${esc(isWinStudent ? 'Нет урока' : l.subject)}</h3>
           ${meta ? `<div style="font-size:13px; color:var(--muted); margin-top:4px;">${meta}</div>` : ''}
           ${l.is_cancelled ? '<span class="badge red" style="margin-top:6px;">Урока не будет</span>' : ''}
         </div>
@@ -483,7 +488,11 @@ function openLessonModal(lessonId) {
       </div>
       <div class="hw-box">${l.homework ? linkifyText(l.homework) : '<span style="color:var(--muted)">Домашнее задание не задано</span>'}</div>
       ${photos ? `<div class="photo-grid">${photos}</div>` : ''}
+      ${!isWinStudent ? '<div id="lessonReqSlot" class="lesson-req-slot"></div>' : ''}
     `;
+    if (!isWinStudent && typeof renderLessonRequestSlot === 'function') {
+      renderLessonRequestSlot(l.id, false);
+    }
     openModal();
     return;
   }
@@ -495,8 +504,22 @@ function openLessonModal(lessonId) {
 
   const dayLessons = lessonsCache.filter(x => x.day_of_week === selectedDay);
   const maxNum = dayLessons.length ? Math.max(...dayLessons.map(x => x.lesson_number)) : 0;
-  const numVal = l ? l.lesson_number : maxNum + 1;
+  const numVal = l ? l.lesson_number : (prefill?.lesson_number || maxNum + 1);
+  const subjVal = l && !isWin ? l.subject : (prefill?.subject || '');
   const idArg = l ? l.id : 'null';
+
+  const activeReqs = l && !isWin && typeof getActiveRequestsForLesson === 'function'
+    ? getActiveRequestsForLesson(l)
+    : [];
+  const reqHintHtml = activeReqs.length ? `
+    <div class="req-admin-hint">
+      <div class="req-admin-hint-title">${ICON.bell}<span>Запрос ДЗ (${activeReqs.length})</span></div>
+      ${activeReqs.slice(0, 3).map(r => `
+        <div>• <b>${esc(safeFullName(r.profiles))}</b>${r.comment ? `: ${esc(r.comment)}` : ''}</div>
+      `).join('')}
+      ${activeReqs.length > 3 ? `<div>И ещё ${activeReqs.length - 3}...</div>` : ''}
+    </div>
+  ` : '';
 
   document.getElementById('modalContent').innerHTML = `
     <div class="modal-head">
@@ -504,6 +527,7 @@ function openLessonModal(lessonId) {
       <button class="close-x" onclick="closeModal()">${ICON.close}</button>
     </div>
     <div class="stack">
+      ${reqHintHtml}
       <div class="segmented" style="--cols:2;">
         <div class="seg-slider" id="editorTypeSlider" style="--idx:${isWin ? 1 : 0};"></div>
         <button type="button" id="edTypeLesson" class="${!isWin ? 'active' : ''}" onclick="switchEditorType('lesson')">Урок</button>
@@ -518,7 +542,7 @@ function openLessonModal(lessonId) {
         <div id="subjFieldWrap" class="field" style="flex:1;">
           <label>Предмет</label>
           <input id="edSubj" list="subjectSuggestions" type="text"
-            value="${l && !isWin ? esc(l.subject) : ''}"
+            value="${esc(subjVal)}"
             placeholder="Введите предмет..." />
         </div>
       </div>
@@ -659,8 +683,25 @@ async function saveLesson(lessonId) {
 
     if (error) throw error;
 
+    let resolvedCount = 0;
+    if (
+      !isWindowLesson(payload)
+      && (payload.homework || (payload.photo_urls && payload.photo_urls.length))
+      && typeof resolveHwRequestsForLesson === 'function'
+    ) {
+      resolvedCount = await resolveHwRequestsForLesson(
+        lessonId,
+        payload.day_of_week,
+        payload.lesson_number,
+        payload.subject
+      );
+    }
+
     closeModal();
     await loadHwData();
+    if (resolvedCount > 0) {
+      showToast(resolvedCount === 1 ? 'ДЗ сохранено · запрос закрыт' : `ДЗ сохранено · закрыто запросов: ${resolvedCount}`);
+    }
   } catch (err) {
     msg.textContent = err.message;
     btn.disabled = false;

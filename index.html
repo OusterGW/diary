@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" href="icon.png" />
-  <link rel="stylesheet" href="css/theme.css" />
+  <link rel="stylesheet" href="css/themes.css" />
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
@@ -79,7 +79,16 @@
           <img src="icon.png" class="brand-icon" alt="" onerror="this.style.display='none'" />
           <span>Diary</span>
         </div>
-        <button id="themeToggleBtn" class="theme-toggle-btn" onclick="toggleThemeQuick()" aria-label="Сменить тему"></button>
+        <div class="topbar-actions">
+          <button id="notifToggleBtn" class="icon-nav-btn notif-btn hidden" onclick="switchPage('requests')" aria-label="Уведомления о запросах ДЗ" title="Уведомления ДЗ">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+            </svg>
+            <span id="notifBadge" class="notif-badge hidden">0</span>
+          </button>
+          <button id="themeToggleBtn" class="theme-toggle-btn" onclick="toggleThemeQuick()" aria-label="Сменить тему"></button>
+        </div>
       </div>
     </header>
 
@@ -92,6 +101,15 @@
           <path d="M4 20c0-3.87 3.58-7 8-7s8 3.13 8 7"></path>
         </svg>
         <span>Профиль</span>
+      </button>
+      <div class="top-menu-divider"></div>
+      <button id="menuItemRequests" class="top-menu-item" onclick="openPageFromMenu('requests')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+          <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+        </svg>
+        <span id="menuItemRequestsLabel">Запросы ДЗ</span>
+        <span id="menuRequestsBadge" class="menu-badge hidden">0</span>
       </button>
       <div class="top-menu-divider"></div>
       <button id="menuItemBugs" class="top-menu-item" onclick="openPageFromMenu('bugs')">
@@ -116,10 +134,16 @@
         </div>
         <div class="section-head">
           <h2 id="dayTitle">Понедельник</h2>
-          <button id="addLessonBtn" class="btn sm hidden" onclick="openLessonModal(null)">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            <span>Урок</span>
-          </button>
+          <div class="row" style="gap:8px;">
+            <button id="requestHwDayBtn" class="btn secondary sm hidden" onclick="openHwRequestModal()">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              <span>Запросить ДЗ</span>
+            </button>
+            <button id="addLessonBtn" class="btn sm hidden" onclick="openLessonModal(null)">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span>Урок</span>
+            </button>
+          </div>
         </div>
 
         <div id="adminScheduleBar" class="admin-bar hidden">
@@ -158,6 +182,20 @@
           </button>
         </div>
         <div id="bugsList" class="stack"></div>
+      </section>
+
+      <!-- СТРАНИЦА ЗАПРОСЫ ДЗ / УВЕДОМЛЕНИЯ -->
+      <section id="pageRequests" class="hidden">
+        <div class="section-head">
+          <h2 id="requestsPageTitle">Запросы ДЗ</h2>
+          <button id="addRequestBtn" class="btn sm" onclick="openHwRequestModal()">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <span>Запрос</span>
+          </button>
+        </div>
+        <div id="requestsBrowserBanner"></div>
+        <div id="requestsFilterBar" class="hidden" style="margin-bottom: 12px;"></div>
+        <div id="requestsList" class="stack"></div>
       </section>
     </main>
 
@@ -225,7 +263,8 @@
   <script src="js/lessons.js"></script>
   <script src="js/members.js"></script>
   <script src="js/profile.js"></script>
-  <script src="js/bugs.js?v=2"></script>
-  <script src="js/main.js?v=2"></script>
+  <script src="js/bug.js"></script>
+  <script src="js/requests.js"></script>
+  <script src="js/main.js"></script>
 </body>
 </html>

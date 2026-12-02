@@ -12,7 +12,7 @@ function isDarkActive(theme) {
 
 function updateStatusBarAndIcon(theme) {
   const dark = isDarkActive(theme);
-  const color = dark ? '#000000' : '#f5f5f7';
+  const color = dark ? '#000000' : '#f2f2f7';
 
   const oldMeta = document.getElementById('themeColorMeta');
   if (oldMeta) oldMeta.remove();
@@ -149,7 +149,8 @@ function switchPage(page, animate = true) {
     hw: document.getElementById('pageHw'),
     members: document.getElementById('pageMembers'),
     profile: document.getElementById('pageProfile'),
-    bugs: document.getElementById('pageBugs')
+    bugs: document.getElementById('pageBugs'),
+    requests: document.getElementById('pageRequests')
   };
 
   Object.entries(pageMap).forEach(([key, el]) => {
@@ -166,9 +167,11 @@ function switchPage(page, animate = true) {
   document.getElementById('navHw')?.classList.toggle('active', page === 'hw');
   document.getElementById('navMembers')?.classList.toggle('active', page === 'members');
 
-  // Подсветка активного пункта в верхнем меню
+  // Подсветка активного пункта в верхнем меню и колокольчика
   document.getElementById('menuItemProfile')?.classList.toggle('active', page === 'profile');
+  document.getElementById('menuItemRequests')?.classList.toggle('active', page === 'requests');
   document.getElementById('menuItemBugs')?.classList.toggle('active', page === 'bugs');
+  document.getElementById('notifToggleBtn')?.classList.toggle('active', page === 'requests');
 
   const activeEl = pageMap[page];
   if (animate && activeEl) playAnim(activeEl, 'tab-enter');
@@ -180,6 +183,9 @@ function switchPage(page, animate = true) {
     const titleEl = document.getElementById('bugsPageTitle');
     if (titleEl) titleEl.textContent = isSuperAdmin() ? 'Все баги и отзывы' : 'Отправить баг';
     loadBugs(true);
+  } else if (page === 'requests') {
+    if (typeof renderRequestsPage === 'function') renderRequestsPage();
+    if (typeof loadHwRequests === 'function') loadHwRequests(hwRequestsLoaded);
   }
 }
 
@@ -223,7 +229,7 @@ async function enterApp(user) {
   try {
     const savedPage = sessionStorage.getItem('diary_restore_page');
     const savedDay = Number(sessionStorage.getItem('diary_restore_day'));
-    if (savedPage && ['hw', 'members', 'profile', 'bugs'].includes(savedPage)) restoredPage = savedPage;
+    if (savedPage && ['hw', 'members', 'profile', 'bugs', 'requests'].includes(savedPage)) restoredPage = savedPage;
     if (savedDay >= 1 && savedDay <= 5) selectedDay = savedDay;
     sessionStorage.removeItem('diary_restore_page');
     sessionStorage.removeItem('diary_restore_day');
@@ -232,10 +238,15 @@ async function enterApp(user) {
   await loadMyProfile();
   initDaysBar();
   updateDaysUI();
+  await Promise.all([
+    loadMembers(true),
+    typeof loadHwRequests === 'function' ? loadHwRequests(true) : Promise.resolve()
+  ]);
   await loadHwData();
   renderProfilePage();
-  await loadMembers(true);
   if (restoredPage === 'bugs') await loadBugs();
+  if (restoredPage === 'requests' && typeof renderRequestsPage === 'function') renderRequestsPage();
+  if (typeof startHwRequestsPolling === 'function') startHwRequestsPolling();
 
   document.getElementById('authView').classList.add('hidden');
   document.getElementById('appView').classList.remove('hidden');
@@ -247,6 +258,9 @@ async function enterApp(user) {
 
 function showAuthScreen() {
   closeTopMenu();
+  if (typeof resetHwRequestsState === 'function') resetHwRequestsState();
+  document.getElementById('notifToggleBtn')?.classList.add('hidden');
+  document.getElementById('requestHwDayBtn')?.classList.add('hidden');
   currentUser = null;
   currentProfile = null;
   document.getElementById('appView').classList.add('hidden');
