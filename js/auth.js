@@ -76,5 +76,8 @@ async function handleAuthSubmit(e) {
 
 async function signOut() {
   closeModal();
+  if (typeof unsubscribeDeviceFromPush === 'function') {
+    await unsubscribeDeviceFromPush(true);
+  }
   if (db) await db.auth.signOut();
 }

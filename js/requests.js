@@ -80,6 +80,9 @@ async function requestBrowserNotifPermission() {
     const perm = await Notification.requestPermission();
     if (perm === 'granted') {
       localStorage.setItem(BROWSER_NOTIF_PREF_KEY, '1');
+      if (typeof subscribeDeviceToPush === 'function') {
+        await subscribeDeviceToPush().catch(() => {});
+      }
       showToast('Уведомления включены');
     } else if (perm === 'denied') {
       showToast('Уведомления запрещены в настройках браузера');
@@ -99,9 +102,12 @@ function confirmBrowserNotifPrompt() {
   const permPromise = Notification.requestPermission();
   closeModal();
   permPromise
-    .then(perm => {
+    .then(async perm => {
       if (perm === 'granted') {
         localStorage.setItem(BROWSER_NOTIF_PREF_KEY, '1');
+        if (typeof subscribeDeviceToPush === 'function') {
+          await subscribeDeviceToPush().catch(() => {});
+        }
         showToast('Уведомления включены');
       } else if (perm === 'denied') {
         showToast('Уведомления отключены в браузере');
@@ -143,9 +149,14 @@ function maybePromptNotificationsOnEnter() {
   openModal();
 }
 
-function toggleBrowserNotifPref() {
+async function toggleBrowserNotifPref() {
   const next = isBrowserNotifEnabled() ? '0' : '1';
   localStorage.setItem(BROWSER_NOTIF_PREF_KEY, next);
+  if (next === '1' && typeof subscribeDeviceToPush === 'function') {
+    await subscribeDeviceToPush().catch(() => {});
+  } else if (next === '0' && typeof unsubscribeDeviceFromPush === 'function') {
+    await unsubscribeDeviceFromPush(false).catch(() => {});
+  }
   renderRequestsBanner();
   showToast(next === '1' ? 'Уведомления включены' : 'Уведомления приостановлены');
 }
@@ -459,7 +470,10 @@ async function createHwRequest({ dayOfWeek, comment = '' }) {
   };
 
   hwRequestsSeq++;
-  const { error } = await db.from('homework_requests').insert([payload]);
+  const { data: insertedRows, error } = await db
+    .from('homework_requests')
+    .insert([payload])
+    .select('id');
   if (error) {
     if (isMissingRequestsTableError(error)) {
       hwRequestsSchemaMissing = true;
@@ -468,6 +482,9 @@ async function createHwRequest({ dayOfWeek, comment = '' }) {
     throw error;
   }
 
+  if (typeof triggerHwPushNotification === 'function') {
+    triggerHwPushNotification(insertedRows?.[0]?.id);
+  }
   await loadHwRequests(true);
   if (currentPage === 'requests') renderRequestsPage();
 }
@@ -489,6 +506,9 @@ async function resolveHwRequestsForDay(dayOfWeek) {
     return 0;
   }
 
+  if (typeof triggerHwPushNotification === 'function') {
+    ids.forEach(id => triggerHwPushNotification(id));
+  }
   await loadHwRequests(true);
   showToast('Запрос ДЗ отмечен выполненным');
   return ids.length;
@@ -523,6 +543,9 @@ async function updateHwRequestStatus(reqId, newStatus) {
     return;
   }
 
+  if (newStatus === 'done' && typeof triggerHwPushNotification === 'function') {
+    triggerHwPushNotification(reqId);
+  }
   showToast(`Статус: ${(HW_REQUEST_STATUSES[newStatus] || HW_REQUEST_STATUSES.pending).label}`);
 }
 
@@ -643,6 +666,18 @@ function renderRequestsBanner() {
   const banner = document.getElementById('requestsBrowserBanner');
   if (!banner) return;
 
+  if (typeof isIosDevice === 'function' && isIosDevice() && typeof isStandalonePwa === 'function' && !isStandalonePwa()) {
+    banner.innerHTML = `
+      <div class="req-banner">
+        <div>
+          <div class="req-banner-text"><strong>Push-уведомления на iPhone</strong></div>
+          <div class="req-banner-sub">Нажмите «Поделиться» → «На экран «Домой»» и откройте Diary с иконки, чтобы получать уведомления при закрытом приложении.</div>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
   if (!('Notification' in window) || Notification.permission === 'denied') {
     banner.innerHTML = '';
     return;
@@ -652,9 +687,9 @@ function renderRequestsBanner() {
     banner.innerHTML = `
       <div class="req-banner">
         <div>
-          <div class="req-banner-text"><strong>Уведомления браузера</strong></div>
+          <div class="req-banner-text"><strong>Push-уведомления</strong></div>
           <div class="req-banner-sub">${isAdmin()
-            ? 'Мгновенно сообщат о новых запросах ДЗ'
+            ? 'Будут приходить о новых запросах ДЗ даже при закрытом приложении'
             : 'Сообщат, когда админы добавят ДЗ'}</div>
         </div>
         <button type="button" class="btn sm" onclick="requestBrowserNotifPermission()">Включить</button>
@@ -664,11 +699,26 @@ function renderRequestsBanner() {
   }
 
   const enabled = isBrowserNotifEnabled();
+  const vapidReady = typeof isWebPushConfigured === 'function' ? isWebPushConfigured() : false;
+  const schemaMissing = typeof pushSchemaMissing !== 'undefined' && pushSchemaMissing;
+  const subscribed = typeof pushSubscribedActive !== 'undefined' && pushSubscribedActive;
+
+  let subText = enabled ? 'Оповещения приходят автоматически' : 'Сейчас отображаются только внутри приложения';
+  if (enabled) {
+    if (!vapidReady) {
+      subText = 'В браузере включены. Укажите VAPID_PUBLIC_KEY в js/config.js для push при закрытом приложении';
+    } else if (schemaMissing) {
+      subText = 'Выполните sql/push_subscriptions.sql в Supabase для push при закрытом приложении';
+    } else if (subscribed) {
+      subText = 'Активны — работают на этом устройстве даже при закрытом приложении';
+    }
+  }
+
   banner.innerHTML = `
     <div class="req-banner">
       <div>
         <div class="req-banner-text">Уведомления: <strong>${enabled ? 'включены' : 'выключены'}</strong></div>
-        <div class="req-banner-sub">${enabled ? 'Оповещения приходят автоматически' : 'Сейчас отображаются только внутри приложения'}</div>
+        <div class="req-banner-sub">${subText}</div>
       </div>
       <button type="button" class="btn secondary sm" onclick="toggleBrowserNotifPref()">${enabled ? 'Выключить' : 'Включить'}</button>
     </div>

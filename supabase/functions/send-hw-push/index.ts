@@ -1,0 +1,363 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-webhook-secret',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS'
+};
+
+const DAY_NAMES: Record<number, string> = {
+  1: 'Понедельник',
+  2: 'Вторник',
+  3: 'Среда',
+  4: 'Четверг',
+  5: 'Пятница'
+};
+
+const textEncoder = new TextEncoder();
+
+function jsonResponse(body: Record<string, unknown>, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+  });
+}
+
+function base64UrlEncode(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function base64UrlDecode(str: string): Uint8Array {
+  const pad = '='.repeat((4 - (str.length % 4)) % 4);
+  const b64 = (str + pad).replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    out[i] = bin.charCodeAt(i);
+  }
+  return out;
+}
+
+function padTo32(bytes: Uint8Array): Uint8Array {
+  if (bytes.length === 32) return bytes;
+  if (bytes.length > 32) return bytes.slice(bytes.length - 32);
+  const out = new Uint8Array(32);
+  out.set(bytes, 32 - bytes.length);
+  return out;
+}
+
+function concatBytes(...arrays: Uint8Array[]): Uint8Array {
+  const total = arrays.reduce((sum, a) => sum + a.length, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const a of arrays) {
+    out.set(a, offset);
+    offset += a.length;
+  }
+  return out;
+}
+
+async function importVapidPrivateKey(vapidPublicB64: string, vapidPrivateB64: string): Promise<CryptoKey> {
+  const pubRaw = base64UrlDecode(vapidPublicB64.trim());
+  if (pubRaw.length !== 65 || pubRaw[0] !== 0x04) {
+    throw new Error('Invalid VAPID_PUBLIC_KEY format (expected 65-byte uncompressed P-256 key)');
+  }
+  const privRaw = padTo32(base64UrlDecode(vapidPrivateB64.trim()));
+  const jwk: JsonWebKey = {
+    kty: 'EC',
+    crv: 'P-256',
+    x: base64UrlEncode(pubRaw.slice(1, 33)),
+    y: base64UrlEncode(pubRaw.slice(33, 65)),
+    d: base64UrlEncode(privRaw),
+    ext: true
+  };
+  return crypto.subtle.importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+}
+
+async function createVapidJwt(endpoint: string, subject: string, signingKey: CryptoKey): Promise<string> {
+  const audience = new URL(endpoint).origin;
+  const header = base64UrlEncode(textEncoder.encode(JSON.stringify({ typ: 'JWT', alg: 'ES256' })));
+  const payload = base64UrlEncode(textEncoder.encode(JSON.stringify({
+    aud: audience,
+    exp: Math.floor(Date.now() / 1000) + 12 * 3600,
+    sub: subject
+  })));
+  const unsigned = `${header}.${payload}`;
+  const sig = new Uint8Array(
+    await crypto.subtle.sign(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      signingKey,
+      textEncoder.encode(unsigned)
+    )
+  );
+  return `${unsigned}.${base64UrlEncode(sig)}`;
+}
+
+async function encryptWebPushPayload(p256dhB64: string, authB64: string, payloadJson: string): Promise<Uint8Array> {
+  const uaPubRaw = base64UrlDecode(p256dhB64);
+  const authSecret = base64UrlDecode(authB64);
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+
+  const asKeyPair = await crypto.subtle.generateKey(
+    { name: 'ECDH', namedCurve: 'P-256' },
+    true,
+    ['deriveBits']
+  );
+  const asPubRaw = new Uint8Array(await crypto.subtle.exportKey('raw', asKeyPair.publicKey));
+  const uaPubKey = await crypto.subtle.importKey(
+    'raw',
+    uaPubRaw,
+    { name: 'ECDH', namedCurve: 'P-256' },
+    false,
+    []
+  );
+
+  const sharedSecret = new Uint8Array(
+    await crypto.subtle.deriveBits(
+      { name: 'ECDH', public: uaPubKey },
+      asKeyPair.privateKey,
+      256
+    )
+  );
+
+  const ikmKey = await crypto.subtle.importKey('raw', sharedSecret, 'HKDF', false, ['deriveBits']);
+  const keyInfo = concatBytes(textEncoder.encode('WebPush: info\0'), uaPubRaw, asPubRaw);
+  const ikm = await crypto.subtle.deriveBits(
+    { name: 'HKDF', hash: 'SHA-256', salt: authSecret, info: keyInfo },
+    ikmKey,
+    256
+  );
+
+  const prkKey = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
+  const cekBits = await crypto.subtle.deriveBits(
+    { name: 'HKDF', hash: 'SHA-256', salt, info: textEncoder.encode('Content-Encoding: aes128gcm\0') },
+    prkKey,
+    128
+  );
+  const nonce = new Uint8Array(
+    await crypto.subtle.deriveBits(
+      { name: 'HKDF', hash: 'SHA-256', salt, info: textEncoder.encode('Content-Encoding: nonce\0') },
+      prkKey,
+      96
+    )
+  );
+
+  const paddedPlaintext = concatBytes(textEncoder.encode(payloadJson), Uint8Array.of(2));
+  const aesKey = await crypto.subtle.importKey('raw', cekBits, 'AES-GCM', false, ['encrypt']);
+  const encrypted = new Uint8Array(
+    await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, aesKey, paddedPlaintext)
+  );
+
+  const header = new Uint8Array(21 + asPubRaw.length);
+  header.set(salt, 0);
+  new DataView(header.buffer).setUint32(16, 4096, false);
+  header[20] = asPubRaw.length;
+  header.set(asPubRaw, 21);
+
+  return concatBytes(header, encrypted);
+}
+
+async function sendWebPushMessage(
+  sub: { endpoint: string; p256dh: string; auth: string },
+  payloadJson: string,
+  vapidPublicB64: string,
+  vapidSubject: string,
+  signingKey: CryptoKey
+): Promise<{ ok: boolean; status: number; gone: boolean }> {
+  const jwt = await createVapidJwt(sub.endpoint, vapidSubject, signingKey);
+  const body = await encryptWebPushPayload(sub.p256dh, sub.auth, payloadJson);
+
+  const res = await fetch(sub.endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `vapid t=${jwt}, k=${vapidPublicB64}`,
+      TTL: '86400',
+      Urgency: 'high',
+      'Content-Encoding': 'aes128gcm',
+      'Content-Type': 'application/octet-stream'
+    },
+    body
+  });
+
+  return {
+    ok: res.ok,
+    status: res.status,
+    gone: res.status === 404 || res.status === 410
+  };
+}
+
+Deno.serve(async req => {
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { headers: corsHeaders });
+  }
+  if (req.method !== 'POST') {
+    return jsonResponse({ error: 'Method not allowed' }, 405);
+  }
+
+  try {
+    const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
+    const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY') || '';
+    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+    const vapidPublicKey = (Deno.env.get('VAPID_PUBLIC_KEY') || '').trim();
+    const vapidPrivateKey = (Deno.env.get('VAPID_PRIVATE_KEY') || '').trim();
+    const vapidSubject = (Deno.env.get('VAPID_SUBJECT') || 'mailto:admin@example.com').trim();
+    const webhookSecret = Deno.env.get('PUSH_WEBHOOK_SECRET') || '';
+
+    if (!supabaseUrl || !serviceRoleKey) {
+      return jsonResponse({ error: 'Missing Supabase server env vars' }, 500);
+    }
+    if (!vapidPublicKey || !vapidPrivateKey) {
+      return jsonResponse({ error: 'Missing VAPID_PUBLIC_KEY or VAPID_PRIVATE_KEY secrets' }, 500);
+    }
+
+    const adminClient = createClient(supabaseUrl, serviceRoleKey);
+    const body = await req.json().catch(() => ({}));
+
+    let hwRequest: {
+      id: number;
+      user_id: string;
+      day_of_week: number;
+      comment?: string;
+      status: string;
+    } | null = null;
+
+    // Режим 1: вызов из Database Webhook
+    if (body?.table === 'homework_requests' && body?.record) {
+      const incomingSecret = req.headers.get('x-webhook-secret') || '';
+      const authHeader = req.headers.get('authorization') || '';
+      const isServiceAuth = authHeader === `Bearer ${serviceRoleKey}`;
+      const isSecretValid = webhookSecret && incomingSecret === webhookSecret;
+
+      if (!isServiceAuth && !isSecretValid) {
+        return jsonResponse({ error: 'Unauthorized webhook call' }, 401);
+      }
+      if (body.type === 'UPDATE' && body.old_record?.status === body.record.status) {
+        return jsonResponse({ ok: true, sent: 0 });
+      }
+      hwRequest = body.record;
+    } else {
+      // Режим 2: вызов от авторизованного клиента через supabase.functions.invoke
+      const authHeader = req.headers.get('authorization') || '';
+      if (!authHeader) return jsonResponse({ error: 'Unauthorized' }, 401);
+
+      const userClient = createClient(supabaseUrl, supabaseAnonKey || serviceRoleKey, {
+        global: { headers: { Authorization: authHeader } }
+      });
+      const { data: userRes, error: authErr } = await userClient.auth.getUser();
+      const caller = userRes?.user;
+      if (authErr || !caller) return jsonResponse({ error: 'Invalid user token' }, 401);
+
+      const requestId = Number(body?.requestId);
+      if (!requestId) return jsonResponse({ error: 'requestId is required' }, 400);
+
+      const { data: row, error: rowErr } = await adminClient
+        .from('homework_requests')
+        .select('id, user_id, day_of_week, comment, status')
+        .eq('id', requestId)
+        .single();
+
+      if (rowErr || !row) return jsonResponse({ error: 'Request not found' }, 404);
+
+      const { data: callerProfile } = await adminClient
+        .from('profiles')
+        .select('role')
+        .eq('id', caller.id)
+        .single();
+
+      const callerIsAdmin = callerProfile?.role === 'admin' || callerProfile?.role === 'super_admin';
+      if (row.status === 'pending' && row.user_id !== caller.id && !callerIsAdmin) {
+        return jsonResponse({ error: 'Forbidden' }, 403);
+      }
+      if (row.status === 'done' && !callerIsAdmin) {
+        return jsonResponse({ error: 'Forbidden' }, 403);
+      }
+
+      hwRequest = row;
+    }
+
+    if (!hwRequest || (hwRequest.status !== 'pending' && hwRequest.status !== 'done')) {
+      return jsonResponse({ ok: true, sent: 0 });
+    }
+
+    const dayName = DAY_NAMES[hwRequest.day_of_week] || 'День';
+    let targetUserIds: string[] = [];
+    let pushPayload: Record<string, unknown>;
+
+    if (hwRequest.status === 'pending') {
+      const [{ data: admins }, { data: author }, { count: pendingCount }] = await Promise.all([
+        adminClient.from('profiles').select('id').in('role', ['admin', 'super_admin']),
+        adminClient.from('profiles').select('full_name, email').eq('id', hwRequest.user_id).single(),
+        adminClient.from('homework_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending')
+      ]);
+
+      targetUserIds = (admins || []).map(a => a.id);
+      const authorName = (author?.full_name || author?.email || 'Ученик').trim();
+      const comment = (hwRequest.comment || '').trim();
+
+      pushPayload = {
+        title: `Запрос ДЗ · ${dayName}`,
+        body: comment ? `${authorName}: ${comment}` : `${authorName} просит добавить ДЗ`,
+        page: 'requests',
+        day: hwRequest.day_of_week,
+        tag: `diary-hw-req-${hwRequest.day_of_week}`,
+        badgeCount: typeof pendingCount === 'number' ? pendingCount : 1
+      };
+    } else {
+      targetUserIds = [hwRequest.user_id];
+      pushPayload = {
+        title: `ДЗ добавлено · ${dayName}`,
+        body: 'Админ отметил ваш запрос выполненным',
+        page: 'hw',
+        day: hwRequest.day_of_week,
+        tag: `diary-hw-done-${hwRequest.day_of_week}`
+      };
+    }
+
+    if (!targetUserIds.length) {
+      return jsonResponse({ ok: true, sent: 0 });
+    }
+
+    const { data: subs, error: subsErr } = await adminClient
+      .from('push_subscriptions')
+      .select('endpoint, p256dh, auth')
+      .in('user_id', targetUserIds);
+
+    if (subsErr) throw subsErr;
+    if (!subs?.length) {
+      return jsonResponse({ ok: true, sent: 0 });
+    }
+
+    const signingKey = await importVapidPrivateKey(vapidPublicKey, vapidPrivateKey);
+    const payloadStr = JSON.stringify(pushPayload);
+    const staleEndpoints: string[] = [];
+    let sent = 0;
+
+    const results = await Promise.allSettled(
+      subs.map(sub => sendWebPushMessage(sub, payloadStr, vapidPublicKey, vapidSubject, signingKey))
+    );
+
+    results.forEach((res, idx) => {
+      if (res.status === 'fulfilled') {
+        if (res.value.ok) sent++;
+        else if (res.value.gone) staleEndpoints.push(subs[idx].endpoint);
+      }
+    });
+
+    if (staleEndpoints.length) {
+      await adminClient.from('push_subscriptions').delete().in('endpoint', staleEndpoints);
+    }
+
+    return jsonResponse({
+      ok: true,
+      sent,
+      total: subs.length,
+      cleaned: staleEndpoints.length
+    });
+  } catch (err) {
+    return jsonResponse({ error: err instanceof Error ? err.message : 'Internal error' }, 500);
+  }
+});

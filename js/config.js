@@ -1,6 +1,9 @@
 const SUPABASE_URL = 'https://cvjobvwcnuiplvwmvewv.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_IUujdNZtYjJNoGhrtgabHQ_70qDfFys';
 
+// Публичный VAPID-ключ для Web Push (iPhone PWA / браузеры).
+const VAPID_PUBLIC_KEY = 'BLBsRw5AxJq7lJZ9-WrF_p7_NNqlKn8T6FLY7uZOYgtgAwdI7KF9BjCF-kBQoFihEbCpIGsyNYBkh3iS-2oFfBE';
+
 const DAYS = [
   { id: 1, short: 'Пн', full: 'Понедельник' },
   { id: 2, short: 'Вт', full: 'Вторник' },

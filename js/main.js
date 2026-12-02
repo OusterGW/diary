@@ -234,6 +234,17 @@ async function enterApp(user) {
     if (savedDay >= 1 && savedDay <= 5) selectedDay = savedDay;
     sessionStorage.removeItem('diary_restore_page');
     sessionStorage.removeItem('diary_restore_day');
+
+    const urlParams = new URLSearchParams(location.search || '');
+    const paramPage = urlParams.get('page');
+    const paramDay = Number(urlParams.get('day'));
+    if (paramDay >= 1 && paramDay <= 5) selectedDay = paramDay;
+    if (paramPage && ['hw', 'members', 'profile', 'bugs', 'requests'].includes(paramPage)) {
+      restoredPage = paramPage;
+    }
+    if ((paramPage || urlParams.get('day')) && typeof history !== 'undefined' && history.replaceState) {
+      history.replaceState(null, '', location.pathname);
+    }
   } catch (e) {}
 
   await loadMyProfile();
@@ -248,6 +259,11 @@ async function enterApp(user) {
   if (restoredPage === 'bugs') await loadBugs();
   if (restoredPage === 'requests' && typeof renderRequestsPage === 'function') renderRequestsPage();
   if (typeof startHwRequestsPolling === 'function') startHwRequestsPolling();
+  if (typeof syncPushSubscriptionIfEnabled === 'function') {
+    syncPushSubscriptionIfEnabled().then(() => {
+      if (currentPage === 'requests' && typeof renderRequestsBanner === 'function') renderRequestsBanner();
+    });
+  }
 
   document.getElementById('authView').classList.add('hidden');
   document.getElementById('appView').classList.remove('hidden');
@@ -263,6 +279,7 @@ async function enterApp(user) {
 function showAuthScreen() {
   closeTopMenu();
   if (typeof resetHwRequestsState === 'function') resetHwRequestsState();
+  if (typeof resetPushState === 'function') resetPushState();
   document.getElementById('notifToggleBtn')?.classList.add('hidden');
   document.getElementById('adminHwBar')?.classList.add('hidden');
   document.getElementById('studentHwBar')?.classList.add('hidden');
