@@ -181,13 +181,21 @@ function resetPushState() {
   pushSubscribedActive = false;
 }
 
-function triggerHwPushNotification(requestId) {
-  if (!db || !requestId || !isWebPushConfigured()) return;
+function invokePushFunction(body) {
+  if (!db || !isWebPushConfigured()) return;
   try {
     Promise.resolve(
-      db.functions.invoke('send-hw-push', {
-        body: { requestId }
-      })
+      db.functions.invoke('send-hw-push', { body })
     ).catch(() => {});
   } catch (e) {}
+}
+
+function triggerHwPushNotification(requestId) {
+  if (!requestId) return;
+  invokePushFunction({ requestId });
+}
+
+function triggerLessonHwPush(lessonId, isUpdate = false) {
+  if (!lessonId) return;
+  invokePushFunction({ type: 'lesson_hw', lessonId, isUpdate });
 }

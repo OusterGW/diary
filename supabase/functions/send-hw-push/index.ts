@@ -229,6 +229,130 @@ Deno.serve(async req => {
     const adminClient = createClient(supabaseUrl, serviceRoleKey);
     const body = await req.json().catch(() => ({}));
 
+    const signingKeyPromise = importVapidPrivateKey(vapidPublicKey, vapidPrivateKey);
+
+    async function dispatchPushToSubscriptions(
+      subs: Array<{ id: number; user_id: string; endpoint: string; p256dh: string; auth: string; user_agent?: string }>,
+      pushPayload: Record<string, unknown>
+    ) {
+      if (!subs.length) return { sent: 0, total: 0, cleaned: 0 };
+
+      // Оставляем только самую свежую подписку для каждой связки (user_id + устройство), чтобы не слать дубли
+      const uniqueSubs: typeof subs = [];
+      const seenDevice = new Set<string>();
+      const seenEndpoint = new Set<string>();
+      const duplicateIds: number[] = [];
+
+      for (const sub of subs) {
+        if (seenEndpoint.has(sub.endpoint)) continue;
+        seenEndpoint.add(sub.endpoint);
+
+        const deviceKey = sub.user_agent ? `${sub.user_id}:${sub.user_agent}` : `${sub.user_id}:${sub.endpoint}`;
+        if (seenDevice.has(deviceKey)) {
+          duplicateIds.push(sub.id);
+          continue;
+        }
+        seenDevice.add(deviceKey);
+        uniqueSubs.push(sub);
+      }
+
+      const signingKey = await signingKeyPromise;
+      const payloadStr = JSON.stringify(pushPayload);
+      const staleEndpoints: string[] = [];
+      let sent = 0;
+
+      const results = await Promise.allSettled(
+        uniqueSubs.map(sub => sendWebPushMessage(sub, payloadStr, vapidPublicKey, vapidSubject, signingKey))
+      );
+
+      results.forEach((res, idx) => {
+        if (res.status === 'fulfilled') {
+          if (res.value.ok) sent++;
+          else if (res.value.gone) staleEndpoints.push(uniqueSubs[idx].endpoint);
+        }
+      });
+
+      if (staleEndpoints.length) {
+        await adminClient.from('push_subscriptions').delete().in('endpoint', staleEndpoints);
+      }
+      if (duplicateIds.length) {
+        await adminClient.from('push_subscriptions').delete().in('id', duplicateIds);
+      }
+
+      return { sent, total: uniqueSubs.length, cleaned: staleEndpoints.length + duplicateIds.length };
+    }
+
+    // Режим 3: уведомление всем пользователям о добавленном или обновлённом ДЗ по предмету
+    if (body?.type === 'lesson_hw') {
+      const authHeader = req.headers.get('authorization') || '';
+      if (!authHeader) return jsonResponse({ error: 'Unauthorized' }, 401);
+
+      const userClient = createClient(supabaseUrl, supabaseAnonKey || serviceRoleKey, {
+        global: { headers: { Authorization: authHeader } }
+      });
+      const { data: userRes, error: authErr } = await userClient.auth.getUser();
+      const caller = userRes?.user;
+      if (authErr || !caller) return jsonResponse({ error: 'Invalid user token' }, 401);
+
+      const { data: callerProfile } = await adminClient
+        .from('profiles')
+        .select('role')
+        .eq('id', caller.id)
+        .single();
+
+      const callerIsAdmin = callerProfile?.role === 'admin' || callerProfile?.role === 'super_admin';
+      if (!callerIsAdmin) return jsonResponse({ error: 'Forbidden' }, 403);
+
+      const lessonId = Number(body?.lessonId);
+      if (!lessonId) return jsonResponse({ error: 'lessonId is required' }, 400);
+
+      const { data: lesson, error: lessonErr } = await adminClient
+        .from('lessons')
+        .select('id, day_of_week, subject, homework, photo_urls')
+        .eq('id', lessonId)
+        .single();
+
+      if (lessonErr || !lesson) return jsonResponse({ error: 'Lesson not found' }, 404);
+
+      const hwText = String(lesson.homework || '').trim();
+      const photosCount = Array.isArray(lesson.photo_urls) ? lesson.photo_urls.length : 0;
+      if (!hwText && !photosCount) {
+        return jsonResponse({ ok: true, sent: 0 });
+      }
+
+      if (isDuplicateDispatch(`lesson:${lesson.id}:${hwText}:${photosCount}`, 5000)) {
+        return jsonResponse({ ok: true, sent: 0, deduplicated: true });
+      }
+
+      const dayName = DAY_NAMES[lesson.day_of_week] || 'День';
+      const isUpdate = Boolean(body?.isUpdate);
+      const title = isUpdate
+        ? `Обновлено ДЗ по предмету «${lesson.subject}»`
+        : `Новое ДЗ по предмету «${lesson.subject}»`;
+
+      let preview = hwText.replace(/\s+/g, ' ');
+      if (preview.length > 90) preview = preview.slice(0, 87) + '...';
+      const bodyText = preview
+        ? `${dayName}: ${preview}`
+        : `${dayName}: добавлены фото (${photosCount})`;
+
+      const { data: subs, error: subsErr } = await adminClient
+        .from('push_subscriptions')
+        .select('id, user_id, endpoint, p256dh, auth, user_agent, updated_at')
+        .neq('user_id', caller.id)
+        .order('updated_at', { ascending: false });
+
+      if (subsErr) throw subsErr;
+      const stats = await dispatchPushToSubscriptions(subs || [], {
+        title,
+        body: bodyText,
+        page: 'hw',
+        day: lesson.day_of_week,
+        tag: `diary-lesson-hw-${lesson.id}`
+      });
+      return jsonResponse({ ok: true, ...stats });
+    }
+
     let hwRequest: {
       id: number;
       user_id: string;
@@ -357,54 +481,8 @@ Deno.serve(async req => {
       return jsonResponse({ ok: true, sent: 0 });
     }
 
-    // Оставляем только самую свежую подписку для каждой связки (user_id + устройство), чтобы не слать дубли
-    const uniqueSubs: typeof subs = [];
-    const seenDevice = new Set<string>();
-    const seenEndpoint = new Set<string>();
-    const duplicateIds: number[] = [];
-
-    for (const sub of subs) {
-      if (seenEndpoint.has(sub.endpoint)) continue;
-      seenEndpoint.add(sub.endpoint);
-
-      const deviceKey = sub.user_agent ? `${sub.user_id}:${sub.user_agent}` : `${sub.user_id}:${sub.endpoint}`;
-      if (seenDevice.has(deviceKey)) {
-        duplicateIds.push(sub.id);
-        continue;
-      }
-      seenDevice.add(deviceKey);
-      uniqueSubs.push(sub);
-    }
-
-    const signingKey = await importVapidPrivateKey(vapidPublicKey, vapidPrivateKey);
-    const payloadStr = JSON.stringify(pushPayload);
-    const staleEndpoints: string[] = [];
-    let sent = 0;
-
-    const results = await Promise.allSettled(
-      uniqueSubs.map(sub => sendWebPushMessage(sub, payloadStr, vapidPublicKey, vapidSubject, signingKey))
-    );
-
-    results.forEach((res, idx) => {
-      if (res.status === 'fulfilled') {
-        if (res.value.ok) sent++;
-        else if (res.value.gone) staleEndpoints.push(uniqueSubs[idx].endpoint);
-      }
-    });
-
-    if (staleEndpoints.length) {
-      await adminClient.from('push_subscriptions').delete().in('endpoint', staleEndpoints);
-    }
-    if (duplicateIds.length) {
-      await adminClient.from('push_subscriptions').delete().in('id', duplicateIds);
-    }
-
-    return jsonResponse({
-      ok: true,
-      sent,
-      total: uniqueSubs.length,
-      cleaned: staleEndpoints.length + duplicateIds.length
-    });
+    const stats = await dispatchPushToSubscriptions(subs, pushPayload);
+    return jsonResponse({ ok: true, ...stats });
   } catch (err) {
     return jsonResponse({ error: err instanceof Error ? err.message : 'Internal error' }, 500);
   }

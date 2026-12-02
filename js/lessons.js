@@ -690,14 +690,29 @@ async function saveLesson(lessonId) {
   btn.textContent = 'Сохранение...';
 
   try {
-    const { error } = lessonId
-      ? await db.from('lessons').update(payload).eq('id', lessonId)
-      : await db.from('lessons').insert([payload]);
+    const prevHw = String(existing?.homework || '').trim();
+    const prevPhotos = existing?.photo_urls || [];
+    const hadHwBefore = Boolean(prevHw || prevPhotos.length);
+    const newHw = String(payload.homework || '').trim();
+    const newPhotos = payload.photo_urls || [];
+    const hasNewContent = !isWindowLesson(payload) && Boolean(newHw || newPhotos.length);
+    const hwChanged = newHw !== prevHw || JSON.stringify(newPhotos) !== JSON.stringify(prevPhotos);
 
-    if (error) throw error;
+    let savedLessonId = lessonId;
+    if (lessonId) {
+      const { error } = await db.from('lessons').update(payload).eq('id', lessonId);
+      if (error) throw error;
+    } else {
+      const { data: inserted, error } = await db.from('lessons').insert([payload]).select('id').single();
+      if (error) throw error;
+      savedLessonId = inserted?.id || null;
+    }
 
     closeModal();
     await loadHwData();
+    if (hasNewContent && hwChanged && savedLessonId && typeof triggerLessonHwPush === 'function') {
+      triggerLessonHwPush(savedLessonId, hadHwBefore);
+    }
   } catch (err) {
     msg.textContent = err.message;
     btn.disabled = false;
