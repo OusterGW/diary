@@ -10,8 +10,8 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" href="icon.png" />
-  <link rel="stylesheet" href="css/themes.css?v=3" />
-  <link rel="stylesheet" href="css/styles.css?v=3" />
+  <link rel="stylesheet" href="css/themes.css?v=5" />
+  <link rel="stylesheet" href="css/styles.css?v=5" />
 </head>
 <body>
 
@@ -124,6 +124,15 @@
         </svg>
         <span>Отправить баг</span>
       </button>
+      <div class="top-menu-divider"></div>
+      <button id="menuItemAbout" class="top-menu-item" onclick="openPageFromMenu('about')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9"></circle>
+          <line x1="12" y1="11" x2="12" y2="16"></line>
+          <circle cx="12" cy="8" r="0.6" fill="currentColor"></circle>
+        </svg>
+        <span>О приложении</span>
+      </button>
     </div>
 
     <main class="container">
@@ -205,6 +214,114 @@
         <div id="requestsFilterBar" class="hidden" style="margin-bottom: 12px;"></div>
         <div id="requestsList" class="stack"></div>
       </section>
+
+      <!-- СТРАНИЦА О ПРИЛОЖЕНИИ -->
+      <section id="pageAbout" class="hidden">
+        <div class="stack about-stack">
+          <div class="about-hero">
+            <div class="about-app-icon">
+              <img src="icon.png" alt="Diary" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" />
+              <div class="about-app-icon-svg" style="display:none;" aria-hidden="true">
+                <svg viewBox="0 0 64 64" fill="none">
+                  <defs>
+                    <linearGradient id="diaryIconGrad" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+                      <stop offset="0%" stop-color="#0a84ff"></stop>
+                      <stop offset="100%" stop-color="#5e5ce6"></stop>
+                    </linearGradient>
+                  </defs>
+                  <rect width="64" height="64" rx="16" fill="url(#diaryIconGrad)"></rect>
+                  <rect x="14" y="16" width="36" height="34" rx="8" fill="#ffffff" fill-opacity="0.96"></rect>
+                  <path d="M14 24h36" stroke="#0a84ff" stroke-opacity="0.2" stroke-width="2"></path>
+                  <rect x="22" y="11" width="4" height="9" rx="2" fill="#ffffff"></rect>
+                  <rect x="38" y="11" width="4" height="9" rx="2" fill="#ffffff"></rect>
+                  <path d="M23 36l6 6 12-12" stroke="#0a84ff" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"></path>
+                </svg>
+              </div>
+            </div>
+            <h2 class="about-app-name">Diary</h2>
+            <p class="about-app-sub">Школьный дневник класса: расписание, ДЗ и мгновенные уведомления</p>
+            <div class="about-pills">
+              <span class="badge blue">PWA · iOS &amp; Web</span>
+              <span class="badge green">Web Push</span>
+            </div>
+          </div>
+
+          <div class="about-group">
+            <div class="about-row">
+              <div class="about-row-icon blue">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="16 18 22 12 16 6"></polyline>
+                  <polyline points="8 6 2 12 8 18"></polyline>
+                </svg>
+              </div>
+              <div class="about-row-body">
+                <div class="about-row-label">Разработчик</div>
+                <div class="about-row-value">OusterGW</div>
+              </div>
+            </div>
+
+            <a class="about-row about-link" href="https://oustergw.github.io/diary/" target="_blank" rel="noopener noreferrer">
+              <div class="about-row-icon green">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="9"></circle>
+                  <line x1="3" y1="12" x2="21" y2="12"></line>
+                  <path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18z"></path>
+                </svg>
+              </div>
+              <div class="about-row-body">
+                <div class="about-row-label">Сайт</div>
+                <div class="about-row-value">oustergw.github.io/diary</div>
+              </div>
+              <span class="about-chevron" aria-hidden="true">›</span>
+            </a>
+
+            <a class="about-row about-link" href="https://github.com/OusterGW/diary" target="_blank" rel="noopener noreferrer">
+              <div class="about-row-icon dark">
+                <svg viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M12 2C6.48 2 2 6.58 2 12.23c0 4.52 2.87 8.36 6.84 9.71.5.1.68-.22.68-.49 0-.24-.01-1.04-.01-1.89-2.78.62-3.37-1.21-3.37-1.21-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.62.07-.62 1 .07 1.53 1.05 1.53 1.05.9 1.57 2.35 1.12 2.92.85.09-.66.35-1.12.64-1.38-2.22-.26-4.56-1.14-4.56-5.06 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.27 2.75 1.05A9.3 9.3 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.32 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.93-2.34 4.8-4.57 5.05.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.81 0 .27.18.59.69.49A10.22 10.22 0 0 0 22 12.23C22 6.58 17.52 2 12 2z"></path>
+                </svg>
+              </div>
+              <div class="about-row-body">
+                <div class="about-row-label">GitHub (исходный код)</div>
+                <div class="about-row-value">github.com/OusterGW/diary</div>
+              </div>
+              <span class="about-chevron" aria-hidden="true">›</span>
+            </a>
+          </div>
+
+          <div class="about-company-card">
+            <div class="company-emblem" aria-hidden="true">
+              <svg viewBox="0 0 64 64" fill="none">
+                <defs>
+                  <linearGradient id="companyGrad" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#1c1c1e"></stop>
+                    <stop offset="55%" stop-color="#2c3e75"></stop>
+                    <stop offset="100%" stop-color="#0a84ff"></stop>
+                  </linearGradient>
+                </defs>
+                <rect width="64" height="64" rx="18" fill="url(#companyGrad)"></rect>
+                <!-- Кольцо команды вокруг одного человека -->
+                <circle cx="32" cy="32" r="20" stroke="#ffffff" stroke-opacity="0.28" stroke-width="2.5" stroke-dasharray="18 6"></circle>
+                <circle cx="32" cy="24" r="5.5" fill="#ffffff"></circle>
+                <path d="M21.5 42c0-5.4 4.7-9.2 10.5-9.2S42.5 36.6 42.5 42" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round"></path>
+                <circle cx="48" cy="17" r="3" fill="#ffd60a"></circle>
+              </svg>
+            </div>
+            <div class="company-info">
+              <div class="company-kicker">Студия разработки</div>
+              <div class="company-name">One Team - One Man</div>
+              <div class="company-tagline">Один человек — целая команда: от идеи до живого сервиса.</div>
+            </div>
+          </div>
+
+          <div class="about-note-card">
+            <div class="about-note-title">От разработчика</div>
+            <p class="about-note-text">
+              Этот дневник создавался с простой целью — чтобы домашние задания, изменения в расписании и фото из класса всегда были под рукой за пару нажатий, без бесконечного скролла чатов. Спасибо всем, кто пользуется приложением и помогает делать его лучше каждый день!
+            </p>
+          </div>
+        </div>
+      </section>
     </main>
 
     <!-- НИЖНЯЯ НАВИГАЦИЯ (2 ВКЛАДКИ) -->
@@ -274,6 +391,6 @@
   <script src="js/bug.js?v=4"></script>
   <script src="js/push.js?v=4"></script>
   <script src="js/requests.js?v=4"></script>
-  <script src="js/main.js?v=4"></script>
+  <script src="js/main.js?v=5"></script>
 </body>
 </html>

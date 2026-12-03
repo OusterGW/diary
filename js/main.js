@@ -150,7 +150,8 @@ function switchPage(page, animate = true) {
     members: document.getElementById('pageMembers'),
     profile: document.getElementById('pageProfile'),
     bugs: document.getElementById('pageBugs'),
-    requests: document.getElementById('pageRequests')
+    requests: document.getElementById('pageRequests'),
+    about: document.getElementById('pageAbout')
   };
 
   Object.entries(pageMap).forEach(([key, el]) => {
@@ -171,6 +172,7 @@ function switchPage(page, animate = true) {
   document.getElementById('menuItemProfile')?.classList.toggle('active', page === 'profile');
   document.getElementById('menuItemRequests')?.classList.toggle('active', page === 'requests');
   document.getElementById('menuItemBugs')?.classList.toggle('active', page === 'bugs');
+  document.getElementById('menuItemAbout')?.classList.toggle('active', page === 'about');
   document.getElementById('notifToggleBtn')?.classList.toggle('active', page === 'requests');
 
   const activeEl = pageMap[page];
@@ -230,7 +232,7 @@ async function enterApp(user) {
   try {
     const savedPage = sessionStorage.getItem('diary_restore_page');
     const savedDay = Number(sessionStorage.getItem('diary_restore_day'));
-    if (savedPage && ['hw', 'members', 'profile', 'bugs', 'requests'].includes(savedPage)) restoredPage = savedPage;
+    if (savedPage && ['hw', 'members', 'profile', 'bugs', 'requests', 'about'].includes(savedPage)) restoredPage = savedPage;
     if (savedDay >= 1 && savedDay <= 5) selectedDay = savedDay;
     sessionStorage.removeItem('diary_restore_page');
     sessionStorage.removeItem('diary_restore_day');
@@ -239,7 +241,7 @@ async function enterApp(user) {
     const paramPage = urlParams.get('page');
     const paramDay = Number(urlParams.get('day'));
     if (paramDay >= 1 && paramDay <= 5) selectedDay = paramDay;
-    if (paramPage && ['hw', 'members', 'profile', 'bugs', 'requests'].includes(paramPage)) {
+    if (paramPage && ['hw', 'members', 'profile', 'bugs', 'requests', 'about'].includes(paramPage)) {
       restoredPage = paramPage;
     }
     if ((paramPage || urlParams.get('day')) && typeof history !== 'undefined' && history.replaceState) {
