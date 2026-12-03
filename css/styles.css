@@ -949,6 +949,7 @@ textarea { resize: vertical; min-height: 86px; }
   cursor: pointer;
 }
 .toggle-row input { width: auto; accent-color: var(--red); }
+.toggle-row.silent-toggle input { accent-color: var(--accent); }
 
 /* Лайтбокс */
 .lightbox {

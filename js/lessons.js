@@ -480,6 +480,7 @@ function switchEditorType(type) {
 
   document.getElementById('subjFieldWrap')?.classList.toggle('hidden', isWin);
   document.getElementById('cancelFieldWrap')?.classList.toggle('hidden', isWin);
+  document.getElementById('silentHwWrap')?.classList.toggle('hidden', isWin);
   document.getElementById('photosFieldWrap')?.classList.toggle('hidden', isWin);
 
   const hwLabel = document.getElementById('hwLabel');
@@ -572,6 +573,13 @@ function openLessonModal(lessonId) {
         <span>Урока не будет (отменён)</span>
       </label>
 
+      ${isSuperAdmin() ? `
+        <label id="silentHwWrap" class="toggle-row silent-toggle">
+          <input id="edSilentHw" type="checkbox" />
+          <span>Бесшумно (не отправлять уведомление)</span>
+        </label>
+      ` : ''}
+
       <div id="photosFieldWrap" class="field">
         <label>Фотографии к ДЗ</label>
         <div id="edPhotoGrid" class="photo-grid"></div>
@@ -634,6 +642,7 @@ async function saveLesson(lessonId) {
   msg.textContent = '';
 
   const existing = lessonId ? lessonsCache.find(x => x.id === lessonId) : null;
+  const silentHw = isSuperAdmin() && Boolean(document.getElementById('edSilentHw')?.checked);
   const day_of_week = existing ? existing.day_of_week : selectedDay;
   const lesson_number = parseInt(document.getElementById('edNum').value, 10) || 1;
   const lesson_time = LESSON_TIMES[lesson_number] || '';
@@ -710,8 +719,12 @@ async function saveLesson(lessonId) {
 
     closeModal();
     await loadHwData();
-    if (hasNewContent && hwChanged && savedLessonId && typeof triggerLessonHwPush === 'function') {
-      triggerLessonHwPush(savedLessonId, hadHwBefore);
+    if (hasNewContent && hwChanged && savedLessonId) {
+      if (silentHw) {
+        showToast('ДЗ сохранено бесшумно');
+      } else if (typeof triggerLessonHwPush === 'function') {
+        triggerLessonHwPush(savedLessonId, hadHwBefore);
+      }
     }
   } catch (err) {
     msg.textContent = err.message;
