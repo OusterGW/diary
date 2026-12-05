@@ -142,14 +142,13 @@ function playAnim(el, cls) {
 }
 
 function openModal() {
-  closeTopMenu();
   const backdrop = document.getElementById('modalBackdrop');
-  const modal = document.getElementById('modalContent');
-  if (modal) modal.scrollTop = 0;
-  if (backdrop) {
-    backdrop.classList.add('open');
-    document.body.style.overflow = 'hidden';
+  const modal = backdrop?.querySelector('.modal');
+  if (modal) {
+    modal.style.transition = '';
+    modal.style.transform = '';
   }
+  backdrop?.classList.add('open');
 }
 
 function closeModal() {
@@ -200,7 +199,6 @@ function openLightbox(url) {
   lb.style.backgroundColor = '';
   lb.classList.remove('hidden');
   lb.classList.add('open');
-  triggerIosHaptic();
 }
 
 function closeLightbox() {
@@ -253,7 +251,6 @@ function closeLightbox() {
           lbState = { scale: 2.2, x: 0, y: 0 };
         }
         applyTransform(true);
-        triggerIosHaptic();
         lastTap = 0;
         return;
       }
@@ -712,53 +709,6 @@ async function initApp() {
   });
 })();
 
-const IS_IOS_PLATFORM = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-
-if (IS_IOS_PLATFORM) {
-  document.documentElement.classList.add('is-ios');
-}
-
-const triggerIosHaptic = (() => {
-  if (!IS_IOS_PLATFORM) return () => {};
-
-  let labelEl = null;
-  let lastFire = 0;
-
-  function ensureSwitch() {
-    if (labelEl && document.body.contains(labelEl)) return labelEl;
-    const label = document.createElement('label');
-    label.setAttribute('aria-hidden', 'true');
-    // Должен быть в пределах viewport (не -9999px) и с opacity > 0, иначе Safari не запускает Taptic Engine
-    label.style.cssText = 'position:fixed;top:0;left:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1;overflow:hidden;';
-    const input = document.createElement('input');
-    input.type = 'checkbox';
-    input.setAttribute('switch', '');
-    label.appendChild(input);
-    document.body.appendChild(label);
-    labelEl = label;
-    return labelEl;
-  }
-
-  return function fire() {
-    const now = performance.now();
-    if (now - lastFire < 45) return;
-    lastFire = now;
-    try {
-      ensureSwitch().click();
-    } catch (e) {}
-  };
-})();
-
-// Срабатывает в момент касания (pointerdown) — так iOS гарантированно разрешает Taptic Engine
-if (IS_IOS_PLATFORM) {
-  document.addEventListener('pointerdown', e => {
-    if (e.target.closest('.day-btn, .nav-btn, .check-btn, .ios-switch, .segmented button, .member-crown-btn, .btn, .top-menu-item')) {
-      triggerIosHaptic();
-    }
-  }, { passive: true });
-}
-
 // Синхронизация тактильного пульса с 1.4s циклом градиентной загрузки на iOS
 (function syncSplashGradientHaptic() {
   if (!IS_IOS_PLATFORM) return;
@@ -769,7 +719,6 @@ if (IS_IOS_PLATFORM) {
   // Первый импульс в пике первой волны (700мс = 50% от 1.4s), далее каждые 1400мс
   const startTimer = setTimeout(() => {
     if (splash.classList.contains('hidden')) return;
-    triggerIosHaptic();
     pulses++;
 
     const interval = setInterval(() => {
@@ -777,7 +726,6 @@ if (IS_IOS_PLATFORM) {
         clearInterval(interval);
         return;
       }
-      triggerIosHaptic();
       pulses++;
     }, 1400);
   }, 700);
@@ -786,7 +734,6 @@ if (IS_IOS_PLATFORM) {
   const obs = new MutationObserver(() => {
     if (splash.classList.contains('hidden')) {
       clearTimeout(startTimer);
-      triggerIosHaptic();
       obs.disconnect();
     }
   });
@@ -797,7 +744,6 @@ if (IS_IOS_PLATFORM) {
 if (IS_IOS_PLATFORM) {
   document.addEventListener('click', e => {
     if (e.target.closest('.day-btn, .nav-btn, .check-btn, .ios-switch, .segmented button, .member-crown-btn')) {
-      triggerIosHaptic();
     }
   }, { passive: true });
 }

@@ -1211,12 +1211,12 @@ textarea {
   max-height: 88vh;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  background: var(--surface-solid);
   border-radius: 26px 26px 0 0;
   padding: 12px 18px calc(22px + var(--safe-bottom));
   box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.28);
-  transform: translate3d(0, 100%, 0);
   transition: transform 0.36s var(--ease-spring, var(--ease-ios));
+  background: var(--surface-solid) !important;
+  transform: translate3d(0, 100%, 0);
 }
 
 .modal::before {
@@ -1232,7 +1232,7 @@ textarea {
 }
 
 .modal-backdrop.open .modal {
-  transform: translate3d(0, 0, 0);
+  transform: translate3d(0, 0, 0) !important;
 }
 
 /* Липкая шапка шторки с заголовком по центру и крестиком справа */
@@ -2861,8 +2861,12 @@ html.is-ios #splashView {
 }
 
 /* Убираем все тени в приложении */
-*,
+*:not(.bottom-nav):not(.lesson-card.dragging),
 *::before,
 *::after {
   box-shadow: none !important;
+}
+
+.bottom-nav {
+  box-shadow: var(--dock-shadow, 0 10px 30px rgba(0, 0, 0, 0.22)) !important;
 }
