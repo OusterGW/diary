@@ -9,6 +9,14 @@ if (IS_IOS_PLATFORM) {
   document.documentElement.classList.add('is-ios');
 }
 
+// Выносим модальное окно из #appView в body, чтобы transform: scale() на фоне работал без багов на iOS
+document.addEventListener('DOMContentLoaded', () => {
+  const backdrop = document.getElementById('modalBackdrop');
+  if (backdrop && backdrop.parentElement !== document.body) {
+    document.body.appendChild(backdrop);
+  }
+});
+
 // --- Тема ---
 const darkMedia = window.matchMedia('(prefers-color-scheme: dark)');
 
