@@ -141,7 +141,7 @@ html.is-ios #splashView {
 /* Toast */
 .toast {
   position: fixed;
-  top: calc(14px + var(--safe-top));
+  top: calc(14px + var(--safe-top, 0px));
   left: 50%;
   z-index: 95;
   transform: translate3d(-50%, -24px, 0);
@@ -154,7 +154,7 @@ html.is-ios #splashView {
   font-size: 13px;
   font-weight: 600;
   border: 1px solid var(--border);
-  transition: transform 0.26s var(--ease-ios), opacity 0.22s ease;
+  transition: transform 0.26s var(--ease-ios, ease), opacity 0.22s ease;
   max-width: calc(100vw - 32px);
   text-align: center;
 }
@@ -170,7 +170,7 @@ html.is-ios #splashView {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: calc(20px + var(--safe-top)) 20px calc(20px + var(--safe-bottom));
+  padding: calc(20px + var(--safe-top, 0px)) 20px calc(20px + var(--safe-bottom, 0px));
 }
 
 .auth-card {
@@ -180,7 +180,7 @@ html.is-ios #splashView {
   border: 0.5px solid var(--border);
   border-radius: 26px;
   padding: 26px;
-  animation: tabEnter 0.28s var(--ease-ios);
+  animation: tabEnter 0.28s var(--ease-ios, ease);
 }
 
 .auth-brand {
@@ -221,7 +221,7 @@ html.is-ios #splashView {
   color: var(--text);
   font-size: 13px;
   line-height: 1.45;
-  animation: tabEnter 0.22s var(--ease-ios);
+  animation: tabEnter 0.22s var(--ease-ios, ease);
 }
 
 .auth-notice svg {
@@ -240,7 +240,7 @@ html.is-ios #splashView {
   position: sticky;
   top: 0;
   z-index: 20;
-  padding-top: var(--safe-top);
+  padding-top: var(--safe-top, 0px);
   background: var(--topbar);
   backdrop-filter: saturate(180%) blur(22px);
   -webkit-backdrop-filter: saturate(180%) blur(22px);
@@ -249,7 +249,7 @@ html.is-ios #splashView {
 
 .topbar-inner {
   width: 100%;
-  max-width: var(--app-width);
+  max-width: var(--app-width, 520px);
   margin: 0 auto;
   padding: 10px 16px;
   display: grid;
@@ -293,7 +293,7 @@ html.is-ios #splashView {
   justify-content: center;
   cursor: pointer;
   padding: 0;
-  transition: transform 0.18s var(--ease-ios), background-color 0.2s ease, color 0.2s ease;
+  transition: transform 0.18s var(--ease-ios, ease), background-color 0.2s ease, color 0.2s ease;
 }
 
 .theme-toggle-btn:active {
@@ -305,12 +305,13 @@ html.is-ios #splashView {
   height: 19px;
 }
 
-/* Нижняя навигация (единственный элемент с постоянной тенью) */
+/* Нижняя навигация (плавающий таб-бар с тенью) */
 .bottom-nav-wrap {
-  position: fixed;
+  position: fixed !important;
   left: 0;
   right: 0;
-  bottom: calc(14px + var(--safe-bottom));
+  bottom: calc(14px + var(--safe-bottom, 0px)) !important;
+  top: auto !important;
   z-index: 30;
   display: flex;
   justify-content: center;
@@ -343,7 +344,7 @@ html.is-ios #splashView {
   border-radius: 999px;
   background: var(--accent-soft);
   transform: translate3d(calc(var(--idx, 0) * 100%), 0, 0);
-  transition: transform 0.36s var(--ease-spring), opacity 0.2s ease;
+  transition: transform 0.42s cubic-bezier(0.34, 1.42, 0.64, 1), opacity 0.2s ease;
   will-change: transform;
   pointer-events: none;
 }
@@ -367,7 +368,7 @@ html.is-ios #splashView {
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
-  transition: color 0.18s ease, transform 0.14s var(--ease-ios);
+  transition: color 0.18s ease, transform 0.14s var(--ease-ios, ease);
 }
 
 .nav-btn:active {
@@ -386,9 +387,9 @@ html.is-ios #splashView {
 /* Контейнер */
 .container {
   width: 100%;
-  max-width: var(--app-width);
+  max-width: var(--app-width, 520px);
   margin: 0 auto;
-  padding: 16px 16px calc(98px + var(--safe-bottom));
+  padding: 16px 16px calc(98px + var(--safe-bottom, 0px));
   flex: 1;
 }
 
@@ -412,7 +413,7 @@ html.is-ios #splashView {
   border-radius: 10px;
   background: var(--seg-active);
   transform: translate3d(calc(var(--idx, 0) * 100%), 0, 0);
-  transition: transform 0.36s var(--ease-spring), opacity 0.2s ease;
+  transition: transform 0.42s cubic-bezier(0.34, 1.42, 0.64, 1), opacity 0.2s ease;
   will-change: transform;
   pointer-events: none;
 }
@@ -495,7 +496,7 @@ html.is-ios #splashView {
   border-radius: 9px;
   background: var(--seg-active);
   transform: translate3d(calc(var(--idx, 0) * 100%), 0, 0);
-  transition: transform 0.36s var(--ease-spring), opacity 0.2s ease;
+  transition: transform 0.42s cubic-bezier(0.34, 1.42, 0.64, 1), opacity 0.2s ease;
   will-change: transform;
   pointer-events: none;
 }
@@ -639,7 +640,7 @@ textarea {
   font-weight: 600;
   cursor: pointer;
   flex-shrink: 0;
-  transition: transform 0.14s var(--ease-ios), opacity 0.18s ease;
+  transition: transform 0.14s var(--ease-ios, ease), opacity 0.18s ease;
 }
 
 .photo-input-del:active {
@@ -665,7 +666,7 @@ textarea {
   cursor: pointer;
   background: var(--accent);
   color: #fff;
-  transition: transform 0.14s var(--ease-ios), opacity 0.18s ease, background-color 0.18s ease;
+  transition: transform 0.14s var(--ease-ios, ease), opacity 0.18s ease, background-color 0.18s ease;
 }
 
 .btn:active {
@@ -731,11 +732,11 @@ textarea {
   gap: 12px;
   background: var(--surface-solid);
   border: 0.5px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius, 18px);
   padding: 13px 14px;
   cursor: pointer;
   user-select: none;
-  transition: transform 0.16s var(--ease-ios), opacity 0.2s ease, background-color 0.2s ease;
+  transition: transform 0.16s var(--ease-ios, ease), opacity 0.2s ease, background-color 0.2s ease;
 }
 
 .lesson-card:active {
@@ -805,7 +806,7 @@ textarea {
 }
 
 .drag-placeholder {
-  border-radius: var(--radius);
+  border-radius: var(--radius, 18px);
   background: var(--subtle-bg);
   border: 1.5px dashed var(--accent);
   opacity: 0.55;
@@ -848,7 +849,7 @@ textarea {
   cursor: pointer;
   padding: 0;
   color: #fff;
-  transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.16s var(--ease-ios);
+  transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.16s var(--ease-ios, ease);
 }
 
 .check-btn:active {
@@ -1050,7 +1051,7 @@ textarea {
   justify-content: center;
   cursor: pointer;
   padding: 0;
-  transition: transform 0.14s var(--ease-ios), background-color 0.18s ease, color 0.18s ease;
+  transition: transform 0.14s var(--ease-ios, ease), background-color 0.18s ease, color 0.18s ease;
 }
 
 .member-crown-btn:active {
@@ -1088,7 +1089,7 @@ textarea {
   justify-content: center;
   cursor: pointer;
   padding: 0;
-  transition: transform 0.16s var(--ease-ios), opacity 0.18s ease;
+  transition: transform 0.16s var(--ease-ios, ease), opacity 0.18s ease;
 }
 
 .profile-logout-btn:active {
@@ -1161,31 +1162,16 @@ textarea {
   touch-action: pan-y;
   overscroll-behavior: contain;
   width: 100%;
-  max-width: var(--app-width);
+  max-width: var(--app-width, 520px);
   max-height: 85dvh;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   background: var(--surface-solid);
   border-top: 0.5px solid var(--border);
   border-radius: 26px 26px 0 0;
-  /* Убираем верхний padding у .modal, чтобы sticky-шапка прилипала строго к верху */
-  padding: 0 18px calc(22px + var(--safe-bottom));
+  padding: 0 18px calc(22px + var(--safe-bottom, 0px));
   transform: translate3d(0, 100%, 0);
-  transition: transform 0.36s var(--ease-spring, var(--ease-ios));
-}
-
-
-
-:root[data-anim-depth="off"] .modal:not(.dragging) {
-  transition: transform 0.22s ease-out;
-}
-
-.modal.dragging,
-.modal-backdrop.dragging {
-  transition: none !important;
-  transition-duration: 0s !important;
-  transition-property: none !important;
-  will-change: transform;
+  transition: transform 0.42s cubic-bezier(0.32, 1.18, 0.45, 1);
 }
 
 .modal::before {
@@ -1194,6 +1180,14 @@ textarea {
 
 .modal-backdrop.open .modal {
   transform: translate3d(0, 0, 0);
+}
+
+.modal.dragging,
+.modal-backdrop.dragging {
+  transition: none !important;
+  transition-duration: 0s !important;
+  transition-property: none !important;
+  will-change: transform;
 }
 
 .modal-head {
@@ -1205,7 +1199,6 @@ textarea {
   grid-template-columns: 32px 1fr 32px;
   align-items: center;
   gap: 8px;
-  /* Расширяем фон шапки на всю ширину шторки и добавляем место сверху под пилюлю */
   margin: 0 -18px 14px;
   padding: 20px 18px 14px;
   border-bottom: 0.5px solid var(--border);
@@ -1332,7 +1325,7 @@ textarea {
   color: var(--muted);
   background: var(--surface-solid);
   border: 0.5px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius, 18px);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1351,6 +1344,7 @@ textarea {
   color: var(--green);
 }
 
+/* Чекбоксы */
 .toggle-row {
   display: flex;
   align-items: center;
@@ -1433,7 +1427,7 @@ textarea {
 .lightbox img {
   transform-origin: center center;
   will-change: transform;
-  transition: transform 0.22s var(--ease-ios);
+  transition: transform 0.22s var(--ease-ios, ease);
   max-width: 94vw;
   max-height: 86vh;
   border-radius: 14px;
@@ -1453,7 +1447,7 @@ textarea {
   justify-content: center;
   cursor: pointer;
   padding: 0;
-  transition: transform 0.18s var(--ease-ios), background-color 0.2s ease;
+  transition: transform 0.18s var(--ease-ios, ease), background-color 0.2s ease;
 }
 
 .icon-nav-btn:active {
@@ -1484,8 +1478,8 @@ textarea {
 
 .top-menu {
   position: fixed;
-  top: calc(56px + var(--safe-top));
-  left: max(16px, calc((100vw - var(--app-width)) / 2 + 16px));
+  top: calc(56px + var(--safe-top, 0px));
+  left: max(16px, calc((100vw - var(--app-width, 520px)) / 2 + 16px));
   z-index: 45;
   width: 224px;
   padding: 6px;
@@ -1499,7 +1493,7 @@ textarea {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: transform 0.3s var(--ease-spring), opacity 0.2s ease, visibility 0.2s ease;
+  transition: transform 0.3s var(--ease-spring, ease), opacity 0.2s ease, visibility 0.2s ease;
 }
 
 .top-menu.open {
@@ -1834,7 +1828,7 @@ textarea {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: transform 0.12s var(--ease-ios), background-color 0.16s ease;
+  transition: transform 0.12s var(--ease-ios, ease), background-color 0.16s ease;
 }
 
 .req-chip:active {
@@ -2212,7 +2206,7 @@ textarea {
   transform: translate3d(100%, 0, 0);
   visibility: hidden;
   pointer-events: none;
-  transition: transform 0.32s var(--ease-ios), visibility 0.32s ease;
+  transition: transform 0.32s var(--ease-ios, ease), visibility 0.32s ease;
   will-change: transform;
   display: flex;
   flex-direction: column;
@@ -2236,7 +2230,7 @@ textarea {
   position: sticky;
   top: 0;
   z-index: 5;
-  padding-top: var(--safe-top);
+  padding-top: var(--safe-top, 0px);
   background: var(--topbar);
   backdrop-filter: saturate(180%) blur(22px);
   -webkit-backdrop-filter: saturate(180%) blur(22px);
@@ -2245,7 +2239,7 @@ textarea {
 
 .slide-topbar-inner {
   width: 100%;
-  max-width: var(--app-width);
+  max-width: var(--app-width, 520px);
   margin: 0 auto;
   padding: 10px 16px;
   display: grid;
@@ -2301,9 +2295,9 @@ textarea {
 
 .slide-body {
   width: 100%;
-  max-width: var(--app-width);
+  max-width: var(--app-width, 520px);
   margin: 0 auto;
-  padding: 16px 16px calc(36px + var(--safe-bottom));
+  padding: 16px 16px calc(36px + var(--safe-bottom, 0px));
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -2384,7 +2378,7 @@ textarea {
   padding: 11px 13px;
   color: var(--text);
   text-decoration: none;
-  transition: background-color 0.16s ease, transform 0.14s var(--ease-ios);
+  transition: background-color 0.16s ease, transform 0.14s var(--ease-ios, ease);
 }
 
 .attach-item.editor-item {
@@ -2605,7 +2599,7 @@ a.attach-item:active {
   inset: 0;
   border-radius: 999px;
   background: var(--subtle-bg);
-  transition: background-color 0.24s var(--ease-ios);
+  transition: background-color 0.24s var(--ease-ios, ease);
 }
 
 .ios-switch-slider::before {
@@ -2617,7 +2611,7 @@ a.attach-item:active {
   height: 24px;
   border-radius: 50%;
   background: #ffffff;
-  transition: transform 0.26s var(--ease-spring, var(--ease-ios));
+  transition: transform 0.26s var(--ease-spring, ease);
 }
 
 .ios-switch input:checked + .ios-switch-slider {
@@ -2677,9 +2671,9 @@ a.attach-item:active {
   }
 }
 
-.tab-enter { animation: tabEnter 0.32s var(--ease-ios) both; }
-.day-slide-next { animation: daySlideNext 0.28s var(--ease-ios) both; }
-.day-slide-prev { animation: daySlidePrev 0.28s var(--ease-ios) both; }
+.tab-enter { animation: tabEnter 0.32s var(--ease-ios, ease) both; }
+.day-slide-next { animation: daySlideNext 0.28s var(--ease-ios, ease) both; }
+.day-slide-prev { animation: daySlidePrev 0.28s var(--ease-ios, ease) both; }
 
 :root[data-anim-blur="off"] .tab-enter,
 :root[data-anim-blur="off"] .day-slide-next,
@@ -2704,7 +2698,7 @@ a.attach-item:active {
 .member-card,
 .bug-card,
 .request-card {
-  animation: cardCascade 0.34s var(--ease-ios) backwards;
+  animation: cardCascade 0.34s var(--ease-ios, ease) backwards;
   animation-delay: calc(var(--stagger, 0) * 35ms);
 }
 
@@ -2716,16 +2710,6 @@ a.attach-item:active {
 }
 
 /* 3. Пружинная физика ползунков и шторок */
-.nav-slider,
-.day-slider,
-.seg-slider {
-  transition: transform 0.42s cubic-bezier(0.34, 1.42, 0.64, 1), opacity 0.2s ease;
-}
-
-.modal:not(.dragging) {
-  transition: transform 0.42s cubic-bezier(0.32, 1.18, 0.45, 1);
-}
-
 :root[data-anim-spring="off"] .nav-slider,
 :root[data-anim-spring="off"] .day-slider,
 :root[data-anim-spring="off"] .seg-slider {
@@ -2746,7 +2730,17 @@ body:has(.modal-backdrop.open) #appView {
   transform: scale(0.955);
   border-radius: 18px;
   overflow: hidden;
-  will-change: transform;
+}
+
+:root[data-anim-depth="off"] body:has(.modal-backdrop.open) #appView,
+:root[data-anim-master="off"] body:has(.modal-backdrop.open) #appView {
+  transform: none !important;
+  border-radius: 0 !important;
+  overflow: visible !important;
+}
+
+:root[data-anim-depth="off"] .modal:not(.dragging) {
+  transition: transform 0.22s ease-out;
 }
 
 /* 5. Микро-анимации (меню + галочка ДЗ) */
@@ -2759,7 +2753,7 @@ body:has(.modal-backdrop.open) #appView {
 .check-btn.checked {
   background: var(--green);
   border-color: var(--green);
-  animation: checkPop 0.32s var(--ease-spring);
+  animation: checkPop 0.32s var(--ease-spring, ease);
 }
 
 :root[data-anim-micro="off"] .top-menu {
