@@ -151,7 +151,7 @@ function openModal() {
   const modal = backdrop?.querySelector('.modal');
   if (backdrop) {
     backdrop.classList.remove('dragging');
-    backdrop.style.opacity = '';
+    backdrop.style.backgroundColor = '';
     backdrop.style.transition = '';
   }
   if (modal) {
@@ -657,6 +657,7 @@ async function initApp() {
   const backdrop = document.getElementById('modalBackdrop');
   if (!backdrop) return;
 
+  const BASE_ALPHA = 0.45;
   let startY = 0;
   let currentY = 0;
   let dragging = false;
@@ -669,7 +670,7 @@ async function initApp() {
       modal.style.transition = '';
     }
     backdrop.classList.remove('dragging');
-    backdrop.style.opacity = '';
+    backdrop.style.backgroundColor = '';
     backdrop.style.transition = '';
   };
 
@@ -694,7 +695,7 @@ async function initApp() {
     if (dy <= 0) {
       currentY = 0;
       activeModal.style.transform = 'translate3d(0, 0, 0)';
-      backdrop.style.opacity = '1';
+      backdrop.style.backgroundColor = `rgba(0, 0, 0, ${BASE_ALPHA})`;
       return;
     }
 
@@ -704,7 +705,8 @@ async function initApp() {
 
     const modalH = activeModal.offsetHeight || 360;
     const progress = Math.min(dy / modalH, 1);
-    backdrop.style.opacity = String(1 - progress * 0.85);
+    const alpha = Math.max(0, BASE_ALPHA * (1 - progress));
+    backdrop.style.backgroundColor = `rgba(0, 0, 0, ${alpha.toFixed(3)})`;
   }, { passive: false });
 
   backdrop.addEventListener('touchend', () => {
@@ -723,18 +725,18 @@ async function initApp() {
     if (shouldClose) {
       modalToClose.style.transition = 'transform 0.24s cubic-bezier(0.32, 0.72, 0, 1)';
       modalToClose.style.transform = 'translate3d(0, 100%, 0)';
-      backdrop.style.transition = 'opacity 0.22s ease';
-      backdrop.style.opacity = '0';
+      backdrop.style.transition = 'background-color 0.22s ease';
+      backdrop.style.backgroundColor = 'rgba(0, 0, 0, 0)';
 
       setTimeout(() => {
-        closeModal();
+        backdrop.classList.remove('open');
         resetStyles(modalToClose);
-      }, 230);
+      }, 240);
     } else {
       modalToClose.style.transition = 'transform 0.32s var(--ease-spring, var(--ease-ios))';
       modalToClose.style.transform = 'translate3d(0, 0, 0)';
-      backdrop.style.transition = 'opacity 0.24s ease';
-      backdrop.style.opacity = '1';
+      backdrop.style.transition = 'background-color 0.24s ease';
+      backdrop.style.backgroundColor = `rgba(0, 0, 0, ${BASE_ALPHA})`;
 
       setTimeout(() => {
         if (!dragging) resetStyles(modalToClose);
