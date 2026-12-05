@@ -1206,6 +1206,17 @@ textarea {
 .modal {
   position: relative;
   touch-action: pan-y;
+  width: 100%;
+  max-width: var(--app-width);
+  max-height: 88vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  background: var(--surface-solid);
+  border-radius: 26px 26px 0 0;
+  padding: 12px 18px calc(22px + var(--safe-bottom));
+  box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.28);
+  transform: translate3d(0, 100%, 0);
+  transition: transform 0.36s var(--ease-spring, var(--ease-ios));
 }
 
 .modal::before {
@@ -1387,6 +1398,14 @@ textarea {
 
 /* Лайтбокс */
 .lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(0, 0, 0, 0.92);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
   touch-action: none;
   user-select: none;
   overflow: hidden;
@@ -1394,6 +1413,7 @@ textarea {
 }
 
 .lightbox.open {
+  display: flex;
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
@@ -1412,9 +1432,7 @@ textarea {
   transform: scale(1);
 }
 
-.lightbox.hidden {
-  display: none !important;
-}
+
 
 /* Кнопка меню слева сверху и выпадающее меню */
 .icon-nav-btn {
@@ -2758,11 +2776,10 @@ a.attach-item:active {
 
 body:has(.modal-backdrop.open) #appView {
   transform: scale(0.965);
-  filter: brightness(0.82);
 }
 
 .modal {
-  transition: transform 0.38s var(--ease-spring);
+  background: var(--surface-solid) !important;
 }
 
 :root[data-anim-depth="off"] body:has(.modal-backdrop.open) #appView {
@@ -2837,4 +2854,15 @@ html.is-ios #splashView {
   100% {
     background-position: 50% 38%, 0% 50%;
   }
+}
+
+.lightbox.hidden {
+  display: none !important;
+}
+
+/* Убираем все тени в приложении */
+*,
+*::before,
+*::after {
+  box-shadow: none !important;
 }

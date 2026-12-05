@@ -199,13 +199,17 @@ function openLightbox(url) {
   img.src = url;
   lb.style.backgroundColor = '';
   lb.classList.remove('hidden');
+  lb.classList.add('open');
   triggerIosHaptic();
 }
 
 function closeLightbox() {
   const lb = document.getElementById('lightbox');
   const img = document.getElementById('lightboxImg');
-  if (lb) lb.classList.add('hidden');
+  if (lb) {
+    lb.classList.remove('open');
+    lb.classList.add('hidden');
+  }
   if (img) img.src = '';
   lbState = { scale: 1, x: 0, y: 0 };
 }
@@ -715,36 +719,45 @@ if (IS_IOS_PLATFORM) {
   document.documentElement.classList.add('is-ios');
 }
 
-// Нативный iOS Taptic Engine через <input type="checkbox" switch>
 const triggerIosHaptic = (() => {
-  if (!IS_IOS_PLATFORM) return () => { };
+  if (!IS_IOS_PLATFORM) return () => {};
 
   let labelEl = null;
   let lastFire = 0;
 
   function ensureSwitch() {
-    if (labelEl) return labelEl;
+    if (labelEl && document.body.contains(labelEl)) return labelEl;
     const label = document.createElement('label');
     label.setAttribute('aria-hidden', 'true');
-    label.style.cssText = 'position:fixed;left:-9999px;top:-9999px;opacity:0;pointer-events:none;';
+    // Должен быть в пределах viewport (не -9999px) и с opacity > 0, иначе Safari не запускает Taptic Engine
+    label.style.cssText = 'position:fixed;top:0;left:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1;overflow:hidden;';
     const input = document.createElement('input');
     input.type = 'checkbox';
     input.setAttribute('switch', '');
     label.appendChild(input);
-    (document.body || document.documentElement).appendChild(label);
+    document.body.appendChild(label);
     labelEl = label;
     return labelEl;
   }
 
   return function fire() {
     const now = performance.now();
-    if (now - lastFire < 45) return; // защита от дребезга
+    if (now - lastFire < 45) return;
     lastFire = now;
     try {
       ensureSwitch().click();
-    } catch (e) { }
+    } catch (e) {}
   };
 })();
+
+// Срабатывает в момент касания (pointerdown) — так iOS гарантированно разрешает Taptic Engine
+if (IS_IOS_PLATFORM) {
+  document.addEventListener('pointerdown', e => {
+    if (e.target.closest('.day-btn, .nav-btn, .check-btn, .ios-switch, .segmented button, .member-crown-btn, .btn, .top-menu-item')) {
+      triggerIosHaptic();
+    }
+  }, { passive: true });
+}
 
 // Синхронизация тактильного пульса с 1.4s циклом градиентной загрузки на iOS
 (function syncSplashGradientHaptic() {
