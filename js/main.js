@@ -679,11 +679,22 @@ async function initApp() {
   let currentY = 0;
   let dragging = false;
   let activeModal = null;
+  let rafId = null;
+
+  const renderDrag = () => {
+    rafId = null;
+    if (!dragging || !activeModal) return;
+    activeModal.style.transform = `translate3d(0, ${currentY}px, 0)`;
+    const modalH = activeModal.offsetHeight || 360;
+    const progress = Math.min(currentY / modalH, 1);
+    const alpha = Math.max(0, BASE_ALPHA * (1 - progress));
+    backdrop.style.setProperty('--backdrop-alpha', alpha.toFixed(3));
+  };
 
   backdrop.addEventListener('touchstart', e => {
     const modal = e.target.closest('.modal');
     if (!modal || !backdrop.classList.contains('open') || e.touches.length !== 1) return;
-    if (modal.scrollTop > 2) return;
+    if (modal.scrollTop > 0) return;
 
     activeModal = modal;
     startY = e.touches[0].clientY;
@@ -692,6 +703,7 @@ async function initApp() {
 
     activeModal.classList.add('dragging');
     backdrop.classList.add('dragging');
+    activeModal.style.setProperty('transition', 'none', 'important');
   }, { passive: true });
 
   backdrop.addEventListener('touchmove', e => {
@@ -700,26 +712,25 @@ async function initApp() {
 
     if (dy <= 0) {
       currentY = 0;
-      activeModal.style.transform = 'translate3d(0, 0, 0)';
-      backdrop.style.setProperty('--backdrop-alpha', String(BASE_ALPHA));
+      if (!rafId) rafId = requestAnimationFrame(renderDrag);
       return;
     }
 
     if (e.cancelable) e.preventDefault();
     currentY = dy;
-    activeModal.style.transform = `translate3d(0, ${dy}px, 0)`;
-
-    const modalH = activeModal.offsetHeight || 360;
-    const progress = Math.min(dy / modalH, 1);
-    const alpha = Math.max(0, BASE_ALPHA * (1 - progress));
-    backdrop.style.setProperty('--backdrop-alpha', alpha.toFixed(3));
+    if (!rafId) rafId = requestAnimationFrame(renderDrag);
   }, { passive: false });
 
-  backdrop.addEventListener('touchend', () => {
+  const finishDrag = cancelled => {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
     if (!dragging || !activeModal) return;
+
     const modalToClose = activeModal;
     const modalH = modalToClose.offsetHeight || 360;
-    const shouldClose = currentY > Math.min(110, modalH * 0.28);
+    const shouldClose = !cancelled && currentY > Math.min(110, modalH * 0.28);
 
     dragging = false;
     activeModal = null;
@@ -727,6 +738,7 @@ async function initApp() {
 
     modalToClose.classList.remove('dragging');
     backdrop.classList.remove('dragging');
+    modalToClose.style.removeProperty('transition');
 
     if (shouldClose) {
       const animOff = document.documentElement.getAttribute('data-anim-master') === 'off';
@@ -746,20 +758,10 @@ async function initApp() {
         }
       }, 330);
     }
-  });
+  };
 
-  backdrop.addEventListener('touchcancel', () => {
-    if (activeModal) {
-      activeModal.classList.remove('dragging');
-      activeModal.style.transition = '';
-      activeModal.style.transform = '';
-    }
-    backdrop.classList.remove('dragging');
-    backdrop.style.removeProperty('--backdrop-alpha');
-    dragging = false;
-    activeModal = null;
-    currentY = 0;
-  });
+  backdrop.addEventListener('touchend', () => finishDrag(false));
+  backdrop.addEventListener('touchcancel', () => finishDrag(true));
 })();
 
 initApp();
