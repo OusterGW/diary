@@ -149,7 +149,13 @@ function playAnim(el, cls) {
 function openModal() {
   const backdrop = document.getElementById('modalBackdrop');
   const modal = backdrop?.querySelector('.modal');
+  if (backdrop) {
+    backdrop.classList.remove('dragging');
+    backdrop.style.opacity = '';
+    backdrop.style.transition = '';
+  }
   if (modal) {
+    modal.classList.remove('dragging');
     modal.style.transition = '';
     modal.style.transform = '';
     modal.scrollTop = 0;
@@ -656,15 +662,15 @@ async function initApp() {
   let dragging = false;
   let activeModal = null;
 
-  const resetSheet = () => {
-    if (activeModal) {
-      activeModal.style.transition = '';
-      activeModal.style.transform = '';
+  const resetStyles = modal => {
+    if (modal) {
+      modal.classList.remove('dragging');
+      modal.style.transform = '';
+      modal.style.transition = '';
     }
-    backdrop.style.backgroundColor = '';
-    dragging = false;
-    activeModal = null;
-    currentY = 0;
+    backdrop.classList.remove('dragging');
+    backdrop.style.opacity = '';
+    backdrop.style.transition = '';
   };
 
   backdrop.addEventListener('touchstart', e => {
@@ -676,49 +682,73 @@ async function initApp() {
     startY = e.touches[0].clientY;
     currentY = 0;
     dragging = true;
-    activeModal.style.transition = 'none';
+
+    activeModal.classList.add('dragging');
+    backdrop.classList.add('dragging');
   }, { passive: true });
 
   backdrop.addEventListener('touchmove', e => {
     if (!dragging || !activeModal || e.touches.length !== 1) return;
     const dy = e.touches[0].clientY - startY;
+
     if (dy <= 0) {
       currentY = 0;
-      activeModal.style.transform = '';
+      activeModal.style.transform = 'translate3d(0, 0, 0)';
+      backdrop.style.opacity = '1';
       return;
     }
+
     if (e.cancelable) e.preventDefault();
     currentY = dy;
     activeModal.style.transform = `translate3d(0, ${dy}px, 0)`;
-    const progress = Math.min(dy / 260, 1);
-    backdrop.style.backgroundColor = `rgba(0, 0, 0, ${0.45 * (1 - progress * 0.7)})`;
+
+    const modalH = activeModal.offsetHeight || 360;
+    const progress = Math.min(dy / modalH, 1);
+    backdrop.style.opacity = String(1 - progress * 0.85);
   }, { passive: false });
 
   backdrop.addEventListener('touchend', () => {
     if (!dragging || !activeModal) return;
     const modalToClose = activeModal;
-    const shouldClose = currentY > 100;
+    const modalH = modalToClose.offsetHeight || 360;
+    const shouldClose = currentY > Math.min(110, modalH * 0.28);
 
     dragging = false;
     activeModal = null;
     currentY = 0;
-    backdrop.style.backgroundColor = '';
+
+    modalToClose.classList.remove('dragging');
+    backdrop.classList.remove('dragging');
 
     if (shouldClose) {
-      modalToClose.style.transition = 'transform 0.22s ease-out';
-      modalToClose.style.transform = 'translate3d(0, 105%, 0)';
+      modalToClose.style.transition = 'transform 0.24s cubic-bezier(0.32, 0.72, 0, 1)';
+      modalToClose.style.transform = 'translate3d(0, 100%, 0)';
+      backdrop.style.transition = 'opacity 0.22s ease';
+      backdrop.style.opacity = '0';
+
       setTimeout(() => {
-        modalToClose.style.transition = '';
-        modalToClose.style.transform = '';
         closeModal();
-      }, 210);
+        resetStyles(modalToClose);
+      }, 230);
     } else {
-      modalToClose.style.transition = '';
-      modalToClose.style.transform = '';
+      modalToClose.style.transition = 'transform 0.32s var(--ease-spring, var(--ease-ios))';
+      modalToClose.style.transform = 'translate3d(0, 0, 0)';
+      backdrop.style.transition = 'opacity 0.24s ease';
+      backdrop.style.opacity = '1';
+
+      setTimeout(() => {
+        if (!dragging) resetStyles(modalToClose);
+      }, 330);
     }
   });
 
-  backdrop.addEventListener('touchcancel', resetSheet);
+  backdrop.addEventListener('touchcancel', () => {
+    const m = activeModal;
+    dragging = false;
+    activeModal = null;
+    currentY = 0;
+    resetStyles(m);
+  });
 })();
 
 initApp();

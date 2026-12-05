@@ -1172,6 +1172,12 @@ textarea {
   transition: transform 0.36s var(--ease-spring, var(--ease-ios));
 }
 
+.modal-backdrop.dragging,
+.modal.dragging {
+  transition: none !important;
+  will-change: transform, opacity;
+}
+
 .modal::before {
   content: '';
   display: block;
