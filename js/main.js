@@ -123,11 +123,21 @@ function playAnim(el, cls) {
 
 function openModal() {
   closeTopMenu();
-  document.getElementById('modalBackdrop').classList.add('open');
+  const backdrop = document.getElementById('modalBackdrop');
+  const modal = document.getElementById('modalContent');
+  if (modal) modal.scrollTop = 0;
+  if (backdrop) {
+    backdrop.classList.add('open');
+    document.body.style.overflow = 'hidden';
+  }
 }
 
 function closeModal() {
-  document.getElementById('modalBackdrop').classList.remove('open');
+  const backdrop = document.getElementById('modalBackdrop');
+  if (backdrop) {
+    backdrop.classList.remove('open');
+    document.body.style.overflow = '';
+  }
 }
 
 function openSlideScreen() {
