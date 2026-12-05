@@ -27,18 +27,16 @@ function renderProfilePage() {
   const avatarHtml = currentProfile.avatar_url
     ? `<img src="${esc(currentProfile.avatar_url)}" alt="${esc(name)}" onclick="openLightbox('${esc(currentProfile.avatar_url)}')" />`
     : esc(name[0].toUpperCase());
-
   container.innerHTML = `
     <div class="profile-hero">
       <div class="profile-hero-avatar">${avatarHtml}</div>
-      <button class="btn pill" onclick="openProfileEditModal()">
-        ${ICON.edit}
-        <span>Изменить</span>
-      </button>
       <div class="profile-hero-name">${esc(name)}</div>
       <span class="${roleCls}">${roleLabels[currentProfile.role] || 'Ученик'}</span>
     </div>
-
+    <button class="btn pill" onclick="openProfileEditModal()">
+        ${ICON.edit}
+        <span>Изменить</span>
+      </button>
     <button class="btn danger" style="width:100%;" onclick="signOut()">Выйти из аккаунта</button>
   `;
 }
