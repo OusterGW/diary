@@ -1,11 +1,26 @@
 <!DOCTYPE html>
 <html lang="ru">
+
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="theme-color" id="themeColorMeta" content="#f2f2f7" />
+  <meta name="theme-color" id="themeColorMeta" content="#f2f2f7" />
+  <script>
+    (function () {
+      var t = localStorage.getItem('diary_theme') || 'auto';
+      var dark = t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      var c = dark ? '#000000' : '#f2f2f7';
+      if (t !== 'auto') document.documentElement.setAttribute('data-theme', t);
+      document.documentElement.style.backgroundColor = c;
+      document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+      var m = document.getElementById('themeColorMeta');
+      if (m) m.content = c;
+    })();
+  </script>
   <title>Diary — Дневник класса</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="icon.png" />
@@ -13,6 +28,7 @@
   <link rel="stylesheet" href="css/themes.css?v=7" />
   <link rel="stylesheet" href="css/styles.css?v=7" />
 </head>
+
 <body>
 
   <!-- ЭКРАН ЗАГРУЗКИ -->
@@ -54,7 +70,8 @@
         </div>
         <div class="field">
           <label>Пароль</label>
-          <input id="passInput" type="password" placeholder="Минимум 6 символов" autocomplete="current-password" required />
+          <input id="passInput" type="password" placeholder="Минимум 6 символов" autocomplete="current-password"
+            required />
         </div>
         <button id="authSubmitBtn" type="submit" class="btn" style="width:100%; margin-top:2px;">Войти</button>
       </form>
@@ -80,14 +97,17 @@
           <span>Diary</span>
         </div>
         <div class="topbar-actions">
-          <button id="notifToggleBtn" class="icon-nav-btn notif-btn hidden" onclick="switchPage('requests')" aria-label="Уведомления о запросах ДЗ" title="Уведомления ДЗ">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <button id="notifToggleBtn" class="icon-nav-btn notif-btn hidden" onclick="switchPage('requests')"
+            aria-label="Уведомления о запросах ДЗ" title="Уведомления ДЗ">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+              stroke-linejoin="round">
               <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
               <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
             </svg>
             <span id="notifBadge" class="notif-badge hidden">0</span>
           </button>
-          <button id="themeToggleBtn" class="theme-toggle-btn" onclick="toggleThemeQuick()" aria-label="Сменить тему"></button>
+          <button id="themeToggleBtn" class="theme-toggle-btn" onclick="toggleThemeQuick()"
+            aria-label="Сменить тему"></button>
         </div>
       </div>
     </header>
@@ -96,15 +116,28 @@
     <div id="topMenuBackdrop" class="top-menu-backdrop" onclick="closeTopMenu()"></div>
     <div id="topMenu" class="top-menu" role="menu">
       <button id="menuItemProfile" class="top-menu-item" onclick="openPageFromMenu('profile')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"
+          stroke-linejoin="round">
           <circle cx="12" cy="8" r="4"></circle>
           <path d="M4 20c0-3.87 3.58-7 8-7s8 3.13 8 7"></path>
         </svg>
         <span>Профиль</span>
       </button>
       <div class="top-menu-divider"></div>
+      <button id="menuItemSettings" class="top-menu-item" onclick="openPageFromMenu('settings')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"
+          stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path
+            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z">
+          </path>
+        </svg>
+        <span>Настройки</span>
+      </button>
+      <div class="top-menu-divider"></div>
       <button id="menuItemRequests" class="top-menu-item" onclick="openPageFromMenu('requests')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"
+          stroke-linejoin="round">
           <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
           <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
         </svg>
@@ -113,7 +146,8 @@
       </button>
       <div class="top-menu-divider"></div>
       <button id="menuItemBugs" class="top-menu-item" onclick="openPageFromMenu('bugs')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"
+          stroke-linejoin="round">
           <path d="M8 7a4 4 0 0 1 8 0"></path>
           <rect x="6" y="7" width="12" height="13" rx="6"></rect>
           <line x1="6" y1="13" x2="18" y2="13"></line>
@@ -126,7 +160,8 @@
       </button>
       <div class="top-menu-divider"></div>
       <button id="menuItemAbout" class="top-menu-item" onclick="openPageFromMenu('about')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"
+          stroke-linejoin="round">
           <circle cx="12" cy="12" r="9"></circle>
           <line x1="12" y1="11" x2="12" y2="16"></line>
           <circle cx="12" cy="8" r="0.6" fill="currentColor"></circle>
@@ -144,7 +179,11 @@
 
         <div id="studentHwBar" class="hw-action-bar hidden">
           <button id="requestHwDayBtn" class="btn apple-tinted" style="width:100%;" onclick="openHwRequestModal()">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+            </svg>
             <span>Запросить ДЗ</span>
           </button>
           <div id="studentDayReqNote" class="day-req-status hidden"></div>
@@ -153,21 +192,40 @@
         <div id="adminHwBar" class="admin-panel hidden">
           <div class="admin-bar-grid">
             <button id="addLessonBtn" class="btn" onclick="openLessonModal(null)">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+                stroke-linecap="round">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
               <span>Урок</span>
             </button>
             <button id="clearDayHwBtn" class="btn danger" onclick="clearCurrentDayHomework()">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="3 6 5 6 21 6" />
+                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                <path d="M10 11v6M14 11v6" />
+                <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+              </svg>
               <span>Удалить всё ДЗ</span>
             </button>
           </div>
           <div id="adminScheduleBar" class="admin-bar-grid secondary-row">
             <button id="setBaseBtn" class="btn secondary" onclick="saveCurrentDayAsBase()">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
+                <polyline points="17 21 17 13 7 13 7 21" />
+                <polyline points="7 3 7 8 15 8" />
+              </svg>
               <span>Сделать основным</span>
             </button>
             <button id="restoreBaseBtn" class="btn secondary" onclick="restoreDayFromBase()">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="1 4 1 10 7 10" />
+                <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+              </svg>
               <span>Вернуть основное</span>
             </button>
           </div>
@@ -190,12 +248,24 @@
         <div id="profileContent" class="stack"></div>
       </section>
 
+      <!-- СТРАНИЦА НАСТРОЙКИ -->
+      <section id="pageSettings" class="hidden">
+        <div class="section-head">
+          <h2>Настройки</h2>
+        </div>
+        <div id="settingsContent" class="stack"></div>
+      </section>
+
       <!-- СТРАНИЦА ОТПРАВИТЬ БАГ -->
       <section id="pageBugs" class="hidden">
         <div class="section-head">
           <h2 id="bugsPageTitle">Отправить баг</h2>
           <button id="addBugBtn" class="btn sm" onclick="openBugModal()" aria-label="Добавить отзыв">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+              stroke-linecap="round">
+              <line x1="12" y1="5" x2="12" y2="19" />
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
           </button>
         </div>
         <div id="bugsList" class="stack"></div>
@@ -206,7 +276,11 @@
         <div class="section-head">
           <h2 id="requestsPageTitle">Запросы ДЗ</h2>
           <button id="addRequestBtn" class="btn sm" onclick="openHwRequestModal()">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+            </svg>
             <span>Запросить ДЗ</span>
           </button>
         </div>
@@ -220,7 +294,8 @@
         <div class="stack about-stack">
           <div class="about-hero">
             <div class="about-app-icon">
-              <img src="icon.png" alt="Diary" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" />
+              <img src="icon.png" alt="Diary"
+                onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" />
               <div class="about-app-icon-svg" style="display:none;" aria-hidden="true">
                 <svg viewBox="0 0 64 64" fill="none">
                   <defs>
@@ -234,7 +309,8 @@
                   <path d="M14 24h36" stroke="#0a84ff" stroke-opacity="0.2" stroke-width="2"></path>
                   <rect x="22" y="11" width="4" height="9" rx="2" fill="#ffffff"></rect>
                   <rect x="38" y="11" width="4" height="9" rx="2" fill="#ffffff"></rect>
-                  <path d="M23 36l6 6 12-12" stroke="#0a84ff" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"></path>
+                  <path d="M23 36l6 6 12-12" stroke="#0a84ff" stroke-width="3.8" stroke-linecap="round"
+                    stroke-linejoin="round"></path>
                 </svg>
               </div>
             </div>
@@ -249,7 +325,8 @@
           <div class="about-group">
             <div class="about-row">
               <div class="about-row-icon blue">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                  stroke-linejoin="round">
                   <polyline points="16 18 22 12 16 6"></polyline>
                   <polyline points="8 6 2 12 8 18"></polyline>
                 </svg>
@@ -260,9 +337,11 @@
               </div>
             </div>
 
-            <a class="about-row about-link" href="https://oustergw.github.io/diary/" target="_blank" rel="noopener noreferrer">
+            <a class="about-row about-link" href="https://oustergw.github.io/diary/" target="_blank"
+              rel="noopener noreferrer">
               <div class="about-row-icon green">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                  stroke-linejoin="round">
                   <circle cx="12" cy="12" r="9"></circle>
                   <line x1="3" y1="12" x2="21" y2="12"></line>
                   <path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18z"></path>
@@ -275,10 +354,13 @@
               <span class="about-chevron" aria-hidden="true">›</span>
             </a>
 
-            <a class="about-row about-link" href="https://github.com/OusterGW/diary" target="_blank" rel="noopener noreferrer">
+            <a class="about-row about-link" href="https://github.com/OusterGW/diary" target="_blank"
+              rel="noopener noreferrer">
               <div class="about-row-icon dark">
                 <svg viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M12 2C6.48 2 2 6.58 2 12.23c0 4.52 2.87 8.36 6.84 9.71.5.1.68-.22.68-.49 0-.24-.01-1.04-.01-1.89-2.78.62-3.37-1.21-3.37-1.21-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.62.07-.62 1 .07 1.53 1.05 1.53 1.05.9 1.57 2.35 1.12 2.92.85.09-.66.35-1.12.64-1.38-2.22-.26-4.56-1.14-4.56-5.06 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.27 2.75 1.05A9.3 9.3 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.32 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.93-2.34 4.8-4.57 5.05.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.81 0 .27.18.59.69.49A10.22 10.22 0 0 0 22 12.23C22 6.58 17.52 2 12 2z"></path>
+                  <path
+                    d="M12 2C6.48 2 2 6.58 2 12.23c0 4.52 2.87 8.36 6.84 9.71.5.1.68-.22.68-.49 0-.24-.01-1.04-.01-1.89-2.78.62-3.37-1.21-3.37-1.21-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.62.07-.62 1 .07 1.53 1.05 1.53 1.05.9 1.57 2.35 1.12 2.92.85.09-.66.35-1.12.64-1.38-2.22-.26-4.56-1.14-4.56-5.06 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.27 2.75 1.05A9.3 9.3 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.32 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.93-2.34 4.8-4.57 5.05.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.81 0 .27.18.59.69.49A10.22 10.22 0 0 0 22 12.23C22 6.58 17.52 2 12 2z">
+                  </path>
                 </svg>
               </div>
               <div class="about-row-body">
@@ -301,9 +383,11 @@
                 </defs>
                 <rect width="64" height="64" rx="18" fill="url(#companyGrad)"></rect>
                 <!-- Кольцо команды вокруг одного человека -->
-                <circle cx="32" cy="32" r="20" stroke="#ffffff" stroke-opacity="0.28" stroke-width="2.5" stroke-dasharray="18 6"></circle>
+                <circle cx="32" cy="32" r="20" stroke="#ffffff" stroke-opacity="0.28" stroke-width="2.5"
+                  stroke-dasharray="18 6"></circle>
                 <circle cx="32" cy="24" r="5.5" fill="#ffffff"></circle>
-                <path d="M21.5 42c0-5.4 4.7-9.2 10.5-9.2S42.5 36.6 42.5 42" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round"></path>
+                <path d="M21.5 42c0-5.4 4.7-9.2 10.5-9.2S42.5 36.6 42.5 42" stroke="#ffffff" stroke-width="3.6"
+                  stroke-linecap="round"></path>
                 <circle cx="48" cy="17" r="3" fill="#ffd60a"></circle>
               </svg>
             </div>
@@ -317,7 +401,9 @@
           <div class="about-note-card">
             <div class="about-note-title">От разработчика</div>
             <p class="about-note-text">
-              Этот дневник создавался с простой целью — чтобы домашние задания, изменения в расписании и фото из класса всегда были под рукой за пару нажатий, без бесконечного скролла чатов. Спасибо всем, кто пользуется приложением и помогает делать его лучше каждый день!
+              Этот дневник создавался с простой целью — чтобы домашние задания, изменения в расписании и фото из класса
+              всегда были под рукой за пару нажатий, без бесконечного скролла чатов. Спасибо всем, кто пользуется
+              приложением и помогает делать его лучше каждый день!
             </p>
           </div>
         </div>
@@ -329,7 +415,8 @@
       <nav class="bottom-nav">
         <div class="nav-slider" id="navSlider"></div>
         <button id="navHw" class="nav-btn active" onclick="switchPage('hw')">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+            stroke-linejoin="round">
             <rect x="3" y="4" width="18" height="17" rx="3"></rect>
             <line x1="16" y1="2" x2="16" y2="6"></line>
             <line x1="8" y1="2" x2="8" y2="6"></line>
@@ -339,7 +426,8 @@
           <span>ДЗ</span>
         </button>
         <button id="navMembers" class="nav-btn" onclick="switchPage('members')">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+            stroke-linejoin="round">
             <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
             <circle cx="9" cy="7" r="4"></circle>
             <path d="M22 21v-2a4 4 0 0 0-3-3.87"></path>
@@ -396,6 +484,8 @@
   <script src="js/bug.js?v=7"></script>
   <script src="js/push.js?v=7"></script>
   <script src="js/requests.js?v=7"></script>
+  <script src="js/settings.js?v=8"></script>
   <script src="js/main.js?v=7"></script>
 </body>
+
 </html>

@@ -11,6 +11,8 @@ async function loadMyProfile() {
   document.getElementById('adminHwBar')?.classList.toggle('hidden', !admin);
   document.getElementById('studentHwBar')?.classList.toggle('hidden', admin);
   document.getElementById('notifToggleBtn')?.classList.toggle('hidden', !admin);
+  document.getElementById('addRequestBtn')?.classList.toggle('hidden', admin);
+  document.getElementById('addBugBtn')?.classList.toggle('hidden', admin);
   const reqLabel = document.getElementById('menuItemRequestsLabel');
   if (reqLabel) reqLabel.textContent = admin ? 'Уведомления ДЗ' : 'Запросы ДЗ';
   if (typeof updateRequestsBadges === 'function') updateRequestsBadges();
@@ -71,51 +73,116 @@ function openProfileEditModal() {
   if (!currentProfile) return;
   const name = safeFullName(currentProfile);
 
-  document.getElementById('slideScreenContent').innerHTML = `
-    <div class="slide-topbar">
-      <div class="slide-topbar-inner">
-        <button type="button" class="slide-back-btn" onclick="closeSlideScreen()">
-          ${ICON.back}
-          <span>Назад</span>
-        </button>
-        <div class="slide-title">Редактировать профиль</div>
-        <button type="button" id="saveProfTopBtn" class="slide-action-btn" onclick="saveProfileName()">Готово</button>
-      </div>
+  document.getElementById('modalContent').innerHTML = `
+    <div class="modal-head">
+      <h3>Редактировать профиль</h3>
+      <button type="button" class="close-x" onclick="closeModal()">${ICON.close}</button>
     </div>
-    <div class="slide-body">
-      <div class="lesson-full-card">
-        <div class="stack">
-          <div class="field">
-            <label>Фото</label>
-            <div id="photoRowSlot" class="photo-input-row"></div>
-          </div>
-
-          <div class="field">
-            <label>Имя</label>
-            <input id="profNameInput" type="text" value="${esc(name)}" placeholder="Ваше имя" />
-          </div>
-
-          <div id="profMsg" class="msg"></div>
-        </div>
+    <div class="stack">
+      <div class="field">
+        <label>Фото</label>
+        <div id="photoRowSlot" class="photo-input-row"></div>
       </div>
 
-      <button id="saveProfBtn" class="btn" style="width:100%;" onclick="saveProfileName()">Сохранить</button>
+      <div class="field">
+        <label>Имя</label>
+        <input id="profNameInput" type="text" value="${esc(name)}" placeholder="Ваше имя" />
+      </div>
+
+      <div id="profMsg" class="msg"></div>
+
+      <div class="row" style="gap:8px; margin-top:4px;">
+        <button type="button" class="btn secondary" style="flex:1;" onclick="closeModal()">Отмена</button>
+        <button type="button" id="saveProfBtn" class="btn" style="flex:1;" onclick="saveProfileName()">Сохранить</button>
+      </div>
     </div>
   `;
   renderProfilePhotoRow();
-  openSlideScreen();
+  openModal();
 }
 
 async function uploadAvatar(file) {
   if (!file) return;
+  // Запоминаем введённое имя до открытия кроппера в том же окне
+  const draftName = document.getElementById('profNameInput')?.value;
+
+  const croppedBlob = await openImageCropper(file, { circle: true, aspect: 1, maxSize: 500 });
+
+  // Возвращаем шторку редактирования профиля и восстанавливаем введённое имя
+  openProfileEditModal();
+  if (typeof draftName === 'string') {
+    const input = document.getElementById('profNameInput');
+    if (input) input.value = draftName;
+  }
+
+  if (!croppedBlob) return;
+
   const msg = document.getElementById('profMsg');
   msg.className = 'msg';
   msg.textContent = 'Загрузка фото...';
 
   try {
-    const compressed = await compressImage(file, 500, 0.84);
     const path = `${currentUser.id}/${Date.now()}.jpg`;
-    const { error: upErr } = await db.storage.from('avatars').upload(path, compressed, {
+    const { error: upErr } = await db.storage.from('avatars').upload(path, croppedBlob, {
+      contentType: 'image/jpeg',
+      cacheControl: '3600',
+      upsert: true
+    });
+    if (upErr) throw upErr;
+
+    const { data: pub } = db.storage.from('avatars').getPublicUrl(path);
+    const { error: dbErr } = await db.from('profiles').update({ avatar_url: pub.publicUrl }).eq('id', currentUser.id);
+    if (dbErr) throw dbErr;
+
+    await loadMyProfile();
+    renderProfilePage();
+    renderProfilePhotoRow();
+    loadMembers(true);
+
+    msg.className = 'msg ok';
+    msg.textContent = 'Фото обновлено';
+  } catch (err) {
+    msg.textContent = 'Ошибка: ' + err.message;
+  }
+}
+
+async function saveProfileName() {
+  const msg = document.getElementById('profMsg');
+  const btn = document.getElementById('saveProfBtn');
+  msg.className = 'msg';
+  msg.textContent = '';
+
+  const newName = document.getElementById('profNameInput').value.trim();
+  if (!newName) { msg.textContent = 'Имя не может быть пустым'; return; }
+
+  if (btn) { btn.disabled = true; btn.textContent = 'Сохранение...'; }
+
+  const { error } = await db.from('profiles').update({ full_name: newName }).eq('id', currentUser.id);
+  if (error) {
+    msg.textContent = error.message;
+    if (btn) { btn.disabled = false; btn.textContent = 'Сохранить'; }
+    return;
+  }
+
+  await loadMyProfile();
+  renderProfilePage();
+  loadMembers(true);
+  closeModal();
+  showToast('Профиль обновлён');
+}
+
+async function uploadAvatar(file) {
+  if (!file) return;
+  const croppedBlob = await openImageCropper(file, { circle: true, aspect: 1, maxSize: 500 });
+  if (!croppedBlob) return; // пользователь нажал «Отмена»
+
+  const msg = document.getElementById('profMsg');
+  msg.className = 'msg';
+  msg.textContent = 'Загрузка фото...';
+
+  try {
+    const path = `${currentUser.id}/${Date.now()}.jpg`;
+    const { error: upErr } = await db.storage.from('avatars').upload(path, croppedBlob, {
       contentType: 'image/jpeg',
       cacheControl: '3600',
       upsert: true

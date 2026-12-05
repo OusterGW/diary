@@ -24,9 +24,12 @@ function renderMembers() {
     user: '<span class="badge gray">Ученик</span>'
   };
 
+  const crownIcon = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 4 3 12h14l3-12-6 7-4-7-4 7-6-7zm3 16h14"/></svg>`;
+
   list.innerHTML = membersCache.map(u => {
     const isMe = u.id === currentUser.id;
     const canManage = isSuperAdmin() && u.role !== 'super_admin' && !isMe;
+    const isUserAdmin = u.role === 'admin';
     const name = safeFullName(u);
     const photoHtml = u.avatar_url
       ? `<img src="${esc(u.avatar_url)}" alt="${esc(name)}" onclick="openLightbox('${esc(u.avatar_url)}')" />`
@@ -34,21 +37,21 @@ function renderMembers() {
 
     return `
       <div class="member-card">
+        ${canManage ? `
+          <button type="button"
+            class="member-crown-btn ${isUserAdmin ? 'is-admin' : ''}"
+            onclick="toggleAdminRole('${u.id}', '${isUserAdmin ? 'user' : 'admin'}')"
+            title="${isUserAdmin ? 'Снять админа' : 'Сделать админом'}"
+            aria-label="${isUserAdmin ? 'Снять админа' : 'Сделать админом'}">
+            ${crownIcon}
+          </button>
+        ` : ''}
         <div class="member-photo">
-          ${isMe ? '<span class="my-card-tag">Моя карточка</span>' : ''}
           ${photoHtml}
         </div>
         <div class="member-body">
           <div class="member-name">${esc(name)}</div>
           ${labels[u.role] || labels.user}
-          ${canManage ? `
-            <div class="member-action">
-              <button class="btn ${u.role === 'admin' ? 'danger' : 'secondary'}"
-                onclick="toggleAdminRole('${u.id}', '${u.role === 'admin' ? 'user' : 'admin'}')">
-                ${u.role === 'admin' ? 'Снять админа' : 'Сделать админом'}
-              </button>
-            </div>
-          ` : ''}
         </div>
       </div>
     `;

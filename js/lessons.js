@@ -618,22 +618,76 @@ function handleNewPhotos(fileList) {
   renderEditingPhotos();
 }
 
+function getSmartDefaultDay() {
+  const now = new Date();
+  const dow = now.getDay(); // 0 = Вс, 1 = Пн, ..., 5 = Пт, 6 = Сб
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  const afterSchool = minutes >= 15 * 60 + 30; // После 15:30 переключаем на следующий учебный день
+
+  // Выходные или пятница после уроков -> Понедельник (id = 1)
+  if (dow === 0 || dow === 6 || (dow === 5 && afterSchool)) {
+    return 1;
+  }
+  // Будни (Пн–Чт) после уроков -> Завтра
+  if (afterSchool) {
+    return dow + 1;
+  }
+  // Утро/день в будни -> Сегодня
+  return dow;
+}
+
 function renderEditingPhotos() {
   const grid = document.getElementById('edPhotoGrid');
   if (!grid) return;
   const savedHtml = editingPhotos.map((url, idx) => `
     <div class="photo-item">
       <img src="${esc(url)}" onclick="openLightbox('${esc(url)}')" />
-      <button class="photo-del" onclick="editingPhotos.splice(${idx},1); renderEditingPhotos();">${ICON.close}</button>
+      <button type="button" class="photo-del" onclick="editingPhotos.splice(${idx},1); renderEditingPhotos();">${ICON.close}</button>
     </div>
   `).join('');
   const pendingHtml = pendingFiles.map((item, idx) => `
     <div class="photo-item">
       <img src="${item.preview}" onclick="openLightbox('${item.preview}')" />
-      <button class="photo-del" onclick="pendingFiles.splice(${idx},1); renderEditingPhotos();">${ICON.close}</button>
+      <button type="button" class="photo-del" style="right:32px; width:auto; padding:0 8px; font-size:11px; font-weight:600;" onclick="cropPendingHwPhoto(${idx})">Обрезать</button>
+      <button type="button" class="photo-del" onclick="pendingFiles.splice(${idx},1); renderEditingPhotos();">${ICON.close}</button>
     </div>
   `).join('');
   grid.innerHTML = savedHtml + pendingHtml;
+}
+
+async function cropPendingHwPhoto(idx) {
+  const item = pendingFiles[idx];
+  if (!item) return;
+
+  // Сохраняем введённые данные формы перед открытием обрезки
+  const draft = {
+    num: document.getElementById('edNum')?.value,
+    subj: document.getElementById('edSubj')?.value,
+    hw: document.getElementById('edHw')?.value,
+    cancel: document.getElementById('edCancel')?.checked,
+    silent: document.getElementById('edSilentHw')?.checked,
+    saveBtnAttr: document.getElementById('saveLessonBtn')?.getAttribute('onclick')
+  };
+  const lessonIdMatch = draft.saveBtnAttr?.match(/saveLesson\((null|\d+)\)/);
+  const currentLessonId = lessonIdMatch && lessonIdMatch[1] !== 'null' ? Number(lessonIdMatch[1]) : null;
+
+  const cropped = await openImageCropper(item.file, { circle: false, aspect: 4 / 3, maxSize: 1280 });
+
+  // Возвращаем окно редактирования урока и восстанавливаем поля
+  openLessonModal(currentLessonId);
+  if (draft.num) document.getElementById('edNum').value = draft.num;
+  if (draft.subj && document.getElementById('edSubj')) document.getElementById('edSubj').value = draft.subj;
+  if (draft.hw) document.getElementById('edHw').value = draft.hw;
+  if (document.getElementById('edCancel')) document.getElementById('edCancel').checked = Boolean(draft.cancel);
+  if (document.getElementById('edSilentHw')) document.getElementById('edSilentHw').checked = Boolean(draft.silent);
+  updateAutoMetaPreview();
+
+  if (cropped) {
+    URL.revokeObjectURL(item.preview);
+    const newFile = new File([cropped], 'cropped.jpg', { type: 'image/jpeg' });
+    pendingFiles[idx] = { file: newFile, preview: URL.createObjectURL(newFile) };
+  }
+  renderEditingPhotos();
 }
 
 async function saveLesson(lessonId) {

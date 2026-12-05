@@ -1,5 +1,7 @@
 let bugsCache = [];
+let bugsLoadedOnce = false;
 let pendingBugMedia = [];
+
 
 const BUG_STATUSES = {
   pending: { label: 'На проверке', badgeClass: 'orange' },
@@ -46,7 +48,11 @@ async function loadBugs(silent = false) {
   }
 
   const rows = data || [];
-  if (silent && JSON.stringify(rows) === JSON.stringify(bugsCache)) return;
+  if (silent && bugsLoadedOnce && JSON.stringify(rows) === JSON.stringify(bugsCache)) {
+    if (list && !list.innerHTML.trim()) renderBugs();
+    return;
+  }
+  bugsLoadedOnce = true;
   bugsCache = rows;
   renderBugs();
 }
@@ -64,7 +70,6 @@ function renderBugs() {
     list.innerHTML = `
       <div class="empty">
         <div>${ownerView ? 'Пока никто не отправлял баги' : 'Вы ещё не отправляли баги'}</div>
-        <button class="btn sm" onclick="openBugModal()">${ICON.plus}<span>Сообщить о баге</span></button>
       </div>
     `;
     return;
@@ -81,9 +86,9 @@ function renderBugs() {
     const mediaHtml = media.length ? `
       <div class="bug-media-grid">
         ${media.map(m => m.type === 'video'
-          ? `<div class="bug-media-item video"><video src="${esc(m.url)}" controls playsinline preload="metadata"></video></div>`
-          : `<div class="bug-media-item"><img src="${esc(m.url)}" alt="Фото бага" onclick="openLightbox('${esc(m.url)}')" /></div>`
-        ).join('')}
+      ? `<div class="bug-media-item video"><video src="${esc(m.url)}" controls playsinline preload="metadata"></video></div>`
+      : `<div class="bug-media-item"><img src="${esc(m.url)}" alt="Фото бага" onclick="openLightbox('${esc(m.url)}')" /></div>`
+    ).join('')}
       </div>
     ` : '';
 
@@ -206,9 +211,9 @@ function renderBugMediaPreview() {
   grid.innerHTML = pendingBugMedia.map((item, idx) => `
     <div class="photo-item">
       ${item.type === 'video'
-        ? `<video src="${item.preview}" muted playsinline style="width:100%;height:100%;object-fit:cover;"></video><span class="video-pill">Видео</span>`
-        : `<img src="${item.preview}" onclick="openLightbox('${item.preview}')" alt="" />`
-      }
+      ? `<video src="${item.preview}" muted playsinline style="width:100%;height:100%;object-fit:cover;"></video><span class="video-pill">Видео</span>`
+      : `<img src="${item.preview}" onclick="openLightbox('${item.preview}')" alt="" />`
+    }
       <button type="button" class="photo-del" onclick="removePendingBugMedia(${idx})">${ICON.close}</button>
     </div>
   `).join('');

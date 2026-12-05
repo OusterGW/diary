@@ -806,7 +806,6 @@ function renderRequestsPage() {
     list.innerHTML = `
       <div class="empty">
         <div>${emptyText}</div>
-        <button type="button" class="btn sm" onclick="openHwRequestModal()">${ICON.bell}<span>Запросить ДЗ</span></button>
       </div>
     `;
     return;
