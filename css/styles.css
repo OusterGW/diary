@@ -1168,10 +1168,13 @@ textarea {
   background: var(--surface-solid);
   border-top: 0.5px solid var(--border);
   border-radius: 26px 26px 0 0;
-  padding: 12px 18px calc(22px + var(--safe-bottom));
+  /* Убираем верхний padding у .modal, чтобы sticky-шапка прилипала строго к верху */
+  padding: 0 18px calc(22px + var(--safe-bottom));
   transform: translate3d(0, 100%, 0);
   transition: transform 0.36s var(--ease-spring, var(--ease-ios));
 }
+
+
 
 :root[data-anim-depth="off"] .modal:not(.dragging) {
   transition: transform 0.22s ease-out;
@@ -1186,15 +1189,7 @@ textarea {
 }
 
 .modal::before {
-  content: '';
-  display: block;
-  width: 36px;
-  height: 5px;
-  border-radius: 999px;
-  background: var(--muted);
-  opacity: 0.35;
-  margin: -4px auto 12px;
-  flex-shrink: 0;
+  display: none;
 }
 
 .modal-backdrop.open .modal {
@@ -1204,16 +1199,30 @@ textarea {
 .modal-head {
   position: sticky;
   top: 0;
-  z-index: 5;
+  z-index: 10;
   background: var(--surface-solid);
   display: grid;
   grid-template-columns: 32px 1fr 32px;
   align-items: center;
   gap: 8px;
-  padding: 16px 0 14px;
-  margin-bottom: 14px;
+  /* Расширяем фон шапки на всю ширину шторки и добавляем место сверху под пилюлю */
+  margin: 0 -18px 14px;
+  padding: 20px 18px 14px;
   border-bottom: 0.5px solid var(--border);
   touch-action: none;
+}
+
+.modal-head::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 36px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--muted);
+  opacity: 0.35;
 }
 
 .modal-head h3 {
@@ -1345,8 +1354,8 @@ textarea {
 .toggle-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 11px 13px;
+  gap: 12px;
+  padding: 12px 14px;
   background: var(--bg);
   border-radius: 12px;
   font-size: 14px;
@@ -1354,13 +1363,48 @@ textarea {
   cursor: pointer;
 }
 
-.toggle-row input {
-  width: auto;
-  accent-color: var(--red);
+.toggle-row input[type="checkbox"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  padding: 0;
+  margin: 0;
+  border-radius: 50%;
+  border: 2px solid var(--muted);
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
 }
 
-.toggle-row.silent-toggle input {
-  accent-color: var(--accent);
+.toggle-row input[type="checkbox"]::after {
+  content: '';
+  width: 10px;
+  height: 6px;
+  border-left: 2px solid #fff;
+  border-bottom: 2px solid #fff;
+  transform: rotate(-45deg) translate(1px, -1px);
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+.toggle-row input[type="checkbox"]:checked {
+  background: var(--red);
+  border-color: var(--red);
+}
+
+.toggle-row.silent-toggle input[type="checkbox"]:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.toggle-row input[type="checkbox"]:checked::after {
+  opacity: 1;
 }
 
 /* Лайтбокс */
