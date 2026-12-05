@@ -9,13 +9,19 @@ if (IS_IOS_PLATFORM) {
   document.documentElement.classList.add('is-ios');
 }
 
-// Выносим модальное окно из #appView в body, чтобы transform: scale() на фоне работал без багов на iOS
-document.addEventListener('DOMContentLoaded', () => {
+// Выносим модальное окно из #appView в body сразу или после загрузки DOM
+function mountModalToBody() {
   const backdrop = document.getElementById('modalBackdrop');
   if (backdrop && backdrop.parentElement !== document.body) {
     document.body.appendChild(backdrop);
   }
-});
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', mountModalToBody);
+} else {
+  mountModalToBody();
+}
 
 // --- Тема ---
 const darkMedia = window.matchMedia('(prefers-color-scheme: dark)');
@@ -155,6 +161,7 @@ function playAnim(el, cls) {
 }
 
 function openModal() {
+  mountModalToBody();
   const backdrop = document.getElementById('modalBackdrop');
   const modal = backdrop?.querySelector('.modal');
   if (backdrop) {
@@ -163,7 +170,7 @@ function openModal() {
   }
   if (modal) {
     modal.classList.remove('dragging');
-    modal.style.transition = '';
+    modal.style.removeProperty('transition');
     modal.style.transform = '';
     modal.scrollTop = 0;
   }
@@ -181,14 +188,14 @@ function closeModal() {
   const root = document.documentElement;
   const masterOff = root.getAttribute('data-anim-master') === 'off';
   const depthOff = root.getAttribute('data-anim-depth') === 'off';
-  const delay = masterOff ? 10 : (depthOff ? 230 : 280);
+  const delay = masterOff ? 10 : (depthOff ? 230 : 300);
 
   setTimeout(() => {
     if (!backdrop.classList.contains('open')) {
       backdrop.style.removeProperty('--backdrop-alpha');
       if (modal) {
         modal.classList.remove('dragging');
-        modal.style.transition = '';
+        modal.style.removeProperty('transition');
         modal.style.transform = '';
       }
     }
@@ -264,7 +271,7 @@ function closeLightbox() {
   let mode = null;
 
   const applyTransform = (smooth = false) => {
-    img.style.transition = smooth ? 'transform 0.24s var(--ease-ios)' : 'none';
+    img.style.transition = smooth ? 'transform 0.24s var(--ease-ios, ease)' : 'none';
     img.style.transform = `translate3d(${lbState.x}px, ${lbState.y}px, 0) scale(${lbState.scale})`;
   };
 
@@ -353,7 +360,7 @@ function openImageCropper(file, { circle = false, aspect = 1, maxSize = 800 } = 
         let posX = 0;
         let posY = 0;
 
-        let mode = null; // 'drag' | 'pinch'
+        let mode = null;
         let startX = 0;
         let startY = 0;
         let startDist = 0;
@@ -431,7 +438,6 @@ function openImageCropper(file, { circle = false, aspect = 1, maxSize = 800 } = 
           renderTransform();
         });
 
-        // --- Touch-жесты для iPhone/Android (1 палец — сдвиг, 2 пальца — зум) ---
         const getDist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
 
         viewport.addEventListener('touchstart', e => {
@@ -478,7 +484,6 @@ function openImageCropper(file, { circle = false, aspect = 1, maxSize = 800 } = 
           }
         }, { passive: true });
 
-        // --- Мышь для ПК ---
         viewport.addEventListener('mousedown', e => {
           e.preventDefault();
           mode = 'drag';
@@ -522,7 +527,6 @@ function openImageCropper(file, { circle = false, aspect = 1, maxSize = 800 } = 
           const ctx = canvas.getContext('2d');
           ctx.drawImage(img, sx, sy, sWidth, sHeight, 0, 0, outW, outH);
 
-          // Надёжное преобразование в Blob (работает в том числе в iOS Safari)
           try {
             const jpegUrl = canvas.toDataURL('image/jpeg', 0.88);
             const byteStr = atob(jpegUrl.split(',')[1]);
@@ -821,22 +825,29 @@ async function initApp() {
     modalToClose.style.removeProperty('transition');
 
     if (shouldClose) {
-      const animOff = document.documentElement.getAttribute('data-anim-master') === 'off';
-      modalToClose.style.transition = animOff ? 'none' : 'transform 0.24s cubic-bezier(0.32, 0.72, 0, 1)';
+      const root = document.documentElement;
+      const animOff = root.getAttribute('data-anim-master') === 'off';
+      const springOff = root.getAttribute('data-anim-spring') === 'off';
+      modalToClose.style.transition = animOff
+        ? 'none'
+        : (springOff ? 'transform 0.24s cubic-bezier(0.25, 0.1, 0.25, 1)' : 'transform 0.26s cubic-bezier(0.32, 0.72, 0, 1)');
       modalToClose.style.transform = 'translate3d(0, 100%, 0)';
       backdrop.style.setProperty('--backdrop-alpha', '0');
       closeModal();
     } else {
-      modalToClose.style.transition = 'transform 0.32s var(--ease-spring, var(--ease-ios))';
+      const springOff = document.documentElement.getAttribute('data-anim-spring') === 'off';
+      modalToClose.style.transition = springOff
+        ? 'transform 0.24s cubic-bezier(0.25, 0.1, 0.25, 1)'
+        : 'transform 0.42s cubic-bezier(0.32, 1.18, 0.45, 1)';
       modalToClose.style.transform = 'translate3d(0, 0, 0)';
       backdrop.style.removeProperty('--backdrop-alpha');
 
       setTimeout(() => {
         if (!dragging) {
-          modalToClose.style.transition = '';
+          modalToClose.style.removeProperty('transition');
           modalToClose.style.transform = '';
         }
-      }, 330);
+      }, 430);
     }
   };
 
