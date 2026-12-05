@@ -9,18 +9,26 @@ if (IS_IOS_PLATFORM) {
   document.documentElement.classList.add('is-ios');
 }
 
-// Выносим модальное окно из #appView в body сразу или после загрузки DOM
-function mountModalToBody() {
+// Выносим модальное окно и нижний таб-бар из #appView в body,
+// чтобы transform: scale() на фоне не ломал position: fixed и transition на iOS
+function mountFixedLayersToBody() {
   const backdrop = document.getElementById('modalBackdrop');
   if (backdrop && backdrop.parentElement !== document.body) {
     document.body.appendChild(backdrop);
   }
+  const bottomNav = document.querySelector('.bottom-nav-wrap');
+  if (bottomNav && bottomNav.parentElement !== document.body) {
+    if (document.getElementById('appView')?.classList.contains('hidden')) {
+      bottomNav.classList.add('hidden');
+    }
+    document.body.appendChild(bottomNav);
+  }
 }
 
 if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', mountModalToBody);
+  document.addEventListener('DOMContentLoaded', mountFixedLayersToBody);
 } else {
-  mountModalToBody();
+  mountFixedLayersToBody();
 }
 
 // --- Тема ---
@@ -161,7 +169,7 @@ function playAnim(el, cls) {
 }
 
 function openModal() {
-  mountModalToBody();
+  mountFixedLayersToBody();
   const backdrop = document.getElementById('modalBackdrop');
   const modal = backdrop?.querySelector('.modal');
   if (backdrop) {
@@ -681,6 +689,7 @@ async function enterApp(user) {
 
   document.getElementById('authView').classList.add('hidden');
   document.getElementById('appView').classList.remove('hidden');
+  document.querySelector('.bottom-nav-wrap')?.classList.remove('hidden');
 
   if (restoredPage !== 'hw') {
     switchPage(restoredPage, false);
@@ -703,6 +712,7 @@ function showAuthScreen() {
   currentUser = null;
   currentProfile = null;
   document.getElementById('appView').classList.add('hidden');
+  document.querySelector('.bottom-nav-wrap')?.classList.add('hidden');
   document.getElementById('authView').classList.remove('hidden');
 }
 
