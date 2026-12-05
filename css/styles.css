@@ -2870,3 +2870,22 @@ html.is-ios #splashView {
 .bottom-nav {
   box-shadow: var(--dock-shadow, 0 10px 30px rgba(0, 0, 0, 0.22)) !important;
 }
+
+/* Фикс модальных окон для iOS Safari / PWA */
+html.is-ios body:has(.modal-backdrop.open) #appView {
+  transform: none !important;
+}
+
+.modal-backdrop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 100dvh;
+}
+
+.modal {
+  max-height: 85dvh;
+  overscroll-behavior: contain;
+}

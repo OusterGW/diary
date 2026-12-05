@@ -662,10 +662,20 @@ async function initApp() {
   let dragging = false;
   let activeModal = null;
 
+  const resetSheet = () => {
+    if (activeModal) {
+      activeModal.style.transition = '';
+      activeModal.style.transform = '';
+    }
+    backdrop.style.backgroundColor = '';
+    dragging = false;
+    activeModal = null;
+    currentY = 0;
+  };
+
   backdrop.addEventListener('touchstart', e => {
     const modal = e.target.closest('.modal');
     if (!modal || !backdrop.classList.contains('open') || e.touches.length !== 1) return;
-    // Начинаем свайп только если контент модалки прокручен в самый верх
     if (modal.scrollTop > 2) return;
 
     activeModal = modal;
@@ -676,37 +686,45 @@ async function initApp() {
   }, { passive: true });
 
   backdrop.addEventListener('touchmove', e => {
-    if (!dragging || !activeModal) return;
+    if (!dragging || !activeModal || e.touches.length !== 1) return;
     const dy = e.touches[0].clientY - startY;
     if (dy <= 0) {
       currentY = 0;
       activeModal.style.transform = '';
       return;
     }
+    if (e.cancelable) e.preventDefault();
     currentY = dy;
     activeModal.style.transform = `translate3d(0, ${dy}px, 0)`;
-    // Плавно осветляем фон по мере стягивания шторки вниз
     const progress = Math.min(dy / 260, 1);
-    backdrop.style.backgroundColor = `rgba(0, 0, 0, ${0.48 * (1 - progress * 0.7)})`;
-  }, { passive: true });
+    backdrop.style.backgroundColor = `rgba(0, 0, 0, ${0.45 * (1 - progress * 0.7)})`;
+  }, { passive: false });
 
   backdrop.addEventListener('touchend', () => {
     if (!dragging || !activeModal) return;
+    const modalToClose = activeModal;
+    const shouldClose = currentY > 100;
+
     dragging = false;
-    activeModal.style.transition = '';
+    activeModal = null;
+    currentY = 0;
     backdrop.style.backgroundColor = '';
 
-    if (currentY > 110) {
-      activeModal.style.transform = 'translate3d(0, 105%, 0)';
+    if (shouldClose) {
+      modalToClose.style.transition = 'transform 0.22s ease-out';
+      modalToClose.style.transform = 'translate3d(0, 105%, 0)';
       setTimeout(() => {
-        if (activeModal) activeModal.style.transform = '';
+        modalToClose.style.transition = '';
+        modalToClose.style.transform = '';
         closeModal();
-      }, 200);
+      }, 210);
     } else {
-      activeModal.style.transform = '';
+      modalToClose.style.transition = '';
+      modalToClose.style.transform = '';
     }
-    activeModal = null;
   });
+
+  backdrop.addEventListener('touchcancel', resetSheet);
 })();
 
 initApp();
