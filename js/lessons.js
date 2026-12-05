@@ -3,7 +3,21 @@ function getTodayWeekday() {
   return (d >= 1 && d <= 5) ? d : 1;
 }
 
-let selectedDay = getTodayWeekday();
+function getSmartDefaultDay() {
+  const now = new Date();
+  const dow = now.getDay(); // 0 = Вс, 1 = Пн, ..., 5 = Пт, 6 = Сб
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  const afterSchool = minutes >= 15 * 60 + 30; // После 15:30 переключаем на следующий учебный день
+
+  if (dow === 0 || dow === 6 || (dow === 5 && afterSchool)) return 1;
+  if (afterSchool) return dow + 1;
+  return dow;
+}
+
+const LESSON_FILES_BUCKET = 'lesson-files';
+const MAX_LESSON_FILE_MB = 25;
+
+let selectedDay = getSmartDefaultDay();
 let editorType = 'lesson';
 let lessonsCache = [];
 let completedSet = new Set();
@@ -11,10 +25,24 @@ let daysInitialized = false;
 let suppressNextClick = false;
 let editingPhotos = [];
 let pendingFiles = [];
+let editingAttachments = [];
 
 function isWindowLesson(l) {
   const s = (l?.subject || '').trim().toLowerCase();
   return s === 'нет урока' || s === 'окно';
+}
+
+function formatFileSize(bytes = 0) {
+  if (!bytes) return '';
+  if (bytes < 1024) return bytes + ' Б';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' КБ';
+  return (bytes / (1024 * 1024)).toFixed(1) + ' МБ';
+}
+
+function getFileExtLabel(filename = '') {
+  const parts = filename.split('.');
+  if (parts.length < 2) return 'FILE';
+  return parts.pop().toUpperCase().slice(0, 4);
 }
 
 function initDaysBar() {
@@ -106,6 +134,7 @@ function renderLessons() {
 
     const done = completedSet.has(l.id);
     const photosCount = (l.photo_urls || []).length;
+    const filesCount = Array.isArray(l.attachments) ? l.attachments.length : 0;
     const meta = [l.lesson_time, l.teacher].filter(Boolean).map(esc).join(' · ');
 
     return `
@@ -120,6 +149,7 @@ function renderLessons() {
             <span>${esc(l.subject)}</span>
             ${l.is_cancelled ? '<span class="badge red">Отменён</span>' : ''}
             ${photosCount ? `<span class="badge blue">${ICON.photoSm} ${photosCount}</span>` : ''}
+            ${filesCount ? `<span class="badge gray">📎 ${filesCount}</span>` : ''}
           </div>
           ${meta ? `<div class="lesson-meta">${meta}</div>` : ''}
           ${l.homework ? `<div class="lesson-preview">${esc(l.homework)}</div>` : ''}
@@ -331,14 +361,18 @@ function findTeacherForSubject(rawSubject) {
 async function clearCurrentDayHomework() {
   const dayName = DAYS.find(d => d.id === selectedDay)?.full || 'этот день';
   const dayLessons = lessonsCache.filter(l => l.day_of_week === selectedDay);
-  const withHw = dayLessons.filter(l => String(l.homework || '').trim() || (l.photo_urls || []).length);
+  const withHw = dayLessons.filter(l =>
+    String(l.homework || '').trim()
+    || (l.photo_urls || []).length
+    || (Array.isArray(l.attachments) && l.attachments.length)
+  );
 
   if (!withHw.length) {
     showToast(`За этот день (${dayName}) ДЗ и так нет`);
     return;
   }
 
-  if (!confirm(`Удалить всё домашнее задание и фото (${dayName})? Уроки в расписании сохранятся.`)) return;
+  if (!confirm(`Удалить всё домашнее задание, фото и файлы (${dayName})? Уроки в расписании сохранятся.`)) return;
 
   const btn = document.getElementById('clearDayHwBtn');
   if (btn) btn.disabled = true;
@@ -346,7 +380,7 @@ async function clearCurrentDayHomework() {
   try {
     const { error } = await db
       .from('lessons')
-      .update({ homework: '', photo_urls: [] })
+      .update({ homework: '', photo_urls: [], attachments: [] })
       .eq('day_of_week', selectedDay);
 
     if (error) throw error;
@@ -434,7 +468,8 @@ async function restoreDayFromBase() {
         lesson_time: r.lesson_time || LESSON_TIMES[r.lesson_number] || '',
         homework: '',
         is_cancelled: false,
-        photo_urls: []
+        photo_urls: [],
+        attachments: []
       }));
       const { error: insErr } = await db.from('lessons').insert(payload);
       if (insErr) throw insErr;
@@ -447,6 +482,114 @@ async function restoreDayFromBase() {
   } finally {
     btn.disabled = false;
   }
+}
+
+// --- Вложения (файлы к ДЗ) ---
+async function uploadLessonFiles(fileList) {
+  const files = Array.from(fileList || []);
+  if (!files.length) return;
+
+  const statusEl = document.getElementById('lessonFilesStatus');
+  if (statusEl) statusEl.textContent = 'Загрузка файлов...';
+
+  for (const file of files) {
+    if (file.size > MAX_LESSON_FILE_MB * 1024 * 1024) {
+      showToast(`Файл «${file.name}» больше ${MAX_LESSON_FILE_MB} МБ`);
+      continue;
+    }
+
+    const safeExt = (file.name.split('.').pop() || 'bin').replace(/[^a-zA-Z0-9]/g, '');
+    const storagePath = `${selectedDay}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${safeExt}`;
+
+    const { error } = await db.storage
+      .from(LESSON_FILES_BUCKET)
+      .upload(storagePath, file, { contentType: file.type || 'application/octet-stream' });
+
+    if (error) {
+      showToast('Ошибка загрузки: ' + error.message);
+      continue;
+    }
+
+    const { data: pub } = db.storage
+      .from(LESSON_FILES_BUCKET)
+      .getPublicUrl(storagePath);
+
+    editingAttachments.push({
+      type: 'file',
+      name: file.name,
+      url: pub.publicUrl,
+      path: storagePath,
+      ext: getFileExtLabel(file.name),
+      size: file.size
+    });
+  }
+
+  if (statusEl) statusEl.textContent = '';
+  renderEditorAttachments();
+}
+
+async function removeEditingAttachment(index) {
+  const item = editingAttachments[index];
+  if (!item) return;
+
+  if (item.type === 'file' && item.path) {
+    await db.storage.from(LESSON_FILES_BUCKET).remove([item.path]).catch(() => {});
+  }
+  editingAttachments.splice(index, 1);
+  renderEditorAttachments();
+}
+
+function renderEditorAttachments() {
+  const listEl = document.getElementById('editorAttachList');
+  if (!listEl) return;
+
+  if (!editingAttachments.length) {
+    listEl.innerHTML = '';
+    return;
+  }
+
+  listEl.innerHTML = editingAttachments.map((item, idx) => {
+    const isLink = item.type === 'link';
+    const sub = isLink ? item.url : (formatFileSize(item.size) || 'Файл');
+    return `
+      <div class="attach-item editor-item">
+        <div class="attach-badge ${isLink ? 'link' : ''}">${esc(item.ext || (isLink ? 'URL' : 'FILE'))}</div>
+        <div class="attach-info">
+          <div class="attach-title">${esc(item.name)}</div>
+          <div class="attach-sub">${esc(sub)}</div>
+        </div>
+        <button type="button" class="attach-del" onclick="removeEditingAttachment(${idx})" title="Удалить">
+          ${ICON.close}
+        </button>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderLessonAttachmentsHTML(attachments = []) {
+  if (!Array.isArray(attachments) || !attachments.length) return '';
+
+  const rows = attachments.map(item => {
+    const isLink = item.type === 'link';
+    const sub = isLink ? item.url : (formatFileSize(item.size) || 'Нажмите, чтобы открыть или скачать');
+    return `
+      <a class="attach-item" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer" ${isLink ? '' : `download="${esc(item.name)}"`}>
+        <div class="attach-badge ${isLink ? 'link' : ''}">${esc(item.ext || (isLink ? 'URL' : 'FILE'))}</div>
+        <div class="attach-info">
+          <div class="attach-title">${esc(item.name)}</div>
+          <div class="attach-sub">${esc(sub)}</div>
+        </div>
+        <span class="about-chevron">›</span>
+      </a>
+    `;
+  }).join('');
+
+  return `
+    <div style="margin-top:12px;">
+      <div class="lesson-full-section-label" style="margin-bottom:8px;">Файлы и материалы</div>
+      <div class="attach-list">${rows}</div>
+    </div>
+  `;
 }
 
 // --- Модалка урока / окна ---
@@ -482,6 +625,7 @@ function switchEditorType(type) {
   document.getElementById('cancelFieldWrap')?.classList.toggle('hidden', isWin);
   document.getElementById('silentHwWrap')?.classList.toggle('hidden', isWin);
   document.getElementById('photosFieldWrap')?.classList.toggle('hidden', isWin);
+  document.getElementById('filesFieldWrap')?.classList.toggle('hidden', isWin);
 
   const hwLabel = document.getElementById('hwLabel');
   const hwInput = document.getElementById('edHw');
@@ -508,6 +652,7 @@ function openLessonModal(lessonId) {
         <img src="${esc(url)}" onclick="openLightbox('${esc(url)}')" alt="" />
       </div>
     `).join('');
+    const attachmentsHtml = renderLessonAttachmentsHTML(l.attachments);
     const meta = [l.lesson_time, l.teacher].filter(Boolean).map(esc).join(' · ');
 
     document.getElementById('modalContent').innerHTML = `
@@ -521,6 +666,7 @@ function openLessonModal(lessonId) {
       </div>
       <div class="hw-box">${l.homework ? linkifyText(l.homework) : '<span style="color:var(--muted)">Домашнее задание не задано</span>'}</div>
       ${photos ? `<div class="photo-grid">${photos}</div>` : ''}
+      ${attachmentsHtml}
     `;
     openModal();
     return;
@@ -529,6 +675,9 @@ function openLessonModal(lessonId) {
   const isWin = l ? isWindowLesson(l) : false;
   editorType = isWin ? 'window' : 'lesson';
   editingPhotos = l ? [...(l.photo_urls || [])] : [];
+  editingAttachments = Array.isArray(l?.attachments)
+    ? JSON.parse(JSON.stringify(l.attachments))
+    : [];
   pendingFiles = [];
 
   const dayLessons = lessonsCache.filter(x => x.day_of_week === selectedDay);
@@ -590,6 +739,19 @@ function openLessonModal(lessonId) {
         </label>
       </div>
 
+      <div id="filesFieldWrap" class="field">
+        <label>Файлы к ДЗ (PDF, Word, презентации, архивы)</label>
+        <div id="editorAttachList" class="attach-list"></div>
+        <label class="upload-zone">
+          ${ICON.plus}
+          <span>Прикрепить файлы</span>
+          <input type="file" multiple class="hidden"
+                 accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.rtf,.csv,.zip,.rar,.7z"
+                 onchange="uploadLessonFiles(this.files); this.value='';" />
+        </label>
+        <div id="lessonFilesStatus" class="msg"></div>
+      </div>
+
       <div id="edMsg" class="msg"></div>
 
       <div class="row" style="justify-content: space-between; margin-top:4px;">
@@ -608,6 +770,7 @@ function openLessonModal(lessonId) {
 
   switchEditorType(editorType);
   renderEditingPhotos();
+  renderEditorAttachments();
   openModal();
 }
 
@@ -616,24 +779,6 @@ function handleNewPhotos(fileList) {
     pendingFiles.push({ file, preview: URL.createObjectURL(file) });
   }
   renderEditingPhotos();
-}
-
-function getSmartDefaultDay() {
-  const now = new Date();
-  const dow = now.getDay(); // 0 = Вс, 1 = Пн, ..., 5 = Пт, 6 = Сб
-  const minutes = now.getHours() * 60 + now.getMinutes();
-  const afterSchool = minutes >= 15 * 60 + 30; // После 15:30 переключаем на следующий учебный день
-
-  // Выходные или пятница после уроков -> Понедельник (id = 1)
-  if (dow === 0 || dow === 6 || (dow === 5 && afterSchool)) {
-    return 1;
-  }
-  // Будни (Пн–Чт) после уроков -> Завтра
-  if (afterSchool) {
-    return dow + 1;
-  }
-  // Утро/день в будни -> Сегодня
-  return dow;
 }
 
 function renderEditingPhotos() {
@@ -659,13 +804,13 @@ async function cropPendingHwPhoto(idx) {
   const item = pendingFiles[idx];
   if (!item) return;
 
-  // Сохраняем введённые данные формы перед открытием обрезки
   const draft = {
     num: document.getElementById('edNum')?.value,
     subj: document.getElementById('edSubj')?.value,
     hw: document.getElementById('edHw')?.value,
     cancel: document.getElementById('edCancel')?.checked,
     silent: document.getElementById('edSilentHw')?.checked,
+    attachments: JSON.parse(JSON.stringify(editingAttachments)),
     saveBtnAttr: document.getElementById('saveLessonBtn')?.getAttribute('onclick')
   };
   const lessonIdMatch = draft.saveBtnAttr?.match(/saveLesson\((null|\d+)\)/);
@@ -673,13 +818,14 @@ async function cropPendingHwPhoto(idx) {
 
   const cropped = await openImageCropper(item.file, { circle: false, aspect: 4 / 3, maxSize: 1280 });
 
-  // Возвращаем окно редактирования урока и восстанавливаем поля
   openLessonModal(currentLessonId);
   if (draft.num) document.getElementById('edNum').value = draft.num;
   if (draft.subj && document.getElementById('edSubj')) document.getElementById('edSubj').value = draft.subj;
   if (draft.hw) document.getElementById('edHw').value = draft.hw;
   if (document.getElementById('edCancel')) document.getElementById('edCancel').checked = Boolean(draft.cancel);
   if (document.getElementById('edSilentHw')) document.getElementById('edSilentHw').checked = Boolean(draft.silent);
+  editingAttachments = draft.attachments;
+  renderEditorAttachments();
   updateAutoMetaPreview();
 
   if (cropped) {
@@ -713,7 +859,8 @@ async function saveLesson(lessonId) {
       lesson_time,
       homework,
       is_cancelled: false,
-      photo_urls: []
+      photo_urls: [],
+      attachments: []
     };
   } else {
     const subject = document.getElementById('edSubj').value.trim();
@@ -746,7 +893,17 @@ async function saveLesson(lessonId) {
       return;
     }
 
-    payload = { day_of_week, lesson_number, subject, teacher, lesson_time, homework, is_cancelled, photo_urls: editingPhotos };
+    payload = {
+      day_of_week,
+      lesson_number,
+      subject,
+      teacher,
+      lesson_time,
+      homework,
+      is_cancelled,
+      photo_urls: editingPhotos,
+      attachments: editingAttachments
+    };
   }
 
   btn.disabled = true;
@@ -755,11 +912,16 @@ async function saveLesson(lessonId) {
   try {
     const prevHw = String(existing?.homework || '').trim();
     const prevPhotos = existing?.photo_urls || [];
-    const hadHwBefore = Boolean(prevHw || prevPhotos.length);
+    const prevAttach = Array.isArray(existing?.attachments) ? existing.attachments : [];
+    const hadHwBefore = Boolean(prevHw || prevPhotos.length || prevAttach.length);
+
     const newHw = String(payload.homework || '').trim();
     const newPhotos = payload.photo_urls || [];
-    const hasNewContent = !isWindowLesson(payload) && Boolean(newHw || newPhotos.length);
-    const hwChanged = newHw !== prevHw || JSON.stringify(newPhotos) !== JSON.stringify(prevPhotos);
+    const newAttach = payload.attachments || [];
+    const hasNewContent = !isWindowLesson(payload) && Boolean(newHw || newPhotos.length || newAttach.length);
+    const hwChanged = newHw !== prevHw
+      || JSON.stringify(newPhotos) !== JSON.stringify(prevPhotos)
+      || JSON.stringify(newAttach) !== JSON.stringify(prevAttach);
 
     let savedLessonId = lessonId;
     if (lessonId) {
