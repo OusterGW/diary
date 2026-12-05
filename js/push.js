@@ -24,6 +24,10 @@ function supportsWebPush() {
   return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 }
 
+function getDeviceUserAgent() {
+  return (navigator.userAgent || '').slice(0, 200);
+}
+
 function urlBase64ToUint8Array(base64String) {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
@@ -87,6 +91,18 @@ async function ensureServiceWorker() {
   return swRegistrationPromise;
 }
 
+async function getActiveServiceWorkerRegistration() {
+  if (!('serviceWorker' in navigator)) return null;
+  try {
+    const scopeUrl = new URL('./', window.location.href).href;
+    const byScope = await navigator.serviceWorker.getRegistration(scopeUrl);
+    if (byScope) return byScope;
+    const defaultReg = await navigator.serviceWorker.getRegistration();
+    if (defaultReg) return defaultReg;
+  } catch (e) {}
+  return ensureServiceWorker();
+}
+
 async function subscribeDeviceToPush() {
   if (!db || !currentUser || !supportsWebPush() || !isWebPushConfigured()) return false;
   if (Notification.permission !== 'granted') return false;
@@ -120,11 +136,25 @@ async function subscribeDeviceToPush() {
   const auth = json.keys?.auth || '';
   if (!endpoint || !p256dh || !auth) return false;
 
+  const ua = getDeviceUserAgent();
+
+  // При перезаходе удаляем прежние записи этого аккаунта с текущего устройства
+  try {
+    if (ua) {
+      await db
+        .from('push_subscriptions')
+        .delete()
+        .eq('user_id', currentUser.id)
+        .eq('user_agent', ua)
+        .neq('endpoint', endpoint);
+    }
+  } catch (e) {}
+
   const { error } = await db.rpc('upsert_push_subscription', {
     p_endpoint: endpoint,
     p_p256dh: p256dh,
     p_auth: auth,
-    p_user_agent: (navigator.userAgent || '').slice(0, 200)
+    p_user_agent: ua
   });
 
   if (error) {
@@ -156,37 +186,65 @@ async function syncPushSubscriptionIfEnabled() {
 
 async function unsubscribeDeviceFromPush(removeBrowserSub = true) {
   pushSubscribedActive = false;
-  if (!supportsWebPush()) return;
+  const userId = currentUser?.id || null;
+  const ua = getDeviceUserAgent();
 
-  try {
-    const reg = await navigator.serviceWorker.getRegistration('./');
-    const sub = await reg?.pushManager?.getSubscription();
-    if (!sub) return;
+  let sub = null;
+  if (supportsWebPush()) {
+    try {
+      const reg = await getActiveServiceWorkerRegistration();
+      sub = (await reg?.pushManager?.getSubscription()) || null;
+    } catch (e) {}
+  }
 
-    if (db && currentUser && sub.endpoint) {
-      await db
-        .from('push_subscriptions')
-        .delete()
-        .eq('user_id', currentUser.id)
-        .eq('endpoint', sub.endpoint);
-    }
+  if (db && userId) {
+    try {
+      if (sub?.endpoint) {
+        await db
+          .from('push_subscriptions')
+          .delete()
+          .eq('user_id', userId)
+          .eq('endpoint', sub.endpoint);
+      }
+      if (ua) {
+        await db
+          .from('push_subscriptions')
+          .delete()
+          .eq('user_id', userId)
+          .eq('user_agent', ua);
+      } else if (!sub?.endpoint) {
+        await db
+          .from('push_subscriptions')
+          .delete()
+          .eq('user_id', userId);
+      }
+    } catch (e) {}
+  }
 
-    if (removeBrowserSub) {
-      await sub.unsubscribe();
-    }
-  } catch (e) {}
+  if (removeBrowserSub && sub) {
+    try {
+      await Promise.race([
+        sub.unsubscribe(),
+        new Promise(resolve => setTimeout(resolve, 2500))
+      ]);
+    } catch (e) {}
+  }
 }
 
 function resetPushState() {
   pushSubscribedActive = false;
 }
 
-function invokePushFunction(body) {
+async function invokePushFunction(body) {
   if (!db || !isWebPushConfigured()) return;
   try {
-    Promise.resolve(
-      db.functions.invoke('send-hw-push', { body })
-    ).catch(() => {});
+    let { data: { session } } = await db.auth.getSession();
+    if (!session?.access_token) {
+      const refreshed = await db.auth.refreshSession();
+      session = refreshed?.data?.session || null;
+    }
+    if (!session?.access_token) return;
+    await db.functions.invoke('send-hw-push', { body });
   } catch (e) {}
 }
 

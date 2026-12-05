@@ -130,6 +130,32 @@ function closeModal() {
   document.getElementById('modalBackdrop').classList.remove('open');
 }
 
+function openSlideScreen() {
+  closeTopMenu();
+  const el = document.getElementById('slideScreen');
+  const inner = document.getElementById('slideScreenContent');
+  if (inner) inner.scrollTop = 0;
+  if (el) {
+    el.classList.add('open');
+    el.setAttribute?.('aria-hidden', 'false');
+  }
+}
+
+function closeSlideScreen() {
+  const el = document.getElementById('slideScreen');
+  if (el) {
+    el.classList.remove('open');
+    el.setAttribute?.('aria-hidden', 'true');
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (document.getElementById('lightbox')?.classList.contains('open')) closeLightbox();
+  else if (document.getElementById('modalBackdrop')?.classList.contains('open')) closeModal();
+  else if (document.getElementById('slideScreen')?.classList.contains('open')) closeSlideScreen();
+});
+
 function openLightbox(url) {
   document.getElementById('lightboxImg').src = url;
   document.getElementById('lightbox').classList.add('open');
@@ -143,6 +169,7 @@ function closeLightbox() {
 function switchPage(page, animate = true) {
   if (currentPage === page && animate) return;
   closeTopMenu();
+  closeSlideScreen();
   currentPage = page;
 
   const pageMap = {
@@ -280,6 +307,8 @@ async function enterApp(user) {
 
 function showAuthScreen() {
   closeTopMenu();
+  closeSlideScreen();
+  closeModal();
   if (typeof resetHwRequestsState === 'function') resetHwRequestsState();
   if (typeof resetPushState === 'function') resetPushState();
   document.getElementById('notifToggleBtn')?.classList.add('hidden');

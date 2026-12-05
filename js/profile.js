@@ -67,32 +67,39 @@ function openProfileEditModal() {
   if (!currentProfile) return;
   const name = safeFullName(currentProfile);
 
-  document.getElementById('modalContent').innerHTML = `
-    <div class="modal-head">
-      <h3>Редактировать профиль</h3>
-      <button class="close-x" onclick="closeModal()">${ICON.close}</button>
+  document.getElementById('slideScreenContent').innerHTML = `
+    <div class="slide-topbar">
+      <div class="slide-topbar-inner">
+        <button type="button" class="slide-back-btn" onclick="closeSlideScreen()">
+          ${ICON.back}
+          <span>Назад</span>
+        </button>
+        <div class="slide-title">Редактировать профиль</div>
+        <button type="button" id="saveProfTopBtn" class="slide-action-btn" onclick="saveProfileName()">Готово</button>
+      </div>
     </div>
-    <div class="stack">
-      <div class="field">
-        <label>Фото</label>
-        <div id="photoRowSlot" class="photo-input-row"></div>
+    <div class="slide-body">
+      <div class="lesson-full-card">
+        <div class="stack">
+          <div class="field">
+            <label>Фото</label>
+            <div id="photoRowSlot" class="photo-input-row"></div>
+          </div>
+
+          <div class="field">
+            <label>Имя</label>
+            <input id="profNameInput" type="text" value="${esc(name)}" placeholder="Ваше имя" />
+          </div>
+
+          <div id="profMsg" class="msg"></div>
+        </div>
       </div>
 
-      <div class="field">
-        <label>Имя</label>
-        <input id="profNameInput" type="text" value="${esc(name)}" placeholder="Ваше имя" />
-      </div>
-
-      <div id="profMsg" class="msg"></div>
-
-      <div class="row" style="justify-content:flex-end; gap:8px; margin-top:4px;">
-        <button class="btn secondary sm" onclick="closeModal()">Отмена</button>
-        <button id="saveProfBtn" class="btn sm" onclick="saveProfileName()">Сохранить</button>
-      </div>
+      <button id="saveProfBtn" class="btn" style="width:100%;" onclick="saveProfileName()">Сохранить</button>
     </div>
   `;
   renderProfilePhotoRow();
-  openModal();
+  openSlideScreen();
 }
 
 async function uploadAvatar(file) {
@@ -154,26 +161,27 @@ async function deleteAvatar() {
 async function saveProfileName() {
   const msg = document.getElementById('profMsg');
   const btn = document.getElementById('saveProfBtn');
+  const topBtn = document.getElementById('saveProfTopBtn');
   msg.className = 'msg';
   msg.textContent = '';
 
   const newName = document.getElementById('profNameInput').value.trim();
   if (!newName) { msg.textContent = 'Имя не может быть пустым'; return; }
 
-  btn.disabled = true;
-  btn.textContent = 'Сохранение...';
+  if (btn) { btn.disabled = true; btn.textContent = 'Сохранение...'; }
+  if (topBtn) topBtn.disabled = true;
 
   const { error } = await db.from('profiles').update({ full_name: newName }).eq('id', currentUser.id);
   if (error) {
     msg.textContent = error.message;
-    btn.disabled = false;
-    btn.textContent = 'Сохранить';
+    if (btn) { btn.disabled = false; btn.textContent = 'Сохранить'; }
+    if (topBtn) topBtn.disabled = false;
     return;
   }
 
   await loadMyProfile();
   renderProfilePage();
   loadMembers(true);
-  closeModal();
+  closeSlideScreen();
   showToast('Профиль обновлён');
 }
