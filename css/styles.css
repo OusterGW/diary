@@ -2715,29 +2715,49 @@ a.attach-item:active {
   animation: none !important;
 }
 
-/* 3. Пружинная физика ползунков */
+/* 3. Пружинная физика ползунков и шторок */
+.nav-slider,
+.day-slider,
+.seg-slider {
+  transition: transform 0.42s cubic-bezier(0.34, 1.42, 0.64, 1), opacity 0.2s ease;
+}
+
+.modal:not(.dragging) {
+  transition: transform 0.42s cubic-bezier(0.32, 1.18, 0.45, 1);
+}
+
 :root[data-anim-spring="off"] .nav-slider,
 :root[data-anim-spring="off"] .day-slider,
 :root[data-anim-spring="off"] .seg-slider {
-  transition: transform 0.14s ease-out, opacity 0.14s ease !important;
+  transition: transform 0.18s cubic-bezier(0.25, 0.1, 0.25, 1), opacity 0.16s ease !important;
 }
 
-/* 4. Глубина модальных окон (Desktop; на iOS отключено, чтобы не сбивать position: fixed) */
+:root[data-anim-spring="off"] .modal:not(.dragging) {
+  transition: transform 0.24s cubic-bezier(0.25, 0.1, 0.25, 1) !important;
+}
+
+/* 4. Глубина модальных окон (масштабирование фона при открытии) */
 #appView {
-  transition: transform 0.38s var(--ease-ios);
+  transition: transform 0.38s cubic-bezier(0.32, 0.72, 0, 1), border-radius 0.38s ease, opacity 0.38s ease;
   transform-origin: center top;
+  will-change: transform;
 }
 
-html:not(.is-ios) body:has(.modal-backdrop.open) #appView {
-  transform: scale(0.965);
+body:has(.modal-backdrop.open) #appView {
+  transform: scale(0.955);
+  border-radius: 18px;
+  overflow: hidden;
 }
 
-:root[data-anim-depth="off"] body:has(.modal-backdrop.open) #appView {
+:root[data-anim-depth="off"] body:has(.modal-backdrop.open) #appView,
+:root[data-anim-master="off"] body:has(.modal-backdrop.open) #appView {
   transform: none !important;
+  border-radius: 0 !important;
+  overflow: visible !important;
 }
 
-:root[data-anim-depth="off"] .modal {
-  transition: transform 0.22s ease-out !important;
+:root[data-anim-depth="off"] .modal:not(.dragging) {
+  transition: transform 0.22s ease-out;
 }
 
 /* 5. Микро-анимации (меню + галочка ДЗ) */
