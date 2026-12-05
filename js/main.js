@@ -170,8 +170,11 @@ function closeModal() {
   backdrop.classList.remove('dragging');
   backdrop.classList.remove('open');
 
-  // Сбрасываем трансформ и альфу только после завершения закрытия (или сразу, если анимации отключены)
-  const animOff = document.documentElement.getAttribute('data-anim-master') === 'off';
+  const root = document.documentElement;
+  const masterOff = root.getAttribute('data-anim-master') === 'off';
+  const depthOff = root.getAttribute('data-anim-depth') === 'off';
+  const delay = masterOff ? 10 : (depthOff ? 230 : 280);
+
   setTimeout(() => {
     if (!backdrop.classList.contains('open')) {
       backdrop.style.removeProperty('--backdrop-alpha');
@@ -181,7 +184,7 @@ function closeModal() {
         modal.style.transform = '';
       }
     }
-  }, animOff ? 10 : 280);
+  }, delay);
 }
 
 function openSlideScreen() {
