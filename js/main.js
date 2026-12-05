@@ -332,138 +332,208 @@ function closeLightbox() {
 // --- Обрезка фото (Cropper) ---
 function openImageCropper(file, { circle = false, aspect = 1, maxSize = 800 } = {}) {
   return new Promise(resolve => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
+    const reader = new FileReader();
 
-    img.onload = () => {
-      let scale = 1;
-      let minScale = 1;
-      let posX = 0;
-      let posY = 0;
-      let dragging = false;
-      let startX = 0;
-      let startY = 0;
+    reader.onload = () => {
+      const dataUrl = reader.result;
+      const img = new Image();
 
-      const modal = document.getElementById('modalContent');
-      modal.innerHTML = `
-        <div class="modal-head">
-          <h3>Обрезать фото</h3>
-          <button type="button" class="close-x" id="cropCancelTop">${ICON.close}</button>
-        </div>
-        <div class="stack">
-          <div class="crop-viewport" id="cropViewport" style="aspect-ratio:${aspect};">
-            <img id="cropImg" src="${url}" alt="" />
-            <div class="crop-guide ${circle ? 'circle' : 'rect'}"></div>
+      img.onload = () => {
+        let scale = 1;
+        let minScale = 1;
+        let maxScale = 4;
+        let posX = 0;
+        let posY = 0;
+
+        let mode = null; // 'drag' | 'pinch'
+        let startX = 0;
+        let startY = 0;
+        let startDist = 0;
+        let startScale = 1;
+        let pinchMidX = 0;
+        let pinchMidY = 0;
+
+        const modal = document.getElementById('modalContent');
+        modal.innerHTML = `
+          <div class="modal-head">
+            <h3>Обрезать фото</h3>
+            <button type="button" class="close-x" id="cropCancelTop">${ICON.close}</button>
           </div>
-          <div class="crop-zoom-row">
-            <span style="font-size:12px; color:var(--muted);">Масштаб</span>
-            <input id="cropZoom" type="range" min="1" max="3" step="0.01" value="1" />
+          <div class="stack">
+            <div class="crop-viewport" id="cropViewport" style="aspect-ratio:${aspect};">
+              <img id="cropImg" src="${dataUrl}" alt="" />
+              <div class="crop-guide ${circle ? 'circle' : 'rect'}"></div>
+            </div>
+            <div class="crop-zoom-row">
+              <span style="font-size:12px; color:var(--muted);">Масштаб</span>
+              <input id="cropZoom" type="range" min="1" max="3" step="0.005" value="1" />
+            </div>
+            <div class="row" style="gap:8px;">
+              <button type="button" class="btn secondary" style="flex:1;" id="cropCancelBtn">Отмена</button>
+              <button type="button" class="btn" style="flex:1;" id="cropApplyBtn">Готово</button>
+            </div>
           </div>
-          <div class="row" style="gap:8px;">
-            <button type="button" class="btn secondary" style="flex:1;" id="cropCancelBtn">Отмена</button>
-            <button type="button" class="btn" style="flex:1;" id="cropApplyBtn">Готово</button>
-          </div>
-        </div>
-      `;
-      openModal();
+        `;
+        openModal();
 
-      const viewport = document.getElementById('cropViewport');
-      const imgEl = document.getElementById('cropImg');
-      const zoomInput = document.getElementById('cropZoom');
+        const viewport = document.getElementById('cropViewport');
+        const imgEl = document.getElementById('cropImg');
+        const zoomInput = document.getElementById('cropZoom');
 
-      function clampPosition() {
-        const vw = viewport.clientWidth;
-        const vh = viewport.clientHeight;
-        const iw = img.naturalWidth * scale;
-        const ih = img.naturalHeight * scale;
-        posX = Math.min(0, Math.max(vw - iw, posX));
-        posY = Math.min(0, Math.max(vh - ih, posY));
-      }
+        function clampPosition() {
+          const vw = viewport.clientWidth;
+          const vh = viewport.clientHeight;
+          const iw = img.naturalWidth * scale;
+          const ih = img.naturalHeight * scale;
+          posX = Math.min(0, Math.max(vw - iw, posX));
+          posY = Math.min(0, Math.max(vh - ih, posY));
+        }
 
-      function renderTransform() {
-        clampPosition();
-        imgEl.style.transform = `translate3d(${posX}px, ${posY}px, 0) scale(${scale})`;
-      }
+        function renderTransform() {
+          clampPosition();
+          imgEl.style.transform = `translate3d(${posX}px, ${posY}px, 0) scale(${scale})`;
+          zoomInput.value = String(scale);
+        }
 
-      requestAnimationFrame(() => {
-        const vw = viewport.clientWidth;
-        const vh = viewport.clientHeight;
-        minScale = Math.max(vw / img.naturalWidth, vh / img.naturalHeight);
-        scale = minScale;
-        zoomInput.min = String(minScale);
-        zoomInput.max = String(minScale * 3.5);
-        zoomInput.value = String(scale);
-        posX = (vw - img.naturalWidth * scale) / 2;
-        posY = (vh - img.naturalHeight * scale) / 2;
-        renderTransform();
-      });
+        function initBounds() {
+          const vw = viewport.clientWidth || 300;
+          const vh = viewport.clientHeight || 300;
+          minScale = Math.max(vw / img.naturalWidth, vh / img.naturalHeight);
+          maxScale = minScale * 4;
+          scale = minScale;
+          zoomInput.min = String(minScale);
+          zoomInput.max = String(maxScale);
+          zoomInput.value = String(scale);
+          posX = (vw - img.naturalWidth * scale) / 2;
+          posY = (vh - img.naturalHeight * scale) / 2;
+          renderTransform();
+        }
 
-      zoomInput.addEventListener('input', () => {
-        const vw = viewport.clientWidth;
-        const vh = viewport.clientHeight;
-        const prevScale = scale;
-        scale = parseFloat(zoomInput.value);
-        const cx = vw / 2;
-        const cy = vh / 2;
-        posX = cx - ((cx - posX) / prevScale) * scale;
-        posY = cy - ((cy - posY) / prevScale) * scale;
-        renderTransform();
-      });
+        requestAnimationFrame(initBounds);
 
-      viewport.addEventListener('pointerdown', e => {
-        dragging = true;
-        startX = e.clientX - posX;
-        startY = e.clientY - posY;
-        viewport.setPointerCapture?.(e.pointerId);
-      });
+        zoomInput.addEventListener('input', () => {
+          const vw = viewport.clientWidth;
+          const vh = viewport.clientHeight;
+          const prevScale = scale;
+          scale = Math.min(maxScale, Math.max(minScale, parseFloat(zoomInput.value)));
+          const cx = vw / 2;
+          const cy = vh / 2;
+          posX = cx - ((cx - posX) / prevScale) * scale;
+          posY = cy - ((cy - posY) / prevScale) * scale;
+          renderTransform();
+        });
 
-      viewport.addEventListener('pointermove', e => {
-        if (!dragging) return;
-        posX = e.clientX - startX;
-        posY = e.clientY - startY;
-        renderTransform();
-      });
+        // --- Touch-жесты для iPhone/Android (1 палец — сдвиг, 2 пальца — зум) ---
+        const getDist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
 
-      const stopDrag = () => { dragging = false; };
-      viewport.addEventListener('pointerup', stopDrag);
-      viewport.addEventListener('pointercancel', stopDrag);
+        viewport.addEventListener('touchstart', e => {
+          e.stopPropagation();
+          if (e.touches.length === 1) {
+            mode = 'drag';
+            startX = e.touches[0].clientX - posX;
+            startY = e.touches[0].clientY - posY;
+          } else if (e.touches.length === 2) {
+            mode = 'pinch';
+            startDist = getDist(e.touches);
+            startScale = scale;
+            const rect = viewport.getBoundingClientRect();
+            pinchMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left;
+            pinchMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top;
+          }
+        }, { passive: true });
 
-      const finish = result => {
-        URL.revokeObjectURL(url);
-        closeModal();
-        resolve(result);
+        viewport.addEventListener('touchmove', e => {
+          e.stopPropagation();
+          if (e.cancelable) e.preventDefault();
+
+          if (mode === 'drag' && e.touches.length === 1) {
+            posX = e.touches[0].clientX - startX;
+            posY = e.touches[0].clientY - startY;
+            renderTransform();
+          } else if (mode === 'pinch' && e.touches.length === 2 && startDist > 0) {
+            const prevScale = scale;
+            scale = Math.min(maxScale, Math.max(minScale, startScale * (getDist(e.touches) / startDist)));
+            posX = pinchMidX - ((pinchMidX - posX) / prevScale) * scale;
+            posY = pinchMidY - ((pinchMidY - posY) / prevScale) * scale;
+            renderTransform();
+          }
+        }, { passive: false });
+
+        viewport.addEventListener('touchend', e => {
+          e.stopPropagation();
+          if (e.touches.length === 1) {
+            mode = 'drag';
+            startX = e.touches[0].clientX - posX;
+            startY = e.touches[0].clientY - posY;
+          } else {
+            mode = null;
+          }
+        }, { passive: true });
+
+        // --- Мышь для ПК ---
+        viewport.addEventListener('mousedown', e => {
+          e.preventDefault();
+          mode = 'drag';
+          startX = e.clientX - posX;
+          startY = e.clientY - posY;
+        });
+
+        const onMouseMove = e => {
+          if (mode !== 'drag') return;
+          posX = e.clientX - startX;
+          posY = e.clientY - startY;
+          renderTransform();
+        };
+        const onMouseUp = () => { if (mode === 'drag') mode = null; };
+        window.addEventListener('mousemove', onMouseMove);
+        window.addEventListener('mouseup', onMouseUp);
+
+        const cleanupAndResolve = result => {
+          window.removeEventListener('mousemove', onMouseMove);
+          window.removeEventListener('mouseup', onMouseUp);
+          resolve(result);
+        };
+
+        document.getElementById('cropCancelTop').onclick = () => cleanupAndResolve(null);
+        document.getElementById('cropCancelBtn').onclick = () => cleanupAndResolve(null);
+
+        document.getElementById('cropApplyBtn').onclick = () => {
+          const vw = viewport.clientWidth || 300;
+          const vh = viewport.clientHeight || 300;
+          const sx = Math.max(0, -posX / scale);
+          const sy = Math.max(0, -posY / scale);
+          const sWidth = Math.min(img.naturalWidth - sx, vw / scale);
+          const sHeight = Math.min(img.naturalHeight - sy, vh / scale);
+
+          const outW = Math.min(maxSize, Math.max(1, Math.round(sWidth)));
+          const outH = Math.max(1, Math.round(outW / aspect));
+
+          const canvas = document.createElement('canvas');
+          canvas.width = outW;
+          canvas.height = outH;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, sx, sy, sWidth, sHeight, 0, 0, outW, outH);
+
+          // Надёжное преобразование в Blob (работает в том числе в iOS Safari)
+          try {
+            const jpegUrl = canvas.toDataURL('image/jpeg', 0.88);
+            const byteStr = atob(jpegUrl.split(',')[1]);
+            const ab = new ArrayBuffer(byteStr.length);
+            const ia = new Uint8Array(ab);
+            for (let i = 0; i < byteStr.length; i++) ia[i] = byteStr.charCodeAt(i);
+            cleanupAndResolve(new Blob([ab], { type: 'image/jpeg' }));
+          } catch (err) {
+            canvas.toBlob(blob => cleanupAndResolve(blob), 'image/jpeg', 0.88);
+          }
+        };
       };
 
-      document.getElementById('cropCancelTop').onclick = () => finish(null);
-      document.getElementById('cropCancelBtn').onclick = () => finish(null);
-
-      document.getElementById('cropApplyBtn').onclick = () => {
-        const vw = viewport.clientWidth;
-        const vh = viewport.clientHeight;
-        const sx = -posX / scale;
-        const sy = -posY / scale;
-        const sWidth = vw / scale;
-        const sHeight = vh / scale;
-
-        const outW = Math.min(maxSize, Math.round(sWidth));
-        const outH = Math.round(outW / aspect);
-
-        const canvas = document.createElement('canvas');
-        canvas.width = outW;
-        canvas.height = outH;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, sx, sy, sWidth, sHeight, 0, 0, outW, outH);
-
-        canvas.toBlob(blob => finish(blob), 'image/jpeg', 0.86);
-      };
+      img.onerror = () => resolve(null);
+      img.src = dataUrl;
     };
 
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      resolve(null);
-    };
-
-    img.src = url;
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(file);
   });
 }
 
@@ -692,6 +762,8 @@ async function initApp() {
   };
 
   backdrop.addEventListener('touchstart', e => {
+    if (e.target.closest('#cropViewport, #cropZoom, input[type="range"]')) return;
+
     const modal = e.target.closest('.modal');
     if (!modal || !backdrop.classList.contains('open') || e.touches.length !== 1) return;
     if (modal.scrollTop > 0) return;

@@ -58,7 +58,7 @@ function renderProfilePhotoRow() {
     <label class="photo-input-trigger">
       ${hasPhoto ? `<img class="photo-input-thumb" src="${esc(currentProfile.avatar_url)}" alt="" />` : ICON.photo}
       <span>${hasPhoto ? 'Изменить фото' : 'Выбрать фото'}</span>
-      <input type="file" accept="image/*" class="hidden" onchange="uploadAvatar(this.files[0])" />
+      <input type="file" accept="image/*" class="hidden" onchange="uploadAvatar(this.files[0]); this.value='';" />
     </label>
     ${hasPhoto ? `
       <button type="button" id="delAvatarBtn" class="photo-input-del" onclick="deleteAvatar()">
@@ -103,7 +103,6 @@ function openProfileEditModal() {
 
 async function uploadAvatar(file) {
   if (!file) return;
-  // Запоминаем введённое имя до открытия кроппера в том же окне
   const draftName = document.getElementById('profNameInput')?.value;
 
   const croppedBlob = await openImageCropper(file, { circle: true, aspect: 1, maxSize: 500 });
@@ -118,8 +117,10 @@ async function uploadAvatar(file) {
   if (!croppedBlob) return;
 
   const msg = document.getElementById('profMsg');
-  msg.className = 'msg';
-  msg.textContent = 'Загрузка фото...';
+  if (msg) {
+    msg.className = 'msg';
+    msg.textContent = 'Загрузка фото...';
+  }
 
   try {
     const path = `${currentUser.id}/${Date.now()}.jpg`;
@@ -139,69 +140,12 @@ async function uploadAvatar(file) {
     renderProfilePhotoRow();
     loadMembers(true);
 
-    msg.className = 'msg ok';
-    msg.textContent = 'Фото обновлено';
+    if (msg) {
+      msg.className = 'msg ok';
+      msg.textContent = 'Фото обновлено';
+    }
   } catch (err) {
-    msg.textContent = 'Ошибка: ' + err.message;
-  }
-}
-
-async function saveProfileName() {
-  const msg = document.getElementById('profMsg');
-  const btn = document.getElementById('saveProfBtn');
-  msg.className = 'msg';
-  msg.textContent = '';
-
-  const newName = document.getElementById('profNameInput').value.trim();
-  if (!newName) { msg.textContent = 'Имя не может быть пустым'; return; }
-
-  if (btn) { btn.disabled = true; btn.textContent = 'Сохранение...'; }
-
-  const { error } = await db.from('profiles').update({ full_name: newName }).eq('id', currentUser.id);
-  if (error) {
-    msg.textContent = error.message;
-    if (btn) { btn.disabled = false; btn.textContent = 'Сохранить'; }
-    return;
-  }
-
-  await loadMyProfile();
-  renderProfilePage();
-  loadMembers(true);
-  closeModal();
-  showToast('Профиль обновлён');
-}
-
-async function uploadAvatar(file) {
-  if (!file) return;
-  const croppedBlob = await openImageCropper(file, { circle: true, aspect: 1, maxSize: 500 });
-  if (!croppedBlob) return; // пользователь нажал «Отмена»
-
-  const msg = document.getElementById('profMsg');
-  msg.className = 'msg';
-  msg.textContent = 'Загрузка фото...';
-
-  try {
-    const path = `${currentUser.id}/${Date.now()}.jpg`;
-    const { error: upErr } = await db.storage.from('avatars').upload(path, croppedBlob, {
-      contentType: 'image/jpeg',
-      cacheControl: '3600',
-      upsert: true
-    });
-    if (upErr) throw upErr;
-
-    const { data: pub } = db.storage.from('avatars').getPublicUrl(path);
-    const { error: dbErr } = await db.from('profiles').update({ avatar_url: pub.publicUrl }).eq('id', currentUser.id);
-    if (dbErr) throw dbErr;
-
-    await loadMyProfile();
-    renderProfilePage();
-    renderProfilePhotoRow();
-    loadMembers(true);
-
-    msg.className = 'msg ok';
-    msg.textContent = 'Фото обновлено';
-  } catch (err) {
-    msg.textContent = 'Ошибка: ' + err.message;
+    if (msg) msg.textContent = 'Ошибка: ' + err.message;
   }
 }
 
@@ -209,8 +153,10 @@ async function deleteAvatar() {
   const msg = document.getElementById('profMsg');
   const btn = document.getElementById('delAvatarBtn');
   if (btn) btn.disabled = true;
-  msg.className = 'msg';
-  msg.textContent = '';
+  if (msg) {
+    msg.className = 'msg';
+    msg.textContent = '';
+  }
 
   try {
     const { error } = await db.from('profiles').update({ avatar_url: null }).eq('id', currentUser.id);
@@ -221,10 +167,12 @@ async function deleteAvatar() {
     renderProfilePhotoRow();
     loadMembers(true);
 
-    msg.className = 'msg ok';
-    msg.textContent = 'Фото удалено';
+    if (msg) {
+      msg.className = 'msg ok';
+      msg.textContent = 'Фото удалено';
+    }
   } catch (err) {
-    msg.textContent = 'Ошибка: ' + err.message;
+    if (msg) msg.textContent = 'Ошибка: ' + err.message;
     if (btn) btn.disabled = false;
   }
 }
@@ -232,27 +180,29 @@ async function deleteAvatar() {
 async function saveProfileName() {
   const msg = document.getElementById('profMsg');
   const btn = document.getElementById('saveProfBtn');
-  const topBtn = document.getElementById('saveProfTopBtn');
-  msg.className = 'msg';
-  msg.textContent = '';
+  if (msg) {
+    msg.className = 'msg';
+    msg.textContent = '';
+  }
 
-  const newName = document.getElementById('profNameInput').value.trim();
-  if (!newName) { msg.textContent = 'Имя не может быть пустым'; return; }
+  const newName = document.getElementById('profNameInput')?.value.trim();
+  if (!newName) {
+    if (msg) msg.textContent = 'Имя не может быть пустым';
+    return;
+  }
 
   if (btn) { btn.disabled = true; btn.textContent = 'Сохранение...'; }
-  if (topBtn) topBtn.disabled = true;
 
   const { error } = await db.from('profiles').update({ full_name: newName }).eq('id', currentUser.id);
   if (error) {
-    msg.textContent = error.message;
+    if (msg) msg.textContent = error.message;
     if (btn) { btn.disabled = false; btn.textContent = 'Сохранить'; }
-    if (topBtn) topBtn.disabled = false;
     return;
   }
 
   await loadMyProfile();
   renderProfilePage();
   loadMembers(true);
-  closeSlideScreen();
+  closeModal();
   showToast('Профиль обновлён');
 }
