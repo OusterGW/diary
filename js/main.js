@@ -166,6 +166,7 @@ function openModal() {
 function closeModal() {
   const backdrop = document.getElementById('modalBackdrop');
   if (!backdrop) return;
+  backdrop.style.transition = '';
   backdrop.style.backgroundColor = '';
   backdrop.classList.remove('open');
 }
@@ -729,8 +730,14 @@ async function initApp() {
       backdrop.style.backgroundColor = 'rgba(0, 0, 0, 0)';
 
       setTimeout(() => {
+        // Сначала мгновенно скрываем backdrop (без перехода opacity), пока фон всё ещё прозрачный
+        backdrop.style.transition = 'none';
         backdrop.classList.remove('open');
-        resetStyles(modalToClose);
+
+        // И только на следующем кадре, когда элемент уже скрыт (visibility: hidden), чистим инлайн-стили
+        requestAnimationFrame(() => {
+          resetStyles(modalToClose);
+        });
       }, 240);
     } else {
       modalToClose.style.transition = 'transform 0.32s var(--ease-spring, var(--ease-ios))';
