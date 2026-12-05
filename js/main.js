@@ -709,43 +709,4 @@ async function initApp() {
   });
 })();
 
-// Синхронизация тактильного пульса с 1.4s циклом градиентной загрузки на iOS
-(function syncSplashGradientHaptic() {
-  if (!IS_IOS_PLATFORM) return;
-  const splash = document.getElementById('splashView');
-  if (!splash) return;
-
-  let pulses = 0;
-  // Первый импульс в пике первой волны (700мс = 50% от 1.4s), далее каждые 1400мс
-  const startTimer = setTimeout(() => {
-    if (splash.classList.contains('hidden')) return;
-    pulses++;
-
-    const interval = setInterval(() => {
-      if (splash.classList.contains('hidden') || pulses >= 3) {
-        clearInterval(interval);
-        return;
-      }
-      pulses++;
-    }, 1400);
-  }, 700);
-
-  // Финальный лёгкий отклик в момент завершения загрузки
-  const obs = new MutationObserver(() => {
-    if (splash.classList.contains('hidden')) {
-      clearTimeout(startTimer);
-      obs.disconnect();
-    }
-  });
-  obs.observe(splash, { attributes: true, attributeFilter: ['class'] });
-})();
-
-// Автоматический тактильный отклик на нажатия ключевых контролов на iOS
-if (IS_IOS_PLATFORM) {
-  document.addEventListener('click', e => {
-    if (e.target.closest('.day-btn, .nav-btn, .check-btn, .ios-switch, .segmented button, .member-crown-btn')) {
-    }
-  }, { passive: true });
-}
-
 initApp();
