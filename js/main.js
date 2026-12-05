@@ -2,6 +2,13 @@ let currentPage = 'hw';
 let appReady = false;
 let toastTimer = null;
 
+const IS_IOS_PLATFORM = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+if (IS_IOS_PLATFORM) {
+  document.documentElement.classList.add('is-ios');
+}
+
 // --- Тема ---
 const darkMedia = window.matchMedia('(prefers-color-scheme: dark)');
 
@@ -50,7 +57,6 @@ function toggleThemeQuick() {
     sessionStorage.setItem('diary_restore_day', String(selectedDay));
   } catch (e) { }
 
-  // Показываем экран загрузки уже в новой теме до перезагрузки страницы
   const splash = document.getElementById('splashView');
   const sp = document.getElementById('splashSpinner');
   const errBox = document.getElementById('splashError');
@@ -62,7 +68,6 @@ function toggleThemeQuick() {
     splash.classList.remove('hidden', 'fade-out');
   }
 
-  // Даём браузеру 2 кадра на отрисовку новой темы и экрана загрузки перед reload()
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
       location.reload();
@@ -137,7 +142,7 @@ function playAnim(el, cls) {
       el.removeEventListener('animationend', onEnd);
     };
     el.addEventListener('animationend', onEnd, { once: true });
-    el._animTimer = setTimeout(onEnd, 260);
+    el._animTimer = setTimeout(onEnd, 360);
   });
 }
 
@@ -147,16 +152,16 @@ function openModal() {
   if (modal) {
     modal.style.transition = '';
     modal.style.transform = '';
+    modal.scrollTop = 0;
   }
   backdrop?.classList.add('open');
 }
 
 function closeModal() {
   const backdrop = document.getElementById('modalBackdrop');
-  if (backdrop) {
-    backdrop.classList.remove('open');
-    document.body.style.overflow = '';
-  }
+  if (!backdrop) return;
+  backdrop.style.backgroundColor = '';
+  backdrop.classList.remove('open');
 }
 
 function openSlideScreen() {
@@ -185,6 +190,7 @@ document.addEventListener('keydown', e => {
   else if (document.getElementById('slideScreen')?.classList.contains('open')) closeSlideScreen();
 });
 
+// --- Лайтбокс с жестами ---
 let lbState = { scale: 1, x: 0, y: 0 };
 
 function openLightbox(url) {
@@ -224,7 +230,7 @@ function closeLightbox() {
   let originX = 0;
   let originY = 0;
   let lastTap = 0;
-  let mode = null; // 'pinch' | 'pan' | 'dismiss'
+  let mode = null;
 
   const applyTransform = (smooth = false) => {
     img.style.transition = smooth ? 'transform 0.24s var(--ease-ios)' : 'none';
@@ -242,14 +248,9 @@ function closeLightbox() {
     }
 
     if (e.touches.length === 1) {
-      // Двойной тап для зума 2.2x / сброса
       const now = Date.now();
       if (now - lastTap < 280) {
-        if (lbState.scale > 1.05) {
-          lbState = { scale: 1, x: 0, y: 0 };
-        } else {
-          lbState = { scale: 2.2, x: 0, y: 0 };
-        }
+        lbState = lbState.scale > 1.05 ? { scale: 1, x: 0, y: 0 } : { scale: 2.2, x: 0, y: 0 };
         applyTransform(true);
         lastTap = 0;
         return;
@@ -266,8 +267,7 @@ function closeLightbox() {
 
   lb.addEventListener('touchmove', e => {
     if (mode === 'pinch' && e.touches.length === 2) {
-      const nextScale = Math.min(4, Math.max(0.85, startScale * (getDist(e.touches) / startDist)));
-      lbState.scale = nextScale;
+      lbState.scale = Math.min(4, Math.max(0.85, startScale * (getDist(e.touches) / startDist)));
       applyTransform(false);
       return;
     }
@@ -291,9 +291,7 @@ function closeLightbox() {
 
   lb.addEventListener('touchend', () => {
     if (mode === 'pinch') {
-      if (lbState.scale < 1) {
-        lbState = { scale: 1, x: 0, y: 0 };
-      }
+      if (lbState.scale < 1) lbState = { scale: 1, x: 0, y: 0 };
       applyTransform(true);
     } else if (mode === 'dismiss') {
       lb.style.backgroundColor = '';
@@ -308,6 +306,7 @@ function closeLightbox() {
   });
 })();
 
+// --- Обрезка фото (Cropper) ---
 function openImageCropper(file, { circle = false, aspect = 1, maxSize = 800 } = {}) {
   return new Promise(resolve => {
     const url = URL.createObjectURL(file);
@@ -363,7 +362,6 @@ function openImageCropper(file, { circle = false, aspect = 1, maxSize = 800 } = 
         imgEl.style.transform = `translate3d(${posX}px, ${posY}px, 0) scale(${scale})`;
       }
 
-      // Инициализация размеров после отрисовки модалки
       requestAnimationFrame(() => {
         const vw = viewport.clientWidth;
         const vh = viewport.clientHeight;
@@ -382,7 +380,6 @@ function openImageCropper(file, { circle = false, aspect = 1, maxSize = 800 } = 
         const vh = viewport.clientHeight;
         const prevScale = scale;
         scale = parseFloat(zoomInput.value);
-        // Зум относительно центра рамки
         const cx = vw / 2;
         const cy = vh / 2;
         posX = cx - ((cx - posX) / prevScale) * scale;
@@ -468,7 +465,6 @@ function switchPage(page, animate = true) {
     if (el) el.classList.toggle('hidden', key !== page);
   });
 
-  // Нижняя панель (ДЗ / Участники)
   const navSlider = document.getElementById('navSlider');
   const isBottomTab = page === 'hw' || page === 'members';
   if (navSlider) {
@@ -478,14 +474,12 @@ function switchPage(page, animate = true) {
   document.getElementById('navHw')?.classList.toggle('active', page === 'hw');
   document.getElementById('navMembers')?.classList.toggle('active', page === 'members');
 
-  // Подсветка активного пункта в верхнем меню и колокольчика
   document.getElementById('menuItemProfile')?.classList.toggle('active', page === 'profile');
   document.getElementById('menuItemRequests')?.classList.toggle('active', page === 'requests');
   document.getElementById('menuItemBugs')?.classList.toggle('active', page === 'bugs');
   document.getElementById('menuItemAbout')?.classList.toggle('active', page === 'about');
   document.getElementById('notifToggleBtn')?.classList.toggle('active', page === 'requests');
   document.getElementById('menuItemSettings')?.classList.toggle('active', page === 'settings');
-
 
   const activeEl = pageMap[page];
   if (animate && activeEl) playAnim(activeEl, 'tab-enter');
@@ -500,8 +494,9 @@ function switchPage(page, animate = true) {
   } else if (page === 'requests') {
     if (typeof renderRequestsPage === 'function') renderRequestsPage();
     if (typeof loadHwRequests === 'function') loadHwRequests(hwRequestsLoaded);
+  } else if (page === 'settings') {
+    renderSettingsPage();
   }
-  else if (page === 'settings') renderSettingsPage();
 }
 
 // --- Экран загрузки и запуск ---
@@ -539,14 +534,14 @@ function hideSplash() {
 
 async function enterApp(user) {
   currentUser = user;
-
-  const _rawRestoreDay = Number(sessionStorage.getItem('diary_restore_day'));
-  selectedDay = (_rawRestoreDay >= 1 && _rawRestoreDay <= 5) ? _rawRestoreDay : getSmartDefaultDay();
+  selectedDay = typeof getSmartDefaultDay === 'function' ? getSmartDefaultDay() : 1;
   let restoredPage = 'hw';
+
   try {
+    const allowedPages = ['hw', 'members', 'profile', 'settings', 'bugs', 'requests', 'about'];
     const savedPage = sessionStorage.getItem('diary_restore_page');
     const savedDay = Number(sessionStorage.getItem('diary_restore_day'));
-    if (savedPage && ['hw', 'members', 'profile', 'settings', 'bugs', 'requests', 'about'].includes(savedPage)) restoredPage = savedPage;
+    if (savedPage && allowedPages.includes(savedPage)) restoredPage = savedPage;
     if (savedDay >= 1 && savedDay <= 5) selectedDay = savedDay;
     sessionStorage.removeItem('diary_restore_page');
     sessionStorage.removeItem('diary_restore_day');
@@ -555,9 +550,7 @@ async function enterApp(user) {
     const paramPage = urlParams.get('page');
     const paramDay = Number(urlParams.get('day'));
     if (paramDay >= 1 && paramDay <= 5) selectedDay = paramDay;
-    if (paramPage && ['hw', 'members', 'profile', 'settings', 'bugs', 'requests', 'about'].includes(paramPage)) {
-      restoredPage = paramPage;
-    }
+    if (paramPage && allowedPages.includes(paramPage)) restoredPage = paramPage;
     if ((paramPage || urlParams.get('day')) && typeof history !== 'undefined' && history.replaceState) {
       history.replaceState(null, '', location.pathname);
     }
@@ -653,6 +646,7 @@ async function initApp() {
   }
 }
 
+// --- Свайп вниз для закрытия модальных шторок ---
 (function initSheetSwipeToDismiss() {
   const backdrop = document.getElementById('modalBackdrop');
   if (!backdrop) return;
