@@ -1133,11 +1133,12 @@ textarea {
 
 /* Модальное окно (Bottom Sheet) */
 .modal-backdrop {
+  --backdrop-alpha: 0.45;
   position: fixed;
   inset: 0;
   height: 100dvh;
   z-index: 50;
-  background: rgba(0, 0, 0, 0.45);
+  background: rgba(0, 0, 0, var(--backdrop-alpha));
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -1146,7 +1147,7 @@ textarea {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: opacity 0.25s ease, visibility 0.25s ease;
+  transition: opacity 0.24s ease, visibility 0.24s ease, background-color 0.22s ease;
 }
 
 .modal-backdrop.open {

@@ -151,8 +151,7 @@ function openModal() {
   const modal = backdrop?.querySelector('.modal');
   if (backdrop) {
     backdrop.classList.remove('dragging');
-    backdrop.style.backgroundColor = '';
-    backdrop.style.transition = '';
+    backdrop.style.removeProperty('--backdrop-alpha');
   }
   if (modal) {
     modal.classList.remove('dragging');
@@ -165,10 +164,24 @@ function openModal() {
 
 function closeModal() {
   const backdrop = document.getElementById('modalBackdrop');
+  const modal = backdrop?.querySelector('.modal');
   if (!backdrop) return;
-  backdrop.style.transition = '';
-  backdrop.style.backgroundColor = '';
+
+  backdrop.classList.remove('dragging');
   backdrop.classList.remove('open');
+
+  // Сбрасываем трансформ и альфу только после завершения закрытия (или сразу, если анимации отключены)
+  const animOff = document.documentElement.getAttribute('data-anim-master') === 'off';
+  setTimeout(() => {
+    if (!backdrop.classList.contains('open')) {
+      backdrop.style.removeProperty('--backdrop-alpha');
+      if (modal) {
+        modal.classList.remove('dragging');
+        modal.style.transition = '';
+        modal.style.transform = '';
+      }
+    }
+  }, animOff ? 10 : 280);
 }
 
 function openSlideScreen() {
@@ -664,17 +677,6 @@ async function initApp() {
   let dragging = false;
   let activeModal = null;
 
-  const resetStyles = modal => {
-    if (modal) {
-      modal.classList.remove('dragging');
-      modal.style.transform = '';
-      modal.style.transition = '';
-    }
-    backdrop.classList.remove('dragging');
-    backdrop.style.backgroundColor = '';
-    backdrop.style.transition = '';
-  };
-
   backdrop.addEventListener('touchstart', e => {
     const modal = e.target.closest('.modal');
     if (!modal || !backdrop.classList.contains('open') || e.touches.length !== 1) return;
@@ -696,7 +698,7 @@ async function initApp() {
     if (dy <= 0) {
       currentY = 0;
       activeModal.style.transform = 'translate3d(0, 0, 0)';
-      backdrop.style.backgroundColor = `rgba(0, 0, 0, ${BASE_ALPHA})`;
+      backdrop.style.setProperty('--backdrop-alpha', String(BASE_ALPHA));
       return;
     }
 
@@ -707,7 +709,7 @@ async function initApp() {
     const modalH = activeModal.offsetHeight || 360;
     const progress = Math.min(dy / modalH, 1);
     const alpha = Math.max(0, BASE_ALPHA * (1 - progress));
-    backdrop.style.backgroundColor = `rgba(0, 0, 0, ${alpha.toFixed(3)})`;
+    backdrop.style.setProperty('--backdrop-alpha', alpha.toFixed(3));
   }, { passive: false });
 
   backdrop.addEventListener('touchend', () => {
@@ -724,39 +726,36 @@ async function initApp() {
     backdrop.classList.remove('dragging');
 
     if (shouldClose) {
-      modalToClose.style.transition = 'transform 0.24s cubic-bezier(0.32, 0.72, 0, 1)';
+      const animOff = document.documentElement.getAttribute('data-anim-master') === 'off';
+      modalToClose.style.transition = animOff ? 'none' : 'transform 0.24s cubic-bezier(0.32, 0.72, 0, 1)';
       modalToClose.style.transform = 'translate3d(0, 100%, 0)';
-      backdrop.style.transition = 'background-color 0.22s ease';
-      backdrop.style.backgroundColor = 'rgba(0, 0, 0, 0)';
-
-      setTimeout(() => {
-        // Сначала мгновенно скрываем backdrop (без перехода opacity), пока фон всё ещё прозрачный
-        backdrop.style.transition = 'none';
-        backdrop.classList.remove('open');
-
-        // И только на следующем кадре, когда элемент уже скрыт (visibility: hidden), чистим инлайн-стили
-        requestAnimationFrame(() => {
-          resetStyles(modalToClose);
-        });
-      }, 240);
+      backdrop.style.setProperty('--backdrop-alpha', '0');
+      closeModal();
     } else {
       modalToClose.style.transition = 'transform 0.32s var(--ease-spring, var(--ease-ios))';
       modalToClose.style.transform = 'translate3d(0, 0, 0)';
-      backdrop.style.transition = 'background-color 0.24s ease';
-      backdrop.style.backgroundColor = `rgba(0, 0, 0, ${BASE_ALPHA})`;
+      backdrop.style.removeProperty('--backdrop-alpha');
 
       setTimeout(() => {
-        if (!dragging) resetStyles(modalToClose);
+        if (!dragging) {
+          modalToClose.style.transition = '';
+          modalToClose.style.transform = '';
+        }
       }, 330);
     }
   });
 
   backdrop.addEventListener('touchcancel', () => {
-    const m = activeModal;
+    if (activeModal) {
+      activeModal.classList.remove('dragging');
+      activeModal.style.transition = '';
+      activeModal.style.transform = '';
+    }
+    backdrop.classList.remove('dragging');
+    backdrop.style.removeProperty('--backdrop-alpha');
     dragging = false;
     activeModal = null;
     currentY = 0;
-    resetStyles(m);
   });
 })();
 
