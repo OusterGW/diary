@@ -37,13 +37,9 @@ const ANIM_FEATURES = [
 ];
 
 function getAnimPrefs() {
-  let saved = {};
-  try {
-    saved = JSON.parse(localStorage.getItem('diary_anim_prefs') || '{}');
-  } catch (e) {}
   const prefs = {};
   for (const f of ANIM_FEATURES) {
-    prefs[f.key] = typeof saved[f.key] === 'boolean' ? saved[f.key] : f.defaultOn;
+    prefs[f.key] = f.defaultOn;
   }
   return prefs;
 }
@@ -476,36 +472,12 @@ function renderSettingsPage() {
       ` : ''}
     </div>
 
-    <div class="settings-section-title">Анимации интерфейса</div>
-    <div id="settingsAnimCard" class="settings-card">
-      <div class="settings-row" style="margin-bottom: 10px;">
-        <div class="settings-row-body">
-          <div class="settings-row-title">Режим анимаций</div>
-          <div class="settings-row-sub">Упрощённый — лёгкие переходы без размытия</div>
-        </div>
-        <div class="ob-view-pills">
-          <button type="button" id="setAnimViewScreensBtn" class="ob-view-pill ${settingsShowAnimDemos ? 'active' : ''}" onclick="setSettingsAnimDemoVisible(true)">Экраны</button>
-          <button type="button" id="setAnimViewListBtn" class="ob-view-pill ${!settingsShowAnimDemos ? 'active' : ''}" onclick="setSettingsAnimDemoVisible(false)">Список</button>
-        </div>
-      </div>
-      <div class="segmented" style="--cols:3; margin-bottom: 4px;">
-        <div class="seg-slider" style="--idx:${isSimpleAnimPreset(prefs) ? 0 : (isAllAnimPreset(prefs) ? 1 : (!anyAnimOn ? 2 : 0))}; opacity:${(isSimpleAnimPreset(prefs) || isAllAnimPreset(prefs) || !anyAnimOn) ? 1 : 0};"></div>
-        <button type="button" class="${isSimpleAnimPreset(prefs) ? 'active' : ''}" onclick="applySimpleAnimPreset()">Упрощённый</button>
-        <button type="button" class="${isAllAnimPreset(prefs) ? 'active' : ''}" onclick="toggleAllAnimations(true)">Все</button>
-        <button type="button" class="${!anyAnimOn ? 'active' : ''}" onclick="toggleAllAnimations(false)">Выкл</button>
-      </div>
-
-      <div id="settingsAnimBody">
-        ${renderSettingsAnimRowsHtml(prefs)}
-      </div>
-    </div>
-
     <div class="settings-section-title">Обучение</div>
     <div class="settings-card">
       <div class="settings-row">
         <div class="settings-row-body">
           <div class="settings-row-title">Приветственный экран</div>
-          <div class="settings-row-sub">Механики работы, настройки и примеры анимаций</div>
+          <div class="settings-row-sub">Механики работы и быстрая настройка</div>
         </div>
         <button type="button" class="btn sm secondary" style="white-space:nowrap;" onclick="openOnboarding?.(0)">Открыть</button>
       </div>

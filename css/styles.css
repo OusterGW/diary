@@ -827,12 +827,21 @@ textarea {
   position: relative;
 }
 
+.lesson-list.swipe-active {
+  will-change: transform;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+
 .lessons-swipe-preview {
   position: absolute;
   top: 0;
   left: 0;
   width: 100%;
   pointer-events: none;
+  will-change: transform;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
 }
 
 .lessons-swipe-preview .lesson-card,
@@ -3111,8 +3120,8 @@ a.attach-item:active {
 
 @keyframes daySlideNext {
   from {
-    opacity: 0.35;
-    transform: translate3d(100%, 0, 0);
+    opacity: 0;
+    transform: translate3d(28%, 0, 0);
   }
   to {
     opacity: 1;
@@ -3122,8 +3131,8 @@ a.attach-item:active {
 
 @keyframes daySlidePrev {
   from {
-    opacity: 0.35;
-    transform: translate3d(-100%, 0, 0);
+    opacity: 0;
+    transform: translate3d(-28%, 0, 0);
   }
   to {
     opacity: 1;
@@ -3141,8 +3150,8 @@ a.attach-item:active {
 }
 
 .tab-enter { animation: tabEnter 0.32s var(--ease-ios, ease) both; }
-.day-slide-next { animation: daySlideNext 0.34s cubic-bezier(0.22, 1, 0.36, 1) both; }
-.day-slide-prev { animation: daySlidePrev 0.34s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.day-slide-next { animation: daySlideNext 0.48s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.day-slide-prev { animation: daySlidePrev 0.48s cubic-bezier(0.22, 1, 0.36, 1) both; }
 
 /* Упрощённая анимация экранов (без размытия и тяжёлых трансформаций) */
 :root[data-anim-blur="off"][data-anim-master="on"] .tab-enter {
@@ -3192,7 +3201,7 @@ a.attach-item:active {
 }
 
 :root[data-anim-spring="off"] .modal:not(.dragging) {
-  transition: transform 0.24s cubic-bezier(0.25, 0.1, 0.25, 1) !important;
+  transition: transform 0.24s cubic-bezier(0.25, 0.1, 0.25, 1), height 0.52s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* 4. Глубина модальных окон (масштабирование фона при открытии) */

@@ -161,7 +161,7 @@ function playAnim(el, cls) {
       el.removeEventListener('animationend', onEnd);
     };
     el.addEventListener('animationend', onEnd, { once: true });
-    el._animTimer = setTimeout(onEnd, 420);
+    el._animTimer = setTimeout(onEnd, 520);
   });
 }
 
@@ -254,7 +254,7 @@ function animateModalHeight(modal, prevHeight) {
   modal.style.height = `${prevHeight}px`;
   modal.style.overflow = 'hidden';
   void modal.offsetHeight;
-  modal.style.transition = 'height 0.52s cubic-bezier(0.22, 1, 0.36, 1)';
+  modal.style.transition = 'height 0.52s cubic-bezier(0.22, 1, 0.36, 1), transform 0.24s cubic-bezier(0.25, 0.1, 0.25, 1)';
   modal.style.height = `${targetHeight}px`;
   clearTimeout(modal._heightTimer);
   modal._heightTimer = setTimeout(() => {

@@ -31,7 +31,7 @@ function openOnboarding(startStep = 0) {
   if (document.body && overlay.parentElement !== document.body) {
     document.body.appendChild(overlay);
   }
-  onboardingStep = Math.max(0, Math.min(2, Number(startStep) || 0));
+  onboardingStep = Math.max(0, Math.min(1, Number(startStep) || 0));
   onboardingSimpleAnimScreen = isCompactViewport();
   renderOnboarding();
   overlay.classList.remove('hidden');
@@ -64,7 +64,7 @@ function finishOnboarding() {
 }
 
 function setOnboardingStep(step) {
-  const target = Math.max(0, Math.min(2, Number(step) || 0));
+  const target = Math.max(0, Math.min(1, Number(step) || 0));
   if (target === onboardingStep) return;
   const dir = target > onboardingStep ? 'next' : 'prev';
   const card = document.getElementById('onboardingCard');
@@ -94,7 +94,7 @@ function setOnboardingStep(step) {
 }
 
 function nextOnboardingStep() {
-  if (onboardingStep >= 2) {
+  if (onboardingStep >= 1) {
     finishOnboarding();
     return;
   }
@@ -258,7 +258,7 @@ function renderOnboarding(stepAnimClass = '') {
   const card = document.getElementById('onboardingCard');
   if (!card) return;
 
-  const dotsHtml = [0, 1, 2].map(i =>
+  const dotsHtml = [0, 1].map(i =>
     `<button type="button" class="ob-dot ${i === onboardingStep ? 'active' : ''}" onclick="setOnboardingStep(${i})" aria-label="Шаг ${i + 1}"></button>`
   ).join('');
 
@@ -312,7 +312,7 @@ function renderOnboarding(stepAnimClass = '') {
         </div>
       </div>
     `;
-  } else if (onboardingStep === 1) {
+  } else {
     const themeMode = (() => { try { return localStorage.getItem('diary_theme') || 'auto'; } catch (e) { return 'auto'; } })();
     const themeIdx = themeMode === 'light' ? 1 : (themeMode === 'dark' ? 2 : 0);
     const dockGlass = typeof getDockGlassPref === 'function' ? getDockGlassPref() : 'clear';
@@ -426,40 +426,6 @@ function renderOnboarding(stepAnimClass = '') {
         </div>
       </div>
     `;
-  } else {
-    const prefs = typeof getAnimPrefs === 'function' ? getAnimPrefs() : {};
-    const features = typeof ANIM_FEATURES !== 'undefined' ? ANIM_FEATURES : [];
-    const isSimple = typeof isSimpleAnimPreset === 'function' ? isSimpleAnimPreset(prefs) : false;
-    const isAll = typeof isAllAnimPreset === 'function' ? isAllAnimPreset(prefs) : false;
-    const anyOn = features.some(f => !!prefs[f.key]);
-    const presetIdx = isSimple ? 0 : (isAll ? 1 : (!anyOn ? 2 : 0));
-
-    bodyHtml = `
-      <div class="ob-hero compact ob-anim-hero">
-        <h2>Анимации и примеры</h2>
-        <p class="ob-anim-desc">
-          Слева показан экран со включённой анимацией, справа — без неё. По умолчанию активен упрощённый режим
-          <span class="ob-view-pills ob-view-pills-float">
-            <button type="button" id="obAnimViewScreensBtn" class="ob-view-pill ${!onboardingSimpleAnimScreen ? 'active' : ''}" onclick="setOnboardingAnimScreenMode(false)">Экраны</button>
-            <button type="button" id="obAnimViewListBtn" class="ob-view-pill ${onboardingSimpleAnimScreen ? 'active' : ''}" onclick="setOnboardingAnimScreenMode(true)">Список</button>
-          </span>
-          для быстрых и плавных экранов.
-        </p>
-      </div>
-
-      <div class="ob-anim-controls">
-        <div class="segmented" style="--cols:3; width:100%;">
-          <div class="seg-slider" style="--idx:${presetIdx}; opacity:${(isSimple || isAll || !anyOn) ? 1 : 0};"></div>
-          <button type="button" class="${isSimple ? 'active' : ''}" onclick="onboardingApplySimplePreset()">Упрощённый</button>
-          <button type="button" class="${isAll ? 'active' : ''}" onclick="onboardingApplyAllPreset(true)">Все</button>
-          <button type="button" class="${!anyOn ? 'active' : ''}" onclick="onboardingApplyAllPreset(false)">Выкл</button>
-        </div>
-      </div>
-
-      <div id="obAnimContainer" class="ob-anim-wrap">
-        ${renderOnboardingAnimContentHtml()}
-      </div>
-    `;
   }
 
   const animCls = stepAnimClass ? ` ${stepAnimClass}` : '';
@@ -508,7 +474,7 @@ function renderOnboarding(stepAnimClass = '') {
     <div class="ob-footer">
       <button type="button" class="btn secondary ob-back-btn${onboardingStep === 0 ? ' is-hidden' : ''}" onclick="setOnboardingStep(${Math.max(0, onboardingStep - 1)})">Назад</button>
       <button type="button" class="btn ob-next-btn" onclick="nextOnboardingStep()">
-        ${onboardingStep === 2 ? 'Начать пользоваться' : 'Далее'}
+        ${onboardingStep === 1 ? 'Начать пользоваться' : 'Далее'}
       </button>
     </div>
   `;

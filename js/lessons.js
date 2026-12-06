@@ -78,6 +78,8 @@ function stepDay(delta) {
   selectDay(nextDay.id, delta > 0 ? 'day-slide-next' : 'day-slide-prev');
 }
 
+let finalizeDaySwipeRef = null;
+
 function initDaySwipeGestures() {
   if (daySwipeInitialized) return;
   const pageHw = document.getElementById('pageHw');
@@ -96,8 +98,23 @@ function initDaySwipeGestures() {
   let previewDir = 0;
   let previewDayId = null;
   let swipeFinishTimer = null;
+  let swipeBounceTimer = null;
+  let pendingSwipeRender = false;
   const SWIPE_PANEL_GAP = 144;
   const SWIPE_BADGE_SIZE = 38;
+
+  const unlockWrapHeight = () => {
+    const wrap = document.getElementById('lessonsSwipeWrap');
+    if (wrap && wrap.style) wrap.style.minHeight = '';
+  };
+
+  const lockWrapHeight = (extraH = 0) => {
+    const wrap = document.getElementById('lessonsSwipeWrap');
+    const list = document.getElementById('lessonsList');
+    if (!wrap || !wrap.style || !list) return;
+    const h = Math.max(list.offsetHeight || 0, extraH || 0);
+    if (h > 0) wrap.style.minHeight = `${h}px`;
+  };
 
   const removePreviewEl = () => {
     if (previewEl) {
@@ -110,6 +127,81 @@ function initDaySwipeGestures() {
     }
     previewDir = 0;
     previewDayId = null;
+  };
+
+  const finalizePendingSwipe = (renderNow = true) => {
+    clearTimeout(swipeFinishTimer);
+    swipeFinishTimer = null;
+    clearTimeout(swipeBounceTimer);
+    swipeBounceTimer = null;
+    const hadPending = pendingSwipeRender || Boolean(previewEl);
+    pendingSwipeRender = false;
+
+    const list = document.getElementById('lessonsList');
+    if (list) {
+      if (renderNow && hadPending) list.classList.add('swipe-settling');
+      list.classList.remove('swipe-active');
+      list.style.removeProperty('transition');
+      list.style.transform = '';
+      list.style.opacity = '';
+    }
+    if (renderNow && hadPending) {
+      renderLessons();
+    }
+    removePreviewEl();
+    unlockWrapHeight();
+    if (list && renderNow && hadPending) {
+      setTimeout(() => list.classList.remove('swipe-settling'), 120);
+    }
+  };
+  finalizeDaySwipeRef = finalizePendingSwipe;
+
+  const computePreviewTopOffset = (list, preview) => {
+    if (typeof window === 'undefined' || !list || !preview) return 0;
+    const scrollY = window.scrollY || 0;
+    if (scrollY <= 0) return 0;
+    const docH = document.documentElement?.scrollHeight || document.body?.scrollHeight || 0;
+    const vh = window.innerHeight || 0;
+    const listH = list.offsetHeight || 0;
+    const previewH = preview.offsetHeight || 0;
+    if (!docH || !vh || !previewH || previewH >= listH) return 0;
+    const estNewDocH = Math.max(0, docH - listH) + previewH;
+    const maxNewScrollY = Math.max(0, estNewDocH - vh);
+    return Math.max(0, Math.round(scrollY - maxNewScrollY));
+  };
+
+  const createPreviewForDir = (dir, wrap, list, dragX, wrapW) => {
+    removePreviewEl();
+    const targetDay = getTargetDayByDelta(dir);
+    if (!targetDay || typeof document.createElement !== 'function' || !wrap) return false;
+
+    previewDir = dir;
+    previewDayId = targetDay.id;
+    previewEl = document.createElement('div');
+    previewEl.className = 'lesson-list lessons-swipe-preview';
+    previewEl.setAttribute('aria-hidden', 'true');
+    previewEl.innerHTML = renderLessonsHtmlForDay(previewDayId, new Date(), true);
+
+    const baseOff = dir > 0 ? (wrapW + SWIPE_PANEL_GAP) : -(wrapW + SWIPE_PANEL_GAP);
+    previewEl.style.transition = 'none';
+    previewEl.style.transform = `translate3d(${baseOff + dragX}px, 0, 0)`;
+    wrap.appendChild(previewEl);
+
+    const topOff = computePreviewTopOffset(list, previewEl);
+    if (topOff > 0) {
+      previewEl.style.top = `${topOff}px`;
+    }
+    lockWrapHeight(topOff + (previewEl.offsetHeight || 0));
+
+    swipeBadgeEl = document.createElement('div');
+    swipeBadgeEl.className = 'lessons-swipe-badge';
+    swipeBadgeEl.setAttribute('aria-hidden', 'true');
+    swipeBadgeEl.innerHTML = getBadgeArrowSvg(dir);
+    wrap.appendChild(swipeBadgeEl);
+
+    // Фиксируем геометрию и слой предпросмотра до запуска CSS-перехода (iOS WebKit)
+    void previewEl.offsetWidth;
+    return true;
   };
 
   const getBadgeArrowSvg = (dir) => {
@@ -137,14 +229,18 @@ function initDaySwipeGestures() {
 
   const resetListDrag = (animateBack) => {
     const list = document.getElementById('lessonsList');
+    clearTimeout(swipeBounceTimer);
+    swipeBounceTimer = null;
     if (!list) {
       removePreviewEl();
+      unlockWrapHeight();
       return;
     }
     const wrap = document.getElementById('lessonsSwipeWrap');
     const wrapW = Math.max(260, wrap?.getBoundingClientRect?.().width || window.innerWidth || 360);
     if (animateBack) {
-      const ease = 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)';
+      const ease = 'transform 0.44s cubic-bezier(0.22, 1, 0.36, 1)';
+      list.classList.add('swipe-active');
       list.style.transition = ease;
       list.style.transform = '';
       list.style.opacity = '';
@@ -153,18 +249,23 @@ function initDaySwipeGestures() {
         const offX = previewDir > 0 ? (wrapW + SWIPE_PANEL_GAP) : -(wrapW + SWIPE_PANEL_GAP);
         previewEl.style.transform = `translate3d(${offX}px, 0, 0)`;
       }
-      positionSwipeBadge(0, wrapW, previewDir || 1, `${ease}, opacity 0.22s ease`, 0.3, 0);
-      setTimeout(() => {
+      positionSwipeBadge(0, wrapW, previewDir || 1, `${ease}, opacity 0.38s ease`, 0.3, 0);
+      swipeBounceTimer = setTimeout(() => {
+        swipeBounceTimer = null;
         if (!tracking) {
+          list.classList.remove('swipe-active');
           list.style.removeProperty('transition');
           removePreviewEl();
+          unlockWrapHeight();
         }
-      }, 250);
+      }, 450);
     } else {
+      list.classList.remove('swipe-active');
       list.style.removeProperty('transition');
       list.style.transform = '';
       list.style.opacity = '';
       removePreviewEl();
+      unlockWrapHeight();
     }
   };
 
@@ -179,8 +280,11 @@ function initDaySwipeGestures() {
       tracking = false;
       return;
     }
-    clearTimeout(swipeFinishTimer);
-    removePreviewEl();
+    // Если предыдущий свайп ещё завершался — мгновенно доводим его до конца,
+    // чтобы список не оставался уехавшим за экран и не давал чёрный экран
+    if (swipeFinishTimer || pendingSwipeRender || swipeBounceTimer || previewEl) {
+      finalizePendingSwipe(true);
+    }
     const t = e.touches[0];
     tracking = true;
     lockedAxis = null;
@@ -219,25 +323,10 @@ function initDaySwipeGestures() {
       const dir = dx < 0 ? 1 : -1;
 
       if (wrap && (previewDir !== dir || !previewEl)) {
-        removePreviewEl();
-        const targetDay = getTargetDayByDelta(dir);
-        if (targetDay && typeof document.createElement === 'function') {
-          previewDir = dir;
-          previewDayId = targetDay.id;
-          previewEl = document.createElement('div');
-          previewEl.className = 'lesson-list lessons-swipe-preview';
-          previewEl.setAttribute('aria-hidden', 'true');
-          previewEl.innerHTML = renderLessonsHtmlForDay(previewDayId, new Date(), true);
-          wrap.appendChild(previewEl);
-
-          swipeBadgeEl = document.createElement('div');
-          swipeBadgeEl.className = 'lessons-swipe-badge';
-          swipeBadgeEl.setAttribute('aria-hidden', 'true');
-          swipeBadgeEl.innerHTML = getBadgeArrowSvg(dir);
-          wrap.appendChild(swipeBadgeEl);
-        }
+        createPreviewForDir(dir, wrap, list, dragX, wrapW);
       }
 
+      list.classList.add('swipe-active');
       list.style.transition = 'none';
       list.style.transform = `translate3d(${dragX}px, 0, 0)`;
       if (previewEl) {
@@ -265,38 +354,39 @@ function initDaySwipeGestures() {
       && (Math.abs(dx) >= 48 || (Math.abs(dx) >= 28 && elapsed < 260))
       && Math.abs(dx) > Math.abs(dy) * 1.25;
 
-    if (triggered && previewEl && previewDayId) {
+    if (triggered) {
       const list = document.getElementById('lessonsList');
       const wrap = document.getElementById('lessonsSwipeWrap');
       const wrapW = Math.max(260, wrap?.getBoundingClientRect?.().width || window.innerWidth || 360);
-      const outX = previewDir > 0 ? -(wrapW + SWIPE_PANEL_GAP) : (wrapW + SWIPE_PANEL_GAP);
-      const ease = 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)';
-      if (list) {
-        list.style.transition = ease;
-        list.style.transform = `translate3d(${outX}px, 0, 0)`;
+      const dir = previewDir || (dx < 0 ? 1 : -1);
+      if (!previewEl && wrap) {
+        const dragX = Math.max(-wrapW, Math.min(wrapW, dx));
+        createPreviewForDir(dir, wrap, list, dragX, wrapW);
       }
-      previewEl.style.transition = ease;
-      previewEl.style.transform = 'translate3d(0, 0, 0)';
-      positionSwipeBadge(outX, wrapW, previewDir, `${ease}, opacity 0.22s ease`, 1.18, 0.9);
-      const nextId = previewDayId;
-      selectedDay = nextId;
-      updateDaysUI();
-      clearTimeout(swipeFinishTimer);
-      swipeFinishTimer = setTimeout(() => {
+      if (previewEl && previewDayId) {
+        const outX = dir > 0 ? -(wrapW + SWIPE_PANEL_GAP) : (wrapW + SWIPE_PANEL_GAP);
+        const ease = 'transform 0.46s cubic-bezier(0.22, 1, 0.36, 1)';
+        void previewEl.offsetWidth;
         if (list) {
-          list.classList.add('swipe-settling');
-          list.style.removeProperty('transition');
-          list.style.transform = '';
+          list.classList.add('swipe-active');
+          list.style.transition = ease;
+          list.style.transform = `translate3d(${outX}px, 0, 0)`;
         }
-        renderLessons();
-        removePreviewEl();
-        if (list) {
-          setTimeout(() => list.classList.remove('swipe-settling'), 120);
-        }
-      }, 240);
-    } else if (triggered) {
-      resetListDrag(false);
-      stepDay(dx < 0 ? 1 : -1);
+        previewEl.style.transition = ease;
+        previewEl.style.transform = 'translate3d(0, 0, 0)';
+        positionSwipeBadge(outX, wrapW, dir, `${ease}, opacity 0.4s ease`, 1.18, 0.9);
+        const nextId = previewDayId;
+        selectedDay = nextId;
+        pendingSwipeRender = true;
+        updateDaysUI();
+        clearTimeout(swipeFinishTimer);
+        swipeFinishTimer = setTimeout(() => {
+          finalizePendingSwipe(true);
+        }, 470);
+      } else {
+        resetListDrag(false);
+        stepDay(dx < 0 ? 1 : -1);
+      }
     } else {
       resetListDrag(true);
     }
@@ -319,6 +409,7 @@ function updateDaysUI() {
 
 function selectDay(dayId, dirOverride = null) {
   if (selectedDay === dayId) return;
+  finalizeDaySwipeRef?.(false);
   const dirClass = dirOverride || (dayId > selectedDay ? 'day-slide-next' : 'day-slide-prev');
   selectedDay = dayId;
   updateDaysUI();
