@@ -29,7 +29,7 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" href="icon.png" />
   <link rel="stylesheet" href="css/themes.css?v=10" />
-  <link rel="stylesheet" href="css/styles.css?v=10" />
+  <link rel="stylesheet" href="css/styles.css?v=11" />
 </head>
 
 <body>
@@ -460,6 +460,11 @@
     <img id="lightboxImg" src="" alt="" />
   </div>
 
+  <!-- ПРИВЕТСТВЕННЫЙ ЭКРАН -->
+  <div id="onboardingOverlay" class="onboarding-overlay hidden" role="dialog" aria-modal="true" aria-label="Добро пожаловать в Diary">
+    <div id="onboardingCard" class="onboarding-shell"></div>
+  </div>
+
   <datalist id="subjectSuggestions">
     <option value="Алгебра"></option>
     <option value="Геометрия"></option>
@@ -500,8 +505,9 @@
   <script src="js/bug.js?v=7"></script>
   <script src="js/push.js?v=7"></script>
   <script src="js/requests.js?v=9"></script>
-  <script src="js/settings.js?v=11"></script>
-  <script src="js/main.js?v=10"></script>
+  <script src="js/settings.js?v=12"></script>
+  <script src="js/onboarding.js?v=1"></script>
+  <script src="js/main.js?v=11"></script>
 </body>
 
 </html>

@@ -233,7 +233,7 @@ function animateModalHeight(modal, prevHeight) {
   modal.style.height = `${prevHeight}px`;
   modal.style.overflow = 'hidden';
   void modal.offsetHeight;
-  modal.style.transition = 'height 0.34s cubic-bezier(0.32, 0.72, 0, 1)';
+  modal.style.transition = 'height 0.52s cubic-bezier(0.22, 1, 0.36, 1)';
   modal.style.height = `${targetHeight}px`;
   clearTimeout(modal._heightTimer);
   modal._heightTimer = setTimeout(() => {
@@ -243,7 +243,7 @@ function animateModalHeight(modal, prevHeight) {
     if (!document.getElementById('modalBackdrop')?.classList.contains('dragging')) {
       modal.style.removeProperty('transition');
     }
-  }, 360);
+  }, 540);
 }
 
 function closeModal() {
@@ -791,6 +791,9 @@ async function enterApp(user) {
 
   if (restoredPage !== 'hw') {
     switchPage(restoredPage, false);
+  }
+  if (typeof maybeShowOnboarding === 'function' && maybeShowOnboarding()) {
+    return;
   }
   if (typeof maybePromptNotificationsOnEnter === 'function') {
     maybePromptNotificationsOnEnter();

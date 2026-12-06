@@ -301,6 +301,17 @@ function renderSettingsPage() {
         </div>
       `).join('')}
     </div>
+
+    <div class="settings-section-title">Обучение</div>
+    <div class="settings-card">
+      <div class="settings-row">
+        <div class="settings-row-body">
+          <div class="settings-row-title">Приветственный экран</div>
+          <div class="settings-row-sub">Механики работы, настройки и примеры анимаций</div>
+        </div>
+        <button type="button" class="btn sm secondary" style="white-space:nowrap;" onclick="openOnboarding?.(0)">Открыть</button>
+      </div>
+    </div>
   `;
 }
 
