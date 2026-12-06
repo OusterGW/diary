@@ -23,6 +23,10 @@ function mountFixedLayersToBody() {
     }
     document.body.appendChild(bottomNav);
   }
+  const sysAlert = document.getElementById('sysAlertBackdrop');
+  if (sysAlert && sysAlert.parentElement !== document.body) {
+    document.body.appendChild(sysAlert);
+  }
 }
 
 if (document.readyState === 'loading') {
@@ -308,9 +312,76 @@ function closeSlideScreen() {
   }
 }
 
+let sysAlertResolver = null;
+
+function closeIosDialog(result = false) {
+  const backdrop = document.getElementById('sysAlertBackdrop');
+  if (backdrop) {
+    backdrop.classList.remove('open');
+    setTimeout(() => {
+      if (!backdrop.classList.contains('open')) backdrop.classList.add('hidden');
+    }, 200);
+  }
+  const res = sysAlertResolver;
+  sysAlertResolver = null;
+  if (res) res(Boolean(result));
+}
+
+function showIosDialog({ title = 'Подтвердите действие', message = '', okText = 'ОК', cancelText = 'Отмена', danger = false, alertOnly = false } = {}) {
+  const backdrop = document.getElementById('sysAlertBackdrop');
+  const box = document.getElementById('sysAlertBox');
+  if (!backdrop || !box) {
+    return Promise.resolve(alertOnly ? true : false);
+  }
+  if (sysAlertResolver) {
+    sysAlertResolver(false);
+    sysAlertResolver = null;
+  }
+  if (document.body && backdrop.parentElement !== document.body) {
+    document.body.appendChild(backdrop);
+  }
+
+  return new Promise(resolve => {
+    sysAlertResolver = resolve;
+    box.innerHTML = `
+      <div class="sys-alert-content">
+        ${title ? `<div class="sys-alert-title">${esc(title)}</div>` : ''}
+        ${message ? `<div class="sys-alert-msg">${esc(message)}</div>` : ''}
+      </div>
+      <div class="sys-alert-actions ${alertOnly ? 'single' : ''}">
+        ${!alertOnly ? `<button type="button" class="sys-alert-btn cancel" onclick="closeIosDialog(false)">${esc(cancelText)}</button>` : ''}
+        <button type="button" class="sys-alert-btn ${danger ? 'danger' : 'primary'}" onclick="closeIosDialog(true)">${esc(okText)}</button>
+      </div>
+    `;
+    backdrop.classList.remove('hidden');
+    requestAnimationFrame(() => backdrop.classList.add('open'));
+  });
+}
+
+function showIosConfirm(message, opts = {}) {
+  return showIosDialog({
+    title: opts.title || 'Подтвердите действие',
+    message,
+    okText: opts.okText || 'ОК',
+    cancelText: opts.cancelText || 'Отмена',
+    danger: Boolean(opts.danger),
+    alertOnly: false
+  });
+}
+
+function showIosAlert(message, title = 'Внимание') {
+  return showIosDialog({
+    title,
+    message,
+    okText: 'ОК',
+    alertOnly: true
+  });
+}
+
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  if (document.getElementById('lightbox')?.classList.contains('open')) closeLightbox();
+  if (document.getElementById('sysAlertBackdrop')?.classList.contains('open')) closeIosDialog(false);
+  else if (document.getElementById('lightbox')?.classList.contains('open')) closeLightbox();
   else if (document.getElementById('modalBackdrop')?.classList.contains('open')) closeModal();
   else if (document.getElementById('slideScreen')?.classList.contains('open')) closeSlideScreen();
 });
@@ -770,7 +841,8 @@ async function enterApp(user) {
   updateDaysUI();
   await Promise.all([
     loadMembers(true),
-    typeof loadHwRequests === 'function' ? loadHwRequests(true) : Promise.resolve()
+    typeof loadHwRequests === 'function' ? loadHwRequests(true) : Promise.resolve(),
+    typeof loadAnnouncements === 'function' ? loadAnnouncements(true) : Promise.resolve()
   ]);
   await loadHwData();
   renderProfilePage();
@@ -810,6 +882,7 @@ function showAuthScreen() {
   document.getElementById('adminHwBar')?.classList.add('hidden');
   document.getElementById('studentHwBar')?.classList.add('hidden');
   document.getElementById('dayAdminReqBanner')?.classList.add('hidden');
+  document.getElementById('dayAnnouncementsSlot')?.classList.add('hidden');
   currentUser = null;
   currentProfile = null;
   document.getElementById('appView').classList.add('hidden');
@@ -817,7 +890,125 @@ function showAuthScreen() {
   document.getElementById('authView').classList.remove('hidden');
 }
 
+// --- Офлайн-кэш данных ---
+const OFFLINE_CACHE_PREFIX = 'diary_offline_v1_';
+let isOfflineSession = false;
+
+function saveOfflineSnapshot(userId, patch) {
+  if (!userId || !patch) return;
+  try {
+    const key = OFFLINE_CACHE_PREFIX + userId;
+    const prev = JSON.parse(localStorage.getItem(key) || '{}');
+    localStorage.setItem(key, JSON.stringify({ ...prev, ...patch, updatedAt: Date.now() }));
+  } catch (e) {}
+}
+
+function loadOfflineSnapshot(userId) {
+  if (!userId) return null;
+  try {
+    const raw = localStorage.getItem(OFFLINE_CACHE_PREFIX + userId);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function getStoredSupabaseUserFallback() {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('sb-') && k.endsWith('-auth-token')) {
+        const parsed = JSON.parse(localStorage.getItem(k) || 'null');
+        const user = parsed?.user || parsed?.currentSession?.user || parsed?.session?.user;
+        if (user?.id) return user;
+      }
+    }
+  } catch (e) {}
+  return null;
+}
+
+function setOfflineModeBanner(offline) {
+  isOfflineSession = !!offline;
+  document.getElementById('offlineBanner')?.classList.toggle('hidden', !offline);
+}
+
+function enterAppOffline(user, snap) {
+  currentUser = user;
+  currentProfile = snap?.profile || { id: user.id, email: user.email, full_name: user.email, role: 'user' };
+  selectedDay = typeof getSmartDefaultDay === 'function' ? getSmartDefaultDay() : 1;
+
+  const admin = isAdmin();
+  document.getElementById('adminHwBar')?.classList.toggle('hidden', !admin);
+  document.getElementById('studentHwBar')?.classList.toggle('hidden', admin);
+  document.getElementById('notifToggleBtn')?.classList.toggle('hidden', !admin);
+  if (admin) document.getElementById('addRequestBtn')?.classList.add('hidden');
+  document.getElementById('addBugBtn')?.classList.toggle('hidden', admin);
+
+  initDaysBar();
+  updateDaysUI();
+
+  if (Array.isArray(snap?.lessons)) {
+    lessonsCache = snap.lessons;
+  }
+  if (Array.isArray(snap?.completions)) {
+    completedSet = new Set(snap.completions);
+  }
+  if (Array.isArray(snap?.announcements) && typeof renderDayAnnouncements === 'function') {
+    announcementsCache = snap.announcements;
+    renderDayAnnouncements();
+  }
+  if (typeof renderLessons === 'function') renderLessons();
+
+  if (Array.isArray(snap?.members) && typeof renderMembers === 'function') {
+    membersCache = snap.members;
+    renderMembers();
+  }
+  if (Array.isArray(snap?.requests) && typeof renderRequestsPage === 'function') {
+    hwRequestsCache = snap.requests;
+    hwRequestsLoaded = true;
+    updateRequestsBadges?.();
+    renderDayIndicators?.();
+    renderRequestsPage();
+  }
+  renderProfilePage();
+  setOfflineModeBanner(true);
+
+  document.getElementById('authView').classList.add('hidden');
+  document.getElementById('appView').classList.remove('hidden');
+  document.querySelector('.bottom-nav-wrap')?.classList.remove('hidden');
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('offline', () => setOfflineModeBanner(true));
+  window.addEventListener('online', async () => {
+    setOfflineModeBanner(false);
+    if (!currentUser) return;
+    try {
+      if (!db && typeof ensureSupabase === 'function') {
+        await ensureSupabase();
+        db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+          auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, lock: (n, t, fn) => fn() }
+        });
+      }
+      if (db) {
+        await Promise.all([
+          loadMyProfile?.(),
+          loadHwData?.(true),
+          loadMembers?.(true),
+          typeof loadAnnouncements === 'function' ? loadAnnouncements(true) : Promise.resolve(),
+          typeof loadHwRequests === 'function' ? loadHwRequests(true) : Promise.resolve()
+        ]);
+        showToast('Подключение восстановлено');
+      }
+    } catch (e) {}
+  });
+}
+
 async function initApp() {
+  if (typeof ensureServiceWorker === 'function') {
+    ensureServiceWorker().catch(() => {});
+  }
+
   try {
     await ensureSupabase();
     db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
@@ -851,6 +1042,7 @@ async function initApp() {
         8000,
         'Долгая загрузка данных. Нажмите «Повторить» или «Сбросить вход».'
       );
+      setOfflineModeBanner(typeof navigator !== 'undefined' && navigator.onLine === false);
     } else {
       showAuthScreen();
     }
@@ -858,6 +1050,15 @@ async function initApp() {
     appReady = true;
     hideSplash();
   } catch (err) {
+    const cachedUser = getStoredSupabaseUserFallback();
+    const snap = cachedUser ? loadOfflineSnapshot(cachedUser.id) : null;
+    if (cachedUser && snap) {
+      enterAppOffline(cachedUser, snap);
+      appReady = true;
+      hideSplash();
+      showToast('Офлайн-режим: показаны сохранённые данные');
+      return;
+    }
     showSplashError(err?.message || 'Ошибка запуска приложения');
   }
 }

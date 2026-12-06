@@ -118,12 +118,192 @@ function setThemeFromSettings(mode) {
   renderSettingsPage();
 }
 
+let settingsShowAnimDemos = true;
+
+function animateContainerHeight(el, prevHeight, durationMs = 500) {
+  if (!el || !prevHeight || prevHeight < 1) return;
+  if (document.documentElement.getAttribute('data-anim-master') === 'off') return;
+  el.style.height = 'auto';
+  const targetHeight = el.scrollHeight || el.offsetHeight || 0;
+  if (!targetHeight || Math.abs(targetHeight - prevHeight) < 2) {
+    el.style.height = '';
+    return;
+  }
+  el.style.height = `${prevHeight}px`;
+  el.style.overflow = 'hidden';
+  void el.offsetHeight;
+  el.style.transition = `height ${durationMs}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+  el.style.height = `${targetHeight}px`;
+  clearTimeout(el._heightTimer);
+  el._heightTimer = setTimeout(() => {
+    el._heightTimer = null;
+    el.style.height = '';
+    el.style.overflow = '';
+    el.style.removeProperty('transition');
+  }, durationMs + 30);
+}
+
+function renderSettingsAnimRowsHtml(prefs = getAnimPrefs()) {
+  return ANIM_FEATURES.map(f => `
+    <div class="settings-divider"></div>
+    <div class="settings-row" style="${settingsShowAnimDemos ? 'margin-bottom: 10px;' : ''}">
+      <div class="settings-row-body">
+        <div class="settings-row-title">${esc(f.title)}</div>
+        <div class="settings-row-sub">${esc(f.sub)}</div>
+      </div>
+      <label class="ios-switch" aria-label="${esc(f.title)}">
+        <input type="checkbox" ${prefs[f.key] ? 'checked' : ''} onchange="toggleAnimFeature('${f.key}', this.checked)" />
+        <span class="ios-switch-slider"></span>
+      </label>
+    </div>
+    ${settingsShowAnimDemos ? renderAnimDemoStageHtml(f.key, 'set') : ''}
+  `).join('');
+}
+
+function setSettingsAnimDemoVisible(show) {
+  const next = !!show;
+  if (settingsShowAnimDemos === next) return;
+  settingsShowAnimDemos = next;
+
+  const cardEl = document.getElementById('settingsAnimCard');
+  const bodyEl = document.getElementById('settingsAnimBody');
+  if (!cardEl || !bodyEl) {
+    renderSettingsPage();
+    return;
+  }
+
+  const prevH = cardEl.offsetHeight || 0;
+  document.getElementById('setAnimViewScreensBtn')?.classList.toggle('active', settingsShowAnimDemos);
+  document.getElementById('setAnimViewListBtn')?.classList.toggle('active', !settingsShowAnimDemos);
+
+  bodyEl.innerHTML = renderSettingsAnimRowsHtml(getAnimPrefs());
+  bodyEl.classList.remove('anim-body-swap');
+  void bodyEl.offsetWidth;
+  bodyEl.classList.add('anim-body-swap');
+
+  animateContainerHeight(cardEl, prevH, 500);
+  if (settingsShowAnimDemos) {
+    requestAnimationFrame(() => replayAllAnimDemos('set'));
+  }
+}
+
+function replayAnimDemo(key, prefix = 'ob') {
+  const stage = document.getElementById(`animDemoStage_${prefix}_${key}`) || document.getElementById(`animDemoStage_${key}`);
+  if (!stage) return;
+  stage.classList.remove('playing');
+  void stage.offsetWidth;
+  stage.classList.add('playing');
+}
+
+function replayAllAnimDemos(prefix = 'ob') {
+  ANIM_FEATURES.forEach(f => replayAnimDemo(f.key, prefix));
+}
+
+function renderMiniScreenShell(bodyHtml, isOn, extraCls = '') {
+  return `
+    <div class="demo-side ${isOn ? 'on' : 'off'}">
+      <div class="demo-side-head">
+        <span class="demo-badge ${isOn ? 'on' : 'off'}">${isOn ? 'Вкл' : 'Выкл'}</span>
+      </div>
+      <div class="demo-phone ${extraCls}">
+        <div class="demo-phone-status"><span>12:30</span><span class="demo-phone-notch"></span><span>5G</span></div>
+        ${bodyHtml}
+      </div>
+    </div>
+  `;
+}
+
+function renderAnimDemoStageHtml(key, prefix = 'ob') {
+  let leftInner = '';
+  let rightInner = '';
+
+  if (key === 'blur') {
+    const inner = `
+      <div class="demo-phone-topbar"><span>≡</span><strong>Diary</strong><span></span></div>
+      <div class="demo-phone-days"><span>Пн</span><span class="act">Вт</span><span>Ср</span></div>
+      <div class="demo-phone-screen-swap">
+        <div class="demo-mini-card"><span class="mc-num">1</span><span class="mc-lines"><b></b><i></i></span></div>
+        <div class="demo-mini-card"><span class="mc-num">2</span><span class="mc-lines"><b></b><i></i></span></div>
+      </div>
+    `;
+    leftInner = renderMiniScreenShell(inner, true, 'demo-kind-blur');
+    rightInner = renderMiniScreenShell(inner, false, 'demo-kind-blur');
+  } else if (key === 'cascade') {
+    const inner = `
+      <div class="demo-phone-topbar"><span>≡</span><strong>Diary</strong><span></span></div>
+      <div class="demo-phone-cards">
+        <div class="demo-mini-card casc" style="--i:0"><span class="mc-dot"></span><span class="mc-lines"><b></b><i></i></span></div>
+        <div class="demo-mini-card casc" style="--i:1"><span class="mc-dot"></span><span class="mc-lines"><b></b><i></i></span></div>
+        <div class="demo-mini-card casc" style="--i:2"><span class="mc-dot"></span><span class="mc-lines"><b></b><i></i></span></div>
+      </div>
+    `;
+    leftInner = renderMiniScreenShell(inner, true, 'demo-kind-cascade');
+    rightInner = renderMiniScreenShell(inner, false, 'demo-kind-cascade');
+  } else if (key === 'spring') {
+    const inner = `
+      <div class="demo-phone-topbar"><span>≡</span><strong>Diary</strong><span></span></div>
+      <div class="demo-phone-spacer">
+        <div class="demo-mini-card muted-card"><span class="mc-lines"><b></b><i></i></span></div>
+      </div>
+      <div class="demo-phone-dock">
+        <span class="demo-dock-pill"></span>
+        <span class="demo-dock-tab">ДЗ</span>
+        <span class="demo-dock-tab act">Уч</span>
+      </div>
+    `;
+    leftInner = renderMiniScreenShell(inner, true, 'demo-kind-spring');
+    rightInner = renderMiniScreenShell(inner, false, 'demo-kind-spring');
+  } else if (key === 'depth') {
+    const inner = `
+      <div class="demo-phone-layer">
+        <div class="demo-phone-topbar"><span>≡</span><strong>Diary</strong><span></span></div>
+        <div class="demo-mini-card"><span class="mc-num">1</span><span class="mc-lines"><b></b><i></i></span></div>
+        <div class="demo-mini-card"><span class="mc-num">2</span><span class="mc-lines"><b></b><i></i></span></div>
+      </div>
+      <div class="demo-phone-backdrop"></div>
+      <div class="demo-phone-sheet">
+        <span class="sheet-grip"></span>
+        <span class="sheet-title"></span>
+        <span class="sheet-box"></span>
+      </div>
+    `;
+    leftInner = renderMiniScreenShell(inner, true, 'demo-kind-depth');
+    rightInner = renderMiniScreenShell(inner, false, 'demo-kind-depth');
+  } else {
+    const inner = `
+      <div class="demo-phone-topbar">
+        <span class="demo-burger">≡</span>
+        <strong>Diary</strong>
+        <span></span>
+        <div class="demo-mini-dropdown"><i></i><i></i></div>
+      </div>
+      <div class="demo-phone-cards">
+        <div class="demo-mini-card"><span class="mc-check">✓</span><span class="mc-lines"><b></b><i></i></span></div>
+        <div class="demo-mini-card muted-card"><span class="mc-dot"></span><span class="mc-lines"><b></b><i></i></span></div>
+      </div>
+    `;
+    leftInner = renderMiniScreenShell(inner, true, 'demo-kind-micro');
+    rightInner = renderMiniScreenShell(inner, false, 'demo-kind-micro');
+  }
+
+  return `
+    <div id="animDemoStage_${prefix}_${key}" class="anim-demo-compare playing" onclick="replayAnimDemo('${key}', '${prefix}')">
+      <div class="demo-compare-grid">
+        ${leftInner}
+        ${rightInner}
+      </div>
+      <div class="demo-compare-hint">Нажмите для повтора · слева с эффектом, справа без</div>
+    </div>
+  `;
+}
+
 function toggleAnimFeature(key, enabled) {
   const prefs = getAnimPrefs();
   prefs[key] = !!enabled;
   localStorage.setItem('diary_anim_prefs', JSON.stringify(prefs));
   applyAnimPrefs(prefs);
   renderSettingsPage();
+  requestAnimationFrame(() => replayAnimDemo(key, 'set'));
 }
 
 function toggleAllAnimations(enabled) {
@@ -134,7 +314,28 @@ function toggleAllAnimations(enabled) {
   localStorage.setItem('diary_anim_prefs', JSON.stringify(prefs));
   applyAnimPrefs(prefs);
   renderSettingsPage();
+  requestAnimationFrame(() => replayAllAnimDemos('set'));
   showToast(enabled ? 'Все анимации включены' : 'Все анимации отключены');
+}
+
+function applySimpleAnimPreset(silent = false) {
+  const prefs = {};
+  for (const f of ANIM_FEATURES) {
+    prefs[f.key] = !!f.defaultOn;
+  }
+  localStorage.setItem('diary_anim_prefs', JSON.stringify(prefs));
+  applyAnimPrefs(prefs);
+  renderSettingsPage();
+  requestAnimationFrame(() => replayAllAnimDemos('set'));
+  if (!silent) showToast('Включён упрощённый режим анимаций');
+}
+
+function isSimpleAnimPreset(prefs = getAnimPrefs()) {
+  return ANIM_FEATURES.every(f => !!prefs[f.key] === !!f.defaultOn);
+}
+
+function isAllAnimPreset(prefs = getAnimPrefs()) {
+  return ANIM_FEATURES.every(f => !!prefs[f.key]);
 }
 
 function renderSettingsPage() {
@@ -275,31 +476,27 @@ function renderSettingsPage() {
     </div>
 
     <div class="settings-section-title">Анимации интерфейса</div>
-    <div class="settings-card">
-      <div class="settings-row">
+    <div id="settingsAnimCard" class="settings-card">
+      <div class="settings-row" style="margin-bottom: 10px;">
         <div class="settings-row-body">
-          <div class="settings-row-title">Все анимации</div>
-          <div class="settings-row-sub">Быстро включить или выключить все эффекты</div>
+          <div class="settings-row-title">Режим анимаций</div>
+          <div class="settings-row-sub">Упрощённый — лёгкие переходы без размытия</div>
         </div>
-        <label class="ios-switch" aria-label="Все анимации">
-          <input type="checkbox" ${anyAnimOn ? 'checked' : ''} onchange="toggleAllAnimations(this.checked)" />
-          <span class="ios-switch-slider"></span>
-        </label>
+        <div class="ob-view-pills">
+          <button type="button" id="setAnimViewScreensBtn" class="ob-view-pill ${settingsShowAnimDemos ? 'active' : ''}" onclick="setSettingsAnimDemoVisible(true)">Экраны</button>
+          <button type="button" id="setAnimViewListBtn" class="ob-view-pill ${!settingsShowAnimDemos ? 'active' : ''}" onclick="setSettingsAnimDemoVisible(false)">Список</button>
+        </div>
+      </div>
+      <div class="segmented" style="--cols:3; margin-bottom: 4px;">
+        <div class="seg-slider" style="--idx:${isSimpleAnimPreset(prefs) ? 0 : (isAllAnimPreset(prefs) ? 1 : (!anyAnimOn ? 2 : 0))}; opacity:${(isSimpleAnimPreset(prefs) || isAllAnimPreset(prefs) || !anyAnimOn) ? 1 : 0};"></div>
+        <button type="button" class="${isSimpleAnimPreset(prefs) ? 'active' : ''}" onclick="applySimpleAnimPreset()">Упрощённый</button>
+        <button type="button" class="${isAllAnimPreset(prefs) ? 'active' : ''}" onclick="toggleAllAnimations(true)">Все</button>
+        <button type="button" class="${!anyAnimOn ? 'active' : ''}" onclick="toggleAllAnimations(false)">Выкл</button>
       </div>
 
-      ${ANIM_FEATURES.map(f => `
-        <div class="settings-divider"></div>
-        <div class="settings-row">
-          <div class="settings-row-body">
-            <div class="settings-row-title">${esc(f.title)}</div>
-            <div class="settings-row-sub">${esc(f.sub)}</div>
-          </div>
-          <label class="ios-switch" aria-label="${esc(f.title)}">
-            <input type="checkbox" ${prefs[f.key] ? 'checked' : ''} onchange="toggleAnimFeature('${f.key}', this.checked)" />
-            <span class="ios-switch-slider"></span>
-          </label>
-        </div>
-      `).join('')}
+      <div id="settingsAnimBody">
+        ${renderSettingsAnimRowsHtml(prefs)}
+      </div>
     </div>
 
     <div class="settings-section-title">Обучение</div>

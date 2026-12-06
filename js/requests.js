@@ -556,11 +556,23 @@ async function loadHwRequests(silent = false) {
 
     hwRequestsCache = rows;
     hwRequestsLoaded = true;
+    if (typeof saveOfflineSnapshot === 'function' && currentUser?.id) {
+      saveOfflineSnapshot(currentUser.id, { requests: rows });
+    }
     updateRequestsBadges();
     renderDayIndicators();
 
     if (changed && (currentPage === 'requests' || !silent)) {
       renderRequestsPage();
+    }
+  } catch (e) {
+    const snap = typeof loadOfflineSnapshot === 'function' ? loadOfflineSnapshot(currentUser?.id) : null;
+    if (snap?.requests) {
+      hwRequestsCache = snap.requests;
+      hwRequestsLoaded = true;
+      updateRequestsBadges();
+      renderDayIndicators();
+      if (currentPage === 'requests' || !silent) renderRequestsPage();
     }
   } finally {
     hwRequestsInFlight = Math.max(0, hwRequestsInFlight - 1);
@@ -704,7 +716,7 @@ async function resolveHwRequestsForDay(dayOfWeek) {
     .in('id', ids);
 
   if (error) {
-    alert('Не удалось обновить статус: ' + error.message);
+    await showIosAlert('Не удалось обновить статус: ' + error.message, 'Ошибка');
     return 0;
   }
 
@@ -741,7 +753,7 @@ async function updateHwRequestStatus(reqId, newStatus) {
     updateRequestsBadges();
     renderDayIndicators();
     renderRequestsPage();
-    alert('Не удалось обновить статус запроса: ' + error.message);
+    await showIosAlert('Не удалось обновить статус запроса: ' + error.message, 'Ошибка');
     return;
   }
 
@@ -755,12 +767,16 @@ async function deleteHwRequest(reqId) {
   const item = hwRequestsCache.find(r => r.id === reqId);
   const isOwnCancel = item?.user_id === currentUser.id && !isAdmin();
   const promptText = isOwnCancel ? 'Отменить этот запрос ДЗ?' : 'Удалить это уведомление?';
-  if (!confirm(promptText)) return;
+  const ok = await showIosConfirm(promptText, {
+    title: isOwnCancel ? 'Отмена запроса' : 'Удаление уведомления',
+    danger: true
+  });
+  if (!ok) return;
 
   hwRequestsSeq++;
   const { error } = await db.from('homework_requests').delete().eq('id', reqId);
   if (error) {
-    alert('Ошибка удаления: ' + error.message);
+    await showIosAlert('Ошибка удаления: ' + error.message, 'Ошибка');
     return;
   }
 

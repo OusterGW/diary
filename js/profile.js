@@ -5,8 +5,22 @@ const isAdmin = () => currentProfile && (currentProfile.role === 'admin' || curr
 const isSuperAdmin = () => currentProfile && currentProfile.role === 'super_admin';
 
 async function loadMyProfile() {
-  const { data } = await db.from('profiles').select('*').eq('id', currentUser.id).single();
-  currentProfile = data || { id: currentUser.id, email: currentUser.email, full_name: currentUser.email, role: 'user' };
+  try {
+    const { data, error } = await db.from('profiles').select('*').eq('id', currentUser.id).single();
+    if (error && !data && typeof loadOfflineSnapshot === 'function') {
+      const snap = loadOfflineSnapshot(currentUser.id);
+      if (snap?.profile) currentProfile = snap.profile;
+      else currentProfile = { id: currentUser.id, email: currentUser.email, full_name: currentUser.email, role: 'user' };
+    } else {
+      currentProfile = data || { id: currentUser.id, email: currentUser.email, full_name: currentUser.email, role: 'user' };
+      if (data && typeof saveOfflineSnapshot === 'function') {
+        saveOfflineSnapshot(currentUser.id, { profile: data });
+      }
+    }
+  } catch (e) {
+    const snap = typeof loadOfflineSnapshot === 'function' ? loadOfflineSnapshot(currentUser.id) : null;
+    currentProfile = snap?.profile || { id: currentUser.id, email: currentUser.email, full_name: currentUser.email, role: 'user' };
+  }
   const admin = isAdmin();
   document.getElementById('adminHwBar')?.classList.toggle('hidden', !admin);
   document.getElementById('studentHwBar')?.classList.toggle('hidden', admin);

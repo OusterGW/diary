@@ -300,17 +300,18 @@ async function updateBugStatus(bugId, newStatus) {
   if (error) {
     item.status = prevStatus;
     renderBugs();
-    alert('Не удалось обновить статус: ' + error.message);
+    await showIosAlert('Не удалось обновить статус: ' + error.message, 'Ошибка');
   } else {
     showToast(`Статус: ${BUG_STATUSES[newStatus].label}`);
   }
 }
 
 async function deleteBug(bugId) {
-  if (!confirm('Удалить этот отчёт о баге?')) return;
+  const ok = await showIosConfirm('Удалить этот отчёт о баге?', { title: 'Удаление отчёта', danger: true });
+  if (!ok) return;
   const { error } = await db.from('bug_reports').delete().eq('id', bugId);
   if (error) {
-    alert('Ошибка удаления: ' + error.message);
+    await showIosAlert('Ошибка удаления: ' + error.message, 'Ошибка');
     return;
   }
   await loadBugs();

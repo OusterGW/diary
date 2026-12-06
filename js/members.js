@@ -1,19 +1,38 @@
 let membersCache = [];
 
 async function loadMembers(silent = false) {
-  const { data, error } = await db.from('profiles').select('*').order('created_at', { ascending: true });
   const list = document.getElementById('membersList');
-  if (error) {
-    if (!silent) list.innerHTML = `<div class="empty">${esc(error.message)}</div>`;
-    return;
+  try {
+    const { data, error } = await db.from('profiles').select('*').order('created_at', { ascending: true });
+    if (error) {
+      const snap = typeof loadOfflineSnapshot === 'function' ? loadOfflineSnapshot(currentUser?.id) : null;
+      if (snap?.members?.length) {
+        membersCache = snap.members;
+        renderMembers();
+        return;
+      }
+      if (!silent && list) list.innerHTML = `<div class="empty">${esc(error.message)}</div>`;
+      return;
+    }
+
+    const order = { super_admin: 0, admin: 1, user: 2 };
+    data.sort((a, b) => (order[a.role] ?? 2) - (order[b.role] ?? 2));
+
+    if (typeof saveOfflineSnapshot === 'function' && currentUser?.id) {
+      saveOfflineSnapshot(currentUser.id, { members: data });
+    }
+    if (silent && JSON.stringify(data) === JSON.stringify(membersCache)) return;
+    membersCache = data;
+    renderMembers();
+  } catch (e) {
+    const snap = typeof loadOfflineSnapshot === 'function' ? loadOfflineSnapshot(currentUser?.id) : null;
+    if (snap?.members?.length) {
+      membersCache = snap.members;
+      renderMembers();
+    } else if (!silent && list) {
+      list.innerHTML = '<div class="empty">Нет подключения к сети</div>';
+    }
   }
-
-  const order = { super_admin: 0, admin: 1, user: 2 };
-  data.sort((a, b) => (order[a.role] ?? 2) - (order[b.role] ?? 2));
-
-  if (silent && JSON.stringify(data) === JSON.stringify(membersCache)) return;
-  membersCache = data;
-  renderMembers();
 }
 
 function renderMembers() {
@@ -60,6 +79,6 @@ function renderMembers() {
 
 async function toggleAdminRole(userId, newRole) {
   const { error } = await db.from('profiles').update({ role: newRole }).eq('id', userId);
-  if (error) alert('Ошибка: ' + error.message);
+  if (error) await showIosAlert('Ошибка: ' + error.message, 'Ошибка');
   else await loadMembers();
 }

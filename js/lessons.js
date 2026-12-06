@@ -187,6 +187,7 @@ function updateDaysUI() {
     btn.classList.toggle('active', Number(btn.dataset.day) === selectedDay);
   });
   if (typeof renderDayIndicators === 'function') renderDayIndicators();
+  if (typeof renderDayAnnouncements === 'function') renderDayAnnouncements();
 }
 
 function selectDay(dayId, dirOverride = null) {
@@ -198,29 +199,172 @@ function selectDay(dayId, dirOverride = null) {
   playAnim(document.getElementById('lessonsList'), dirClass);
 }
 
+const HW_ARCHIVE_KEY = 'diary_hw_archive_v1';
+let liveLessonClockTimer = null;
+let lastLiveLessonSig = '';
+let archiveSearchQuery = '';
+let archiveSelectedSubject = 'ALL';
+let archiveViewMode = 'current';
+let archiveDatePreset = 'all';
+let archiveExactDate = '';
+let announcementsCache = [];
+let announcementsSchemaMissing = false;
+
+function isExcludedFromSearch(item) {
+  const s = String(item?.subject ?? item ?? '').trim().toLowerCase();
+  return s.includes('разговор о важном') || s.includes('разговоры о важном');
+}
+
+function parseLessonTimeRange(timeStr = '') {
+  const m = String(timeStr || '').match(/(\d{1,2}):(\d{2})\s*[-–—]\s*(\d{1,2}):(\d{2})/);
+  if (!m) return null;
+  const startMin = Number(m[1]) * 60 + Number(m[2]);
+  const endMin = Number(m[3]) * 60 + Number(m[4]);
+  if (Number.isNaN(startMin) || Number.isNaN(endMin) || endMin <= startMin) return null;
+  return { startMin, endMin };
+}
+
+function getCurrentLessonLiveInfo(lesson, nowDate = new Date()) {
+  if (!lesson || lesson.is_cancelled || isWindowLesson(lesson)) return null;
+  const dow = nowDate.getDay();
+  if (dow < 1 || dow > 5 || Number(lesson.day_of_week) !== dow) return null;
+  const range = parseLessonTimeRange(lesson.lesson_time);
+  if (!range) return null;
+
+  const nowSec = nowDate.getHours() * 3600 + nowDate.getMinutes() * 60 + nowDate.getSeconds();
+  const startSec = range.startMin * 60;
+  const endSec = range.endMin * 60;
+  if (nowSec < startSec || nowSec >= endSec) return null;
+
+  const remainingMin = Math.max(1, Math.ceil((endSec - nowSec) / 60));
+  return {
+    remainingMin,
+    signature: `${lesson.id}:${remainingMin}`
+  };
+}
+
+function getTodayLiveSignature(nowDate = new Date()) {
+  const dow = nowDate.getDay();
+  if (dow < 1 || dow > 5) return '';
+  for (const l of lessonsCache) {
+    const info = getCurrentLessonLiveInfo(l, nowDate);
+    if (info) return info.signature;
+  }
+  return '';
+}
+
+function startLiveLessonClock() {
+  if (liveLessonClockTimer) return;
+  liveLessonClockTimer = setInterval(() => {
+    if (typeof currentPage !== 'undefined' && currentPage !== 'hw') return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    const now = new Date();
+    const sig = getTodayLiveSignature(now);
+    if (sig !== lastLiveLessonSig && selectedDay === now.getDay()) {
+      renderLessons();
+    }
+  }, 20000);
+}
+
+function loadHomeworkArchive() {
+  try {
+    const raw = localStorage.getItem(HW_ARCHIVE_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function recordHomeworkToArchive(lessons = []) {
+  if (!Array.isArray(lessons) || !lessons.length) return;
+  try {
+    const archive = loadHomeworkArchive();
+    const seen = new Set(archive.map(x => x.sig));
+    let added = false;
+
+    for (const l of lessons) {
+      if (!l || isWindowLesson(l) || isExcludedFromSearch(l)) continue;
+      const hw = String(l.homework || '').trim();
+      const photos = Array.isArray(l.photo_urls) ? l.photo_urls : [];
+      const attach = Array.isArray(l.attachments) ? l.attachments : [];
+      if (!hw && !photos.length && !attach.length) continue;
+
+      const sig = `${l.day_of_week}|${String(l.subject || '').trim()}|${hw}|${photos.join(',')}|${attach.map(a => a.url || a.name).join(',')}`;
+      if (seen.has(sig)) continue;
+      seen.add(sig);
+      archive.unshift({
+        id: 'arch_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+        sig,
+        day_of_week: l.day_of_week,
+        lesson_number: l.lesson_number,
+        subject: l.subject,
+        teacher: l.teacher || '',
+        lesson_time: l.lesson_time || '',
+        homework: hw,
+        photo_urls: photos,
+        attachments: attach,
+        archived_at: new Date().toISOString()
+      });
+      added = true;
+    }
+
+    if (added) {
+      localStorage.setItem(HW_ARCHIVE_KEY, JSON.stringify(archive.slice(0, 160)));
+    }
+  } catch (e) {}
+}
+
 async function loadHwData(silent = false) {
-  const [lessonsRes, compRes] = await Promise.all([
-    db.from('lessons').select('*').order('lesson_number', { ascending: true }).order('id', { ascending: true }),
-    db.from('user_completions').select('lesson_id').eq('user_id', currentUser.id).eq('completed', true)
-  ]);
-  const newLessons = lessonsRes.data || [];
-  const newCompArr = (compRes.data || []).map(r => r.lesson_id);
+  try {
+    const [lessonsRes, compRes] = await Promise.all([
+      db.from('lessons').select('*').order('lesson_number', { ascending: true }).order('id', { ascending: true }),
+      db.from('user_completions').select('lesson_id').eq('user_id', currentUser.id).eq('completed', true)
+    ]);
+    if (lessonsRes?.error && typeof loadOfflineSnapshot === 'function') {
+      const snap = loadOfflineSnapshot(currentUser?.id);
+      if (Array.isArray(snap?.lessons)) {
+        lessonsCache = snap.lessons;
+        completedSet = new Set(snap.completions || []);
+        renderLessons();
+        return;
+      }
+    }
+    const newLessons = lessonsRes.data || [];
+    const newCompArr = (compRes.data || []).map(r => r.lesson_id);
 
-  const changed = !silent
-    || JSON.stringify(newLessons) !== JSON.stringify(lessonsCache)
-    || JSON.stringify(newCompArr) !== JSON.stringify([...completedSet]);
+    const changed = !silent
+      || JSON.stringify(newLessons) !== JSON.stringify(lessonsCache)
+      || JSON.stringify(newCompArr) !== JSON.stringify([...completedSet]);
 
-  lessonsCache = newLessons;
-  completedSet = new Set(newCompArr);
+    lessonsCache = newLessons;
+    completedSet = new Set(newCompArr);
 
-  if (changed) renderLessons();
+    if (typeof saveOfflineSnapshot === 'function' && currentUser?.id) {
+      saveOfflineSnapshot(currentUser.id, { lessons: newLessons, completions: newCompArr });
+    }
+    recordHomeworkToArchive(newLessons);
+
+    if (changed) renderLessons();
+  } catch (e) {
+    const snap = typeof loadOfflineSnapshot === 'function' ? loadOfflineSnapshot(currentUser?.id) : null;
+    if (Array.isArray(snap?.lessons)) {
+      lessonsCache = snap.lessons;
+      completedSet = new Set(snap.completions || []);
+      renderLessons();
+    }
+  }
 }
 
 function renderLessons() {
+  startLiveLessonClock();
   const list = document.getElementById('lessonsList');
   const dayLessons = lessonsCache
     .filter(l => l.day_of_week === selectedDay)
     .sort((a, b) => a.lesson_number - b.lesson_number || a.id - b.id);
+
+  const nowDate = new Date();
+  lastLiveLessonSig = getTodayLiveSignature(nowDate);
 
   if (!dayLessons.length) {
     list.innerHTML = `
@@ -254,12 +398,13 @@ function renderLessons() {
     }
 
     const done = completedSet.has(l.id);
+    const liveInfo = getCurrentLessonLiveInfo(l, nowDate);
     const photosCount = (l.photo_urls || []).length;
     const filesCount = Array.isArray(l.attachments) ? l.attachments.length : 0;
     const meta = [l.lesson_time, l.teacher].filter(Boolean).map(esc).join(' · ');
 
     return `
-      <div class="lesson-card ${l.is_cancelled ? 'cancelled' : ''} ${done ? 'done' : ''}"
+      <div class="lesson-card ${l.is_cancelled ? 'cancelled' : ''} ${done ? 'done' : ''} ${liveInfo ? 'is-current-lesson' : ''}"
            data-lesson-id="${l.id}" onclick="if(!suppressNextClick) openLessonModal(${l.id})">
         <button class="check-btn ${done ? 'checked' : ''}" onclick="event.stopPropagation(); toggleDone(${l.id})">
           ${done ? ICON.check : ''}
@@ -268,6 +413,7 @@ function renderLessons() {
         <div class="lesson-info">
           <div class="lesson-title">
             <span>${esc(l.subject)}</span>
+            ${liveInfo ? `<span class="now-countdown-pill">До конца ${liveInfo.remainingMin} мин</span>` : ''}
             ${l.is_cancelled ? '<span class="badge red">Отменён</span>' : ''}
             ${photosCount ? `<span class="badge blue">${ICON.photoSm} ${photosCount}</span>` : ''}
             ${filesCount ? `<span class="badge gray">📎 ${filesCount}</span>` : ''}
@@ -421,7 +567,7 @@ async function applyDraggedOrder() {
 
   const err = results.find(r => r.error)?.error;
   if (err) {
-    alert('Не удалось сохранить новый порядок: ' + err.message);
+    await showIosAlert('Не удалось сохранить новый порядок: ' + err.message, 'Ошибка');
     await loadHwData();
   }
 }
@@ -493,7 +639,11 @@ async function clearCurrentDayHomework() {
     return;
   }
 
-  if (!confirm(`Удалить всё домашнее задание, фото и файлы (${dayName})? Уроки в расписании сохранятся.`)) return;
+  const ok = await showIosConfirm(`Удалить всё домашнее задание, фото и файлы (${dayName})? Уроки в расписании сохранятся.`, {
+    title: 'Удаление ДЗ',
+    danger: true
+  });
+  if (!ok) return;
 
   const btn = document.getElementById('clearDayHwBtn');
   if (btn) btn.disabled = true;
@@ -509,7 +659,7 @@ async function clearCurrentDayHomework() {
     await loadHwData();
     showToast(`Всё ДЗ (${dayName}) удалено`);
   } catch (err) {
-    alert('Ошибка удаления ДЗ: ' + err.message);
+    await showIosAlert('Ошибка удаления ДЗ: ' + err.message, 'Ошибка');
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -525,7 +675,10 @@ async function saveCurrentDayAsBase() {
     showToast('На этот день нет уроков для сохранения');
     return;
   }
-  if (!confirm(`Сделать текущее расписание (${dayName}) основным?`)) return;
+  const ok = await showIosConfirm(`Сделать текущее расписание (${dayName}) основным?`, {
+    title: 'Основное расписание'
+  });
+  if (!ok) return;
 
   const btn = document.getElementById('setBaseBtn');
   btn.disabled = true;
@@ -547,7 +700,7 @@ async function saveCurrentDayAsBase() {
 
     showToast(`Основное расписание (${dayName}) сохранено`);
   } catch (err) {
-    alert('Ошибка сохранения основного расписания: ' + err.message);
+    await showIosAlert('Ошибка сохранения основного расписания: ' + err.message, 'Ошибка');
   } finally {
     btn.disabled = false;
   }
@@ -555,7 +708,11 @@ async function saveCurrentDayAsBase() {
 
 async function restoreDayFromBase() {
   const dayName = DAYS.find(d => d.id === selectedDay)?.full || 'этот день';
-  if (!confirm(`Вернуть основное расписание на ${dayName}? Текущие уроки и ДЗ за этот день будут заменены.`)) return;
+  const ok = await showIosConfirm(`Вернуть основное расписание на ${dayName}? Текущие уроки и ДЗ за этот день будут заменены.`, {
+    title: 'Восстановление расписания',
+    danger: true
+  });
+  if (!ok) return;
 
   const btn = document.getElementById('restoreBaseBtn');
   btn.disabled = true;
@@ -599,7 +756,7 @@ async function restoreDayFromBase() {
     await loadHwData();
     showToast(`Расписание (${dayName}) восстановлено`);
   } catch (err) {
-    alert('Ошибка восстановления: ' + err.message);
+    await showIosAlert('Ошибка восстановления: ' + err.message, 'Ошибка');
   } finally {
     btn.disabled = false;
   }
@@ -762,12 +919,62 @@ function switchEditorType(type) {
   updateAutoMetaPreview();
 }
 
+const TELEGRAM_SHARE_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.9 4.6c.3-1.2-.9-2.1-2-1.6L2.7 10.1c-1.2.5-1.1 2.2.1 2.6l4.4 1.4 1.7 5.3c.3.9 1.5 1.1 2.1.4l2.5-2.7 4.7 3.5c.9.7 2.2.2 2.4-.9L21.9 4.6zM9.2 13.7l8.9-5.8-6.9 7.4-.3 3.2-1.4-4.2-.3-.6z"/></svg>`;
+
+function getDayTitleById(dayId) {
+  const found = (typeof DAYS !== 'undefined' ? DAYS : []).find(d => d.id === Number(dayId));
+  return found ? found.full : '';
+}
+
+function buildHomeworkShareText(lesson) {
+  if (!lesson) return '';
+  const dayTitle = getDayTitleById(lesson.day_of_week);
+  const headParts = [lesson.subject || 'Урок'];
+  const subParts = [dayTitle, lesson.lesson_time].filter(Boolean);
+  let text = `📚 ${headParts[0]}${subParts.length ? ` (${subParts.join(', ')})` : ''}`;
+  if (lesson.is_cancelled) text += '\n⚠️ Урок отменён';
+  const hw = String(lesson.homework || '').trim();
+  text += hw ? `\nДЗ: ${hw}` : '\nДЗ: не задано';
+  const photos = Array.isArray(lesson.photo_urls) ? lesson.photo_urls.length : 0;
+  const attach = Array.isArray(lesson.attachments) ? lesson.attachments : [];
+  if (photos) text += `\n🖼 Фото: ${photos} шт.`;
+  if (attach.length) text += `\n📎 Материалы: ${attach.map(a => a.name).join(', ')}`;
+  return text;
+}
+
+function openTelegramShareForLesson(lesson) {
+  if (!lesson) return;
+  const text = buildHomeworkShareText(lesson);
+  const baseUrl = (typeof window !== 'undefined' && window.location)
+    ? `${window.location.origin}${window.location.pathname}`
+    : '';
+  const shareUrl = baseUrl ? `${baseUrl}?page=hw&day=${encodeURIComponent(lesson.day_of_week || 1)}` : '';
+  const tgUrl = `https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(text)}`;
+  try {
+    const win = window.open(tgUrl, '_blank', 'noopener,noreferrer');
+    if (!win) window.location.href = tgUrl;
+  } catch (e) {
+    if (typeof window !== 'undefined' && window.location) window.location.href = tgUrl;
+  }
+}
+
+function shareHomeworkToTelegram(lessonId) {
+  const l = lessonsCache.find(x => x.id === lessonId);
+  if (l) openTelegramShareForLesson(l);
+}
+
+function shareArchivedHwToTelegram(entryId) {
+  const entry = loadHomeworkArchive().find(x => x.id === entryId);
+  if (entry) openTelegramShareForLesson(entry);
+}
+
 function openLessonModal(lessonId) {
   const l = lessonId ? lessonsCache.find(x => x.id === lessonId) : null;
 
   if (!isAdmin()) {
     if (!l) return;
     const isWinStudent = isWindowLesson(l);
+    const liveInfo = getCurrentLessonLiveInfo(l);
     const photos = (l.photo_urls || []).map(url => `
       <div class="photo-item">
         <img src="${esc(url)}" onclick="openLightbox('${esc(url)}')" alt="" />
@@ -781,6 +988,7 @@ function openLessonModal(lessonId) {
         <div>
           <h3>${l.lesson_number}. ${esc(isWinStudent ? 'Нет урока' : l.subject)}</h3>
           ${meta ? `<div style="font-size:13px; color:var(--muted); margin-top:4px;">${meta}</div>` : ''}
+          ${liveInfo ? `<span class="now-countdown-pill" style="margin-top:6px;">До конца ${liveInfo.remainingMin} мин</span>` : ''}
           ${l.is_cancelled ? '<span class="badge red" style="margin-top:6px;">Урока не будет</span>' : ''}
         </div>
         <button class="close-x" onclick="closeModal()">${ICON.close}</button>
@@ -788,6 +996,12 @@ function openLessonModal(lessonId) {
       <div class="hw-box">${l.homework ? linkifyText(l.homework) : '<span style="color:var(--muted)">Домашнее задание не задано</span>'}</div>
       ${photos ? `<div class="photo-grid">${photos}</div>` : ''}
       ${attachmentsHtml}
+      ${!isWinStudent ? `
+        <button type="button" class="btn tg-share-btn" style="width:100%; margin-top:12px;" onclick="shareHomeworkToTelegram(${l.id})">
+          ${TELEGRAM_SHARE_ICON}
+          <span>Поделиться в Telegram</span>
+        </button>
+      ` : ''}
     `;
     openModal();
     return;
@@ -874,6 +1088,13 @@ function openLessonModal(lessonId) {
       </div>
 
       <div id="edMsg" class="msg"></div>
+
+      ${l && !isWin ? `
+        <button type="button" class="btn tg-share-btn sm" style="width:100%;" onclick="shareHomeworkToTelegram(${l.id})">
+          ${TELEGRAM_SHARE_ICON}
+          <span>Поделиться в Telegram</span>
+        </button>
+      ` : ''}
 
       <div class="row" style="justify-content: space-between; margin-top:4px;">
         ${l ? `<button class="btn danger sm" onclick="deleteLesson(${l.id})">${ICON.trash}<span>Удалить</span></button>` : '<span></span>'}
@@ -1071,9 +1292,515 @@ async function saveLesson(lessonId) {
 }
 
 async function deleteLesson(lessonId) {
-  if (!confirm('Удалить эту запись из расписания?')) return;
+  const ok = await showIosConfirm('Удалить эту запись из расписания?', { title: 'Удаление записи', danger: true });
+  if (!ok) return;
   const { error } = await db.from('lessons').delete().eq('id', lessonId);
-  if (error) { alert('Не удалось удалить: ' + error.message); return; }
+  if (error) { await showIosAlert('Не удалось удалить: ' + error.message, 'Ошибка'); return; }
   closeModal();
   await loadHwData();
+}
+
+// --- Поиск и архив по предметам ---
+function getLocalIsoDate(dateOrIso = new Date()) {
+  const d = dateOrIso instanceof Date ? dateOrIso : new Date(dateOrIso);
+  if (Number.isNaN(d.getTime())) return '';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function formatArchiveGroupDate(isoDateStr) {
+  if (!isoDateStr) return 'Без даты';
+  const todayStr = getLocalIsoDate(new Date());
+  const yestDate = new Date();
+  yestDate.setDate(yestDate.getDate() - 1);
+  const yestStr = getLocalIsoDate(yestDate);
+
+  const [y, m, d] = isoDateStr.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, d || 1);
+  const pretty = dt.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
+  if (isoDateStr === todayStr) return `Сегодня · ${pretty}`;
+  if (isoDateStr === yestStr) return `Вчера · ${pretty}`;
+  return pretty;
+}
+
+function formatArchiveShortDdMm(dateOrIso) {
+  const d = dateOrIso instanceof Date ? dateOrIso : new Date(dateOrIso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function getArchiveSubjectList() {
+  const set = new Set();
+  lessonsCache.forEach(l => {
+    if (l && !isWindowLesson(l) && !isExcludedFromSearch(l) && l.subject) set.add(String(l.subject).trim());
+  });
+  loadHomeworkArchive().forEach(a => {
+    if (a?.subject && !isExcludedFromSearch(a)) set.add(String(a.subject).trim());
+  });
+  return Array.from(set).sort((a, b) => a.localeCompare(b, 'ru'));
+}
+
+function setArchiveViewMode(mode) {
+  archiveViewMode = mode === 'archive' ? 'archive' : 'current';
+  const slider = document.getElementById('archiveModeSlider');
+  if (slider) slider.style.setProperty('--idx', archiveViewMode === 'archive' ? 1 : 0);
+  document.getElementById('archModeCurBtn')?.classList.toggle('active', archiveViewMode === 'current');
+  document.getElementById('archModeHistBtn')?.classList.toggle('active', archiveViewMode === 'archive');
+  document.getElementById('archiveDateBar')?.classList.toggle('hidden', archiveViewMode !== 'archive');
+  renderSearchArchiveResults();
+}
+
+function setArchiveDatePreset(preset) {
+  archiveDatePreset = preset || 'all';
+  if (archiveDatePreset !== 'exact') {
+    archiveExactDate = '';
+    const inp = document.getElementById('archiveDateInput');
+    if (inp) inp.value = '';
+  }
+  document.querySelectorAll('#archiveDateBar .req-chip').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.preset === archiveDatePreset);
+  });
+  renderSearchArchiveResults();
+}
+
+function setArchiveExactDate(val) {
+  archiveExactDate = val || '';
+  archiveDatePreset = archiveExactDate ? 'exact' : 'all';
+  document.querySelectorAll('#archiveDateBar .req-chip').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.preset === archiveDatePreset);
+  });
+  renderSearchArchiveResults();
+}
+
+function setArchiveSubject(subj) {
+  archiveSelectedSubject = subj || 'ALL';
+  document.querySelectorAll('#archiveSubjectChips .req-chip').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.subject === archiveSelectedSubject);
+  });
+  renderSearchArchiveResults();
+}
+
+function clearArchiveSearchQuery() {
+  archiveSearchQuery = '';
+  const inp = document.getElementById('archiveSearchInput');
+  if (inp) {
+    inp.value = '';
+    inp.focus();
+  }
+  renderSearchArchiveResults();
+}
+
+function formatArchiveDate(iso) {
+  if (!iso) return '';
+  try {
+    const d = new Date(iso);
+    return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+  } catch (e) {
+    return '';
+  }
+}
+
+function openFromArchiveLesson(lessonId, dayOfWeek) {
+  closeSlideScreen();
+  if (dayOfWeek && selectedDay !== Number(dayOfWeek)) {
+    selectDay(Number(dayOfWeek));
+  }
+  openLessonModal(lessonId);
+}
+
+function openArchivedHomeworkModal(entryId) {
+  const entry = loadHomeworkArchive().find(x => x.id === entryId);
+  if (!entry) return;
+  const photos = (entry.photo_urls || []).map(url => `
+    <div class="photo-item">
+      <img src="${esc(url)}" onclick="openLightbox('${esc(url)}')" alt="" />
+    </div>
+  `).join('');
+  const attachmentsHtml = renderLessonAttachmentsHTML(entry.attachments);
+  const dayFull = getDayTitleById(entry.day_of_week);
+  const meta = [dayFull, entry.lesson_time, entry.teacher].filter(Boolean).map(esc).join(' · ');
+
+  document.getElementById('modalContent').innerHTML = `
+    <div class="modal-head">
+      <div>
+        <h3>${esc(entry.subject)}</h3>
+        ${meta ? `<div style="font-size:13px; color:var(--muted); margin-top:4px;">${meta}</div>` : ''}
+        <span class="badge gray" style="margin-top:6px;">Архив · ${esc(formatArchiveDate(entry.archived_at))}</span>
+      </div>
+      <button class="close-x" onclick="closeModal()">${ICON.close}</button>
+    </div>
+    <div class="hw-box">${entry.homework ? linkifyText(entry.homework) : '<span style="color:var(--muted)">Текстового задания нет</span>'}</div>
+    ${photos ? `<div class="photo-grid">${photos}</div>` : ''}
+    ${attachmentsHtml}
+    <button type="button" class="btn tg-share-btn" style="width:100%; margin-top:12px;" onclick="shareArchivedHwToTelegram('${esc(entry.id)}')">
+      ${TELEGRAM_SHARE_ICON}
+      <span>Поделиться в Telegram</span>
+    </button>
+  `;
+  openModal();
+}
+
+function openSearchArchive() {
+  const container = document.getElementById('slideScreenContent');
+  if (!container) return;
+  archiveSearchQuery = '';
+  archiveSelectedSubject = 'ALL';
+  archiveDatePreset = 'all';
+  archiveExactDate = '';
+
+  const subjects = getArchiveSubjectList();
+  container.innerHTML = `
+    <div class="slide-topbar">
+      <div class="slide-topbar-inner">
+        <button type="button" class="slide-back-btn" onclick="closeSlideScreen()">‹ Назад</button>
+        <div class="slide-title">Поиск и архив</div>
+        <span></span>
+      </div>
+    </div>
+    <div class="slide-body">
+      <div class="search-bar-box">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="7"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input id="archiveSearchInput" type="search" placeholder="Предмет, ДЗ, дата или файл..."
+          oninput="archiveSearchQuery = this.value; renderSearchArchiveResults();" />
+        <button type="button" id="archiveSearchClearBtn" class="search-clear-btn hidden" onclick="clearArchiveSearchQuery()" aria-label="Очистить">×</button>
+      </div>
+
+      <div id="archiveSubjectChips" class="archive-chips">
+        <button type="button" class="req-chip active" data-subject="ALL" onclick="setArchiveSubject('ALL')">Все предметы</button>
+        ${subjects.map(s => `
+          <button type="button" class="req-chip" data-subject="${esc(s)}" onclick="setArchiveSubject(this.dataset.subject)">${esc(s)}</button>
+        `).join('')}
+      </div>
+
+      <div class="segmented" style="--cols:2;">
+        <div class="seg-slider" id="archiveModeSlider" style="--idx:${archiveViewMode === 'archive' ? 1 : 0};"></div>
+        <button type="button" id="archModeCurBtn" class="${archiveViewMode === 'current' ? 'active' : ''}" onclick="setArchiveViewMode('current')">Текущая неделя</button>
+        <button type="button" id="archModeHistBtn" class="${archiveViewMode === 'archive' ? 'active' : ''}" onclick="setArchiveViewMode('archive')">Архив ДЗ</button>
+      </div>
+
+      <div id="archiveDateBar" class="archive-date-bar ${archiveViewMode === 'archive' ? '' : 'hidden'}">
+        <div class="archive-date-chips">
+          <button type="button" class="req-chip active" data-preset="all" onclick="setArchiveDatePreset('all')">Все даты</button>
+          <button type="button" class="req-chip" data-preset="today" onclick="setArchiveDatePreset('today')">Сегодня</button>
+          <button type="button" class="req-chip" data-preset="yesterday" onclick="setArchiveDatePreset('yesterday')">Вчера</button>
+          <button type="button" class="req-chip" data-preset="week" onclick="setArchiveDatePreset('week')">7 дней</button>
+        </div>
+        <label class="archive-date-picker" title="Выбрать конкретную дату">
+          <input id="archiveDateInput" type="date" value="" onchange="setArchiveExactDate(this.value)" aria-label="Выбрать дату" />
+        </label>
+      </div>
+
+      <div id="archiveResultsList" class="stack"></div>
+    </div>
+  `;
+
+  openSlideScreen();
+  renderSearchArchiveResults();
+  setTimeout(() => document.getElementById('archiveSearchInput')?.focus(), 180);
+}
+
+function matchesArchiveDateFilter(item) {
+  if (archiveDatePreset === 'all') return true;
+  const iso = getLocalIsoDate(item.archived_at);
+  if (!iso) return false;
+  if (archiveDatePreset === 'exact') return iso === archiveExactDate;
+  const today = new Date();
+  const todayIso = getLocalIsoDate(today);
+  if (archiveDatePreset === 'today') return iso === todayIso;
+  if (archiveDatePreset === 'yesterday') {
+    const yest = new Date(today);
+    yest.setDate(yest.getDate() - 1);
+    return iso === getLocalIsoDate(yest);
+  }
+  if (archiveDatePreset === 'week') {
+    const itemMs = new Date(item.archived_at).getTime();
+    return (Date.now() - itemMs) <= 7 * 24 * 3600 * 1000;
+  }
+  return true;
+}
+
+function renderSearchArchiveResults() {
+  const list = document.getElementById('archiveResultsList');
+  if (!list) return;
+
+  const clearBtn = document.getElementById('archiveSearchClearBtn');
+  if (clearBtn) clearBtn.classList.toggle('hidden', !archiveSearchQuery.trim());
+
+  const q = archiveSearchQuery.trim().toLowerCase();
+  const isArch = archiveViewMode === 'archive';
+  const source = isArch
+    ? loadHomeworkArchive().slice().sort((a, b) => new Date(b.archived_at || 0) - new Date(a.archived_at || 0))
+    : lessonsCache.filter(l => !isWindowLesson(l)).sort((a, b) => a.day_of_week - b.day_of_week || a.lesson_number - b.lesson_number);
+
+  const filtered = source.filter(item => {
+    if (isExcludedFromSearch(item)) return false;
+    const subj = String(item.subject || '').trim();
+    if (archiveSelectedSubject !== 'ALL' && subj !== archiveSelectedSubject) return false;
+    if (isArch && !matchesArchiveDateFilter(item)) return false;
+    if (!q) return true;
+    const attachNames = Array.isArray(item.attachments) ? item.attachments.map(a => `${a.name || ''} ${a.url || ''}`).join(' ') : '';
+    const dateWords = isArch
+      ? `${formatArchiveDate(item.archived_at)} ${formatArchiveGroupDate(getLocalIsoDate(item.archived_at))} ${formatArchiveShortDdMm(item.archived_at)}`
+      : '';
+    const hay = `${subj} ${item.homework || ''} ${item.teacher || ''} ${getDayTitleById(item.day_of_week)} ${dateWords} ${attachNames}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  if (!filtered.length) {
+    list.innerHTML = `
+      <div class="empty">
+        <div>${isArch
+          ? 'В архиве за выбранный период ничего не найдено'
+          : 'Подходящих уроков и ДЗ не найдено'}</div>
+      </div>
+    `;
+    return;
+  }
+
+  const renderCard = item => {
+    const dayFull = getDayTitleById(item.day_of_week);
+    const photosCount = Array.isArray(item.photo_urls) ? item.photo_urls.length : 0;
+    const filesCount = Array.isArray(item.attachments) ? item.attachments.length : 0;
+    const dateBadge = isArch ? formatArchiveDate(item.archived_at) : `${item.lesson_number} урок`;
+    const openCall = isArch
+      ? `openArchivedHomeworkModal('${esc(item.id)}')`
+      : `openFromArchiveLesson(${item.id}, ${item.day_of_week})`;
+    const shareCall = isArch
+      ? `shareArchivedHwToTelegram('${esc(item.id)}')`
+      : `shareHomeworkToTelegram(${item.id})`;
+
+    return `
+      <div class="archive-card" onclick="${openCall}">
+        <div class="archive-card-head">
+          <div class="archive-card-title">${esc(item.subject)}</div>
+          <span class="badge blue">${esc(dayFull)}${dateBadge ? ` · ${esc(dateBadge)}` : ''}</span>
+        </div>
+        ${item.teacher ? `<div class="archive-card-meta">${esc(item.teacher)}${item.lesson_time ? ` · ${esc(item.lesson_time)}` : ''}</div>` : ''}
+        <div class="archive-card-hw">${item.homework ? esc(item.homework) : '<span style="color:var(--muted)">Без текстового ДЗ</span>'}</div>
+        <div class="archive-card-foot">
+          <div class="row" style="gap:6px;">
+            ${photosCount ? `<span class="badge blue">${ICON.photoSm} ${photosCount}</span>` : ''}
+            ${filesCount ? `<span class="badge gray">📎 ${filesCount}</span>` : ''}
+          </div>
+          <button type="button" class="archive-tg-mini" onclick="event.stopPropagation(); ${shareCall}" title="Поделиться в Telegram" aria-label="Поделиться в Telegram">
+            ${TELEGRAM_SHARE_ICON}
+          </button>
+        </div>
+      </div>
+    `;
+  };
+
+  if (isArch) {
+    let lastGroup = null;
+    list.innerHTML = filtered.map(item => {
+      const grp = getLocalIsoDate(item.archived_at);
+      let head = '';
+      if (grp !== lastGroup) {
+        lastGroup = grp;
+        head = `<div class="archive-date-heading">${esc(formatArchiveGroupDate(grp))}</div>`;
+      }
+      return head + renderCard(item);
+    }).join('');
+    return;
+  }
+
+  list.innerHTML = filtered.map(renderCard).join('');
+}
+
+// --- Заметки админов / Объявления сверху над уроками ---
+function isMissingAnnouncementsTableError(error) {
+  if (!error) return false;
+  const code = String(error.code || '').toUpperCase();
+  const msg = String(error.message || '').toLowerCase();
+  return code === 'PGRST205' || code === '42P01' || msg.includes('announcements');
+}
+
+async function loadAnnouncements(silent = false) {
+  try {
+    const { data, error } = await db
+      .from('announcements')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      if (isMissingAnnouncementsTableError(error)) {
+        announcementsSchemaMissing = true;
+        renderDayAnnouncements();
+        return;
+      }
+      const snap = typeof loadOfflineSnapshot === 'function' ? loadOfflineSnapshot(currentUser?.id) : null;
+      if (Array.isArray(snap?.announcements)) {
+        announcementsCache = snap.announcements;
+        renderDayAnnouncements();
+      }
+      return;
+    }
+
+    announcementsSchemaMissing = false;
+    announcementsCache = data || [];
+    if (typeof saveOfflineSnapshot === 'function' && currentUser?.id) {
+      saveOfflineSnapshot(currentUser.id, { announcements: announcementsCache });
+    }
+    renderDayAnnouncements();
+  } catch (e) {
+    const snap = typeof loadOfflineSnapshot === 'function' ? loadOfflineSnapshot(currentUser?.id) : null;
+    if (Array.isArray(snap?.announcements)) {
+      announcementsCache = snap.announcements;
+      renderDayAnnouncements();
+    }
+  }
+}
+
+function renderDayAnnouncements() {
+  const slot = document.getElementById('dayAnnouncementsSlot');
+  if (!slot) return;
+
+  const visible = announcementsCache.filter(a => Number(a.day_of_week) === 0 || Number(a.day_of_week) === selectedDay);
+  if (!visible.length) {
+    slot.innerHTML = '';
+    slot.classList.add('hidden');
+    return;
+  }
+
+  const adminMode = isAdmin();
+  slot.classList.remove('hidden');
+  slot.innerHTML = visible.map(a => {
+    const dayTag = Number(a.day_of_week) === 0 ? 'Для всех дней' : getDayTitleById(a.day_of_week);
+    return `
+      <div class="announcement-card">
+        <div class="announcement-top">
+          <div class="announcement-badge-row">
+            <span class="announcement-label">Объявление</span>
+            ${a.subject ? `<span class="badge blue">${esc(a.subject)}</span>` : ''}
+            ${Number(a.day_of_week) === 0 ? `<span class="badge gray">${esc(dayTag)}</span>` : ''}
+          </div>
+          ${adminMode ? `
+            <div class="announcement-admin-actions">
+              <button type="button" class="ann-icon-btn" onclick="openAnnouncementModal(${a.id})" title="Изменить" aria-label="Изменить">
+                ${ICON.edit}
+              </button>
+              <button type="button" class="ann-icon-btn del" onclick="deleteAnnouncement(${a.id})" title="Удалить" aria-label="Удалить">
+                ${ICON.trash}
+              </button>
+            </div>
+          ` : ''}
+        </div>
+        <div class="announcement-body">${linkifyText(a.body)}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+function fillAnnouncementTemplate(prefix) {
+  const ta = document.getElementById('annBodyInput');
+  if (!ta) return;
+  ta.value = prefix + ' ';
+  ta.focus();
+}
+
+function openAnnouncementModal(annId = null) {
+  if (!isAdmin()) return;
+  const item = annId ? announcementsCache.find(a => a.id === annId) : null;
+  const targetDay = item ? Number(item.day_of_week) : selectedDay;
+
+  document.getElementById('modalContent').innerHTML = `
+    <div class="modal-head">
+      <h3>${item ? 'Редактировать заметку' : 'Новая заметка'}</h3>
+      <button type="button" class="close-x" onclick="closeModal()">${ICON.close}</button>
+    </div>
+    <div class="stack">
+      ${announcementsSchemaMissing ? `
+        <div class="req-sql-hint">
+          Чтобы заметки сохранялись для всех учеников, выполните SQL из файла <code>sql/announcements.sql</code> в Supabase SQL Editor.
+        </div>
+      ` : ''}
+      <div class="field">
+        <label>Когда показывать</label>
+        <select id="annDaySelect">
+          <option value="0" ${targetDay === 0 ? 'selected' : ''}>На всех днях (главное)</option>
+          ${DAYS.map(d => `<option value="${d.id}" ${d.id === targetDay ? 'selected' : ''}>${d.full}</option>`).join('')}
+        </select>
+      </div>
+      <div class="field">
+        <label>Предмет (необязательно)</label>
+        <input id="annSubjInput" list="subjectSuggestions" type="text" value="${item ? esc(item.subject) : ''}" placeholder="Например: Физика или Алгебра" />
+      </div>
+      <div class="field">
+        <label>Текст заметки (ученики увидят как объявление сверху)</label>
+        <div class="req-chips">
+          <button type="button" class="req-chip" onclick="fillAnnouncementTemplate('Завтра нужно сдать:')">Сдать завтра</button>
+          <button type="button" class="req-chip" onclick="fillAnnouncementTemplate('Не забудьте принести:')">Принести</button>
+          <button type="button" class="req-chip" onclick="fillAnnouncementTemplate('Важно:')">Важно</button>
+        </div>
+        <textarea id="annBodyInput" placeholder="Например: Завтра на физику принести циркуль и сдать тетради">${item ? esc(item.body) : ''}</textarea>
+      </div>
+      <div id="annMsg" class="msg"></div>
+      <div class="row" style="gap:8px; margin-top:4px;">
+        <button type="button" class="btn secondary" style="flex:1;" onclick="closeModal()">Отмена</button>
+        <button type="button" id="saveAnnBtn" class="btn" style="flex:1;" onclick="saveAnnouncement(${item ? item.id : 'null'})">Опубликовать</button>
+      </div>
+    </div>
+  `;
+  openModal();
+}
+
+async function saveAnnouncement(annId = null) {
+  const msg = document.getElementById('annMsg');
+  const btn = document.getElementById('saveAnnBtn');
+  if (msg) msg.textContent = '';
+
+  const day_of_week = Number(document.getElementById('annDaySelect')?.value ?? selectedDay);
+  const subject = (document.getElementById('annSubjInput')?.value || '').trim();
+  const body = (document.getElementById('annBodyInput')?.value || '').trim();
+
+  if (!body) {
+    if (msg) msg.textContent = 'Введите текст объявления';
+    return;
+  }
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Сохранение...';
+  }
+
+  try {
+    if (annId) {
+      const { error } = await db.from('announcements').update({ day_of_week, subject, body }).eq('id', annId);
+      if (error) throw error;
+    } else {
+      const { error } = await db.from('announcements').insert([{ user_id: currentUser.id, day_of_week, subject, body }]);
+      if (error) throw error;
+    }
+    closeModal();
+    await loadAnnouncements();
+    showToast(annId ? 'Объявление обновлено' : 'Объявление добавлено');
+  } catch (err) {
+    if (isMissingAnnouncementsTableError(err)) {
+      announcementsSchemaMissing = true;
+      if (msg) msg.textContent = 'Сначала выполните sql/announcements.sql в Supabase';
+    } else if (msg) {
+      msg.textContent = err.message;
+    }
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Опубликовать';
+    }
+  }
+}
+
+async function deleteAnnouncement(annId) {
+  const ok = await showIosConfirm('Удалить это объявление?', { title: 'Удаление заметки', danger: true });
+  if (!ok) return;
+  const { error } = await db.from('announcements').delete().eq('id', annId);
+  if (error) {
+    showToast('Не удалось удалить: ' + error.message);
+    return;
+  }
+  await loadAnnouncements();
+  showToast('Объявление удалено');
 }

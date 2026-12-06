@@ -29,7 +29,7 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" href="icon.png" />
   <link rel="stylesheet" href="css/themes.css?v=10" />
-  <link rel="stylesheet" href="css/styles.css?v=11" />
+  <link rel="stylesheet" href="css/styles.css?v=17" />
 </head>
 
 <body>
@@ -114,6 +114,14 @@
             </svg>
             <span id="notifBadge" class="notif-badge hidden">0</span>
           </button>
+          <button id="searchToggleBtn" class="icon-nav-btn" onclick="openSearchArchive()"
+            aria-label="Поиск и архив по предметам" title="Поиск и архив">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+              stroke-linejoin="round">
+              <circle cx="11" cy="11" r="7"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+          </button>
         </div>
       </div>
     </header>
@@ -178,6 +186,9 @@
     </div>
 
     <main class="container">
+      <div id="offlineBanner" class="offline-banner hidden" role="status">
+        <span>Офлайн-режим · показаны сохранённые данные</span>
+      </div>
       <!-- СТРАНИЦА ДЗ -->
       <section id="pageHw">
         <div class="days-bar" id="daysBar">
@@ -236,9 +247,18 @@
               <span>Вернуть основное</span>
             </button>
           </div>
+          <button id="addNoteBtn" class="btn apple-tinted admin-note-add-btn" onclick="openAnnouncementModal(null)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 11l18-5v12L3 14v-3z" />
+              <path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" />
+            </svg>
+            <span>Добавить заметку (объявление)</span>
+          </button>
         </div>
 
         <div id="dayAdminReqBanner" class="hidden"></div>
+        <div id="dayAnnouncementsSlot" class="day-announcements-slot hidden"></div>
         <div id="lessonsList" class="lesson-list"></div>
       </section>
 
@@ -460,6 +480,11 @@
     <img id="lightboxImg" src="" alt="" />
   </div>
 
+  <!-- СИСТЕМНОЕ ПОДТВЕРЖДЕНИЕ (iOS / SAFARI СТИЛЬ) -->
+  <div id="sysAlertBackdrop" class="sys-alert-backdrop hidden" role="alertdialog" aria-modal="true">
+    <div id="sysAlertBox" class="sys-alert-box"></div>
+  </div>
+
   <!-- ПРИВЕТСТВЕННЫЙ ЭКРАН -->
   <div id="onboardingOverlay" class="onboarding-overlay hidden" role="dialog" aria-modal="true" aria-label="Добро пожаловать в Diary">
     <div id="onboardingCard" class="onboarding-shell"></div>
@@ -499,15 +524,15 @@
   <script src="js/config.js?v=7"></script>
   <script src="js/api.js?v=7"></script>
   <script src="js/auth.js?v=7"></script>
-  <script src="js/lessons.js?v=8"></script>
-  <script src="js/members.js?v=7"></script>
-  <script src="js/profile.js?v=8"></script>
-  <script src="js/bug.js?v=7"></script>
+  <script src="js/lessons.js?v=11"></script>
+  <script src="js/members.js?v=9"></script>
+  <script src="js/profile.js?v=9"></script>
+  <script src="js/bug.js?v=8"></script>
   <script src="js/push.js?v=7"></script>
-  <script src="js/requests.js?v=9"></script>
-  <script src="js/settings.js?v=12"></script>
-  <script src="js/onboarding.js?v=1"></script>
-  <script src="js/main.js?v=11"></script>
+  <script src="js/requests.js?v=11"></script>
+  <script src="js/settings.js?v=15"></script>
+  <script src="js/onboarding.js?v=4"></script>
+  <script src="js/main.js?v=14"></script>
 </body>
 
 </html>

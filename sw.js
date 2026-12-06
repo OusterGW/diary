@@ -1,10 +1,117 @@
-// Diary Service Worker v2
-self.addEventListener('install', () => {
-  self.skipWaiting();
+// Diary Service Worker v3 (Push + Offline Cache)
+const SHELL_CACHE = 'diary-shell-v3';
+const MEDIA_CACHE = 'diary-media-v3';
+const APP_SHELL_URLS = [
+  './',
+  './index.html',
+  './manifest.json',
+  './icon.png',
+  './css/themes.css',
+  './css/styles.css',
+  './js/config.js',
+  './js/api.js',
+  './js/auth.js',
+  './js/lessons.js',
+  './js/members.js',
+  './js/profile.js',
+  './js/bug.js',
+  './js/push.js',
+  './js/requests.js',
+  './js/settings.js',
+  './js/onboarding.js',
+  './js/main.js'
+];
+
+self.addEventListener('install', event => {
+  event.waitUntil((async () => {
+    try {
+      const cache = await caches.open(SHELL_CACHE);
+      await Promise.allSettled(
+        APP_SHELL_URLS.map(u => cache.add(new Request(u, { cache: 'reload' })))
+      );
+      await cache.add(new Request('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2', { mode: 'cors' })).catch(() => {});
+    } catch (e) {}
+    self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', event => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil((async () => {
+    try {
+      const keys = await caches.keys();
+      await Promise.all(
+        keys.filter(k => k !== SHELL_CACHE && k !== MEDIA_CACHE).map(k => caches.delete(k))
+      );
+    } catch (e) {}
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('fetch', event => {
+  const req = event.request;
+  if (!req || req.method !== 'GET') return;
+
+  let url;
+  try {
+    url = new URL(req.url);
+  } catch (e) {
+    return;
+  }
+
+  // Не перехватываем динамические API-запросы Supabase Auth / REST / Edge Functions
+  if (url.hostname.endsWith('.supabase.co')) {
+    if (url.pathname.includes('/storage/v1/object/public/')) {
+      event.respondWith((async () => {
+        const cache = await caches.open(MEDIA_CACHE);
+        const cached = await cache.match(req);
+        const netPromise = fetch(req).then(res => {
+          if (res && res.ok) cache.put(req, res.clone()).catch(() => {});
+          return res;
+        }).catch(() => null);
+        return cached || (await netPromise) || new Response('', { status: 504 });
+      })());
+    }
+    return;
+  }
+
+  // CDN-библиотеки (Supabase UMD)
+  if (url.hostname === 'cdn.jsdelivr.net' || url.hostname === 'unpkg.com') {
+    event.respondWith((async () => {
+      const cache = await caches.open(SHELL_CACHE);
+      try {
+        const res = await fetch(req);
+        if (res && res.ok) cache.put(req, res.clone()).catch(() => {});
+        return res;
+      } catch (e) {
+        return (await cache.match(req, { ignoreSearch: true })) || new Response('', { status: 504 });
+      }
+    })());
+    return;
+  }
+
+  if (url.origin !== self.location.origin) return;
+
+  // Локальные ресурсы приложения: Network-First с автоматическим fallback в кеш
+  event.respondWith((async () => {
+    const cache = await caches.open(SHELL_CACHE);
+    try {
+      const res = await fetch(req);
+      if (res && res.ok) {
+        cache.put(req, res.clone()).catch(() => {});
+      }
+      return res;
+    } catch (e) {
+      const exact = await cache.match(req);
+      if (exact) return exact;
+      const noQuery = await cache.match(req, { ignoreSearch: true });
+      if (noQuery) return noQuery;
+      if (req.mode === 'navigate') {
+        const shell = await cache.match('./index.html', { ignoreSearch: true });
+        if (shell) return shell;
+      }
+      return new Response('Offline', { status: 503, statusText: 'Offline' });
+    }
+  })());
 });
 
 self.addEventListener('push', event => {

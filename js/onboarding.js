@@ -1,5 +1,15 @@
 const ONBOARDING_DONE_KEY = 'diary_onboarding_done';
 let onboardingStep = 0;
+let onboardingSimpleAnimScreen = false;
+
+function isCompactViewport() {
+  try {
+    return (typeof window !== 'undefined' && window.innerWidth > 0 && window.innerWidth <= 355)
+      || Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+  } catch (e) {
+    return false;
+  }
+}
 
 function shouldShowOnboarding() {
   try {
@@ -22,6 +32,7 @@ function openOnboarding(startStep = 0) {
     document.body.appendChild(overlay);
   }
   onboardingStep = Math.max(0, Math.min(2, Number(startStep) || 0));
+  onboardingSimpleAnimScreen = isCompactViewport();
   renderOnboarding();
   overlay.classList.remove('hidden');
   requestAnimationFrame(() => overlay.classList.add('open'));
@@ -115,69 +126,110 @@ function onboardingToggleAnim(key, enabled) {
     toggleAnimFeature(key, enabled);
   }
   renderOnboarding();
-  requestAnimationFrame(() => replayAnimDemo(key));
+  requestAnimationFrame(() => replayAnimDemo?.(key, 'ob'));
 }
 
-function replayAnimDemo(key) {
-  const stage = document.getElementById(`animDemoStage_${key}`);
-  if (!stage) return;
-  stage.classList.remove('playing');
-  void stage.offsetWidth;
-  stage.classList.add('playing');
-}
-
-function replayAllAnimDemos() {
-  if (typeof ANIM_FEATURES === 'undefined') return;
-  ANIM_FEATURES.forEach(f => replayAnimDemo(f.key));
-}
-
-function renderAnimDemoStageHtml(key, enabled) {
-  const stateCls = enabled ? 'demo-on playing' : 'demo-off playing';
-  if (key === 'blur') {
-    return `
-      <div id="animDemoStage_blur" class="anim-demo-stage demo-blur ${stateCls}" onclick="replayAnimDemo('blur')">
-        <div class="demo-blur-card demo-blur-a">Пн</div>
-        <div class="demo-blur-card demo-blur-b">Вт</div>
-        <span class="demo-replay-pill">↻ Пример</span>
-      </div>
-    `;
+function onboardingApplySimplePreset() {
+  if (typeof applySimpleAnimPreset === 'function') {
+    applySimpleAnimPreset(true);
   }
-  if (key === 'cascade') {
-    return `
-      <div id="animDemoStage_cascade" class="anim-demo-stage demo-cascade ${stateCls}" onclick="replayAnimDemo('cascade')">
-        <div class="demo-bar" style="--i:0"></div>
-        <div class="demo-bar" style="--i:1"></div>
-        <div class="demo-bar" style="--i:2"></div>
-        <span class="demo-replay-pill">↻ Пример</span>
-      </div>
-    `;
+  renderOnboarding();
+  requestAnimationFrame(() => replayAllAnimDemos?.('ob'));
+}
+
+function onboardingApplyAllPreset(enable) {
+  if (typeof toggleAllAnimations === 'function') {
+    toggleAllAnimations(enable);
   }
-  if (key === 'spring') {
+  renderOnboarding();
+  requestAnimationFrame(() => replayAllAnimDemos?.('ob'));
+}
+
+function renderOnboardingAnimContentHtml() {
+  const prefs = typeof getAnimPrefs === 'function' ? getAnimPrefs() : {};
+  const features = typeof ANIM_FEATURES !== 'undefined' ? ANIM_FEATURES : [];
+  if (onboardingSimpleAnimScreen) {
     return `
-      <div id="animDemoStage_spring" class="anim-demo-stage demo-spring ${stateCls}" onclick="replayAnimDemo('spring')">
-        <div class="demo-track">
-          <div class="demo-pill"></div>
+      <div class="settings-card">
+        <div class="settings-row" style="margin-bottom:8px;">
+          <div class="settings-row-body">
+            <div class="settings-row-title">Упрощённый экран анимаций</div>
+            <div class="settings-row-sub">Лёгкое появление экранов (0.18с без размытия и нагрузки на устройство)</div>
+          </div>
+          <span class="badge blue">Быстро</span>
         </div>
-        <span class="demo-replay-pill">↻ Пример</span>
-      </div>
-    `;
-  }
-  if (key === 'depth') {
-    return `
-      <div id="animDemoStage_depth" class="anim-demo-stage demo-depth ${stateCls}" onclick="replayAnimDemo('depth')">
-        <div class="demo-phone-bg"></div>
-        <div class="demo-sheet"></div>
-        <span class="demo-replay-pill">↻ Пример</span>
+        ${features.map(f => {
+          const on = !!prefs[f.key];
+          return `
+            <div class="settings-divider"></div>
+            <div class="settings-row">
+              <div class="settings-row-body">
+                <div class="settings-row-title">${esc(f.title)}</div>
+                <div class="settings-row-sub">${esc(f.sub)}</div>
+              </div>
+              <label class="ios-switch" aria-label="${esc(f.title)}">
+                <input type="checkbox" ${on ? 'checked' : ''} onchange="onboardingToggleAnim('${f.key}', this.checked)" />
+                <span class="ios-switch-slider"></span>
+              </label>
+            </div>
+          `;
+        }).join('')}
       </div>
     `;
   }
   return `
-    <div id="animDemoStage_micro" class="anim-demo-stage demo-micro ${stateCls}" onclick="replayAnimDemo('micro')">
-      <div class="demo-check">✓</div>
-      <div class="demo-micro-line"></div>
-      <span class="demo-replay-pill">↻ Пример</span>
+    <div class="ob-anim-list">
+      ${features.map(f => {
+        const on = !!prefs[f.key];
+        return `
+          <div class="ob-anim-card">
+            <div class="settings-row">
+              <div class="settings-row-body">
+                <div class="settings-row-title">${esc(f.title)}</div>
+                <div class="settings-row-sub">${esc(f.sub)}</div>
+              </div>
+              <label class="ios-switch" aria-label="${esc(f.title)}">
+                <input type="checkbox" ${on ? 'checked' : ''} onchange="onboardingToggleAnim('${f.key}', this.checked)" />
+                <span class="ios-switch-slider"></span>
+              </label>
+            </div>
+            ${typeof renderAnimDemoStageHtml === 'function' ? renderAnimDemoStageHtml(f.key, 'ob') : ''}
+          </div>
+        `;
+      }).join('')}
     </div>
   `;
+}
+
+function setOnboardingAnimScreenMode(simple) {
+  const next = !!simple;
+  if (onboardingSimpleAnimScreen === next) return;
+  onboardingSimpleAnimScreen = next;
+
+  const wrapEl = document.getElementById('obAnimContainer');
+  if (!wrapEl) {
+    renderOnboarding();
+    if (!onboardingSimpleAnimScreen) {
+      requestAnimationFrame(() => replayAllAnimDemos?.('ob'));
+    }
+    return;
+  }
+
+  const prevH = wrapEl.offsetHeight || 0;
+  document.getElementById('obAnimViewScreensBtn')?.classList.toggle('active', !onboardingSimpleAnimScreen);
+  document.getElementById('obAnimViewListBtn')?.classList.toggle('active', onboardingSimpleAnimScreen);
+
+  wrapEl.innerHTML = renderOnboardingAnimContentHtml();
+  wrapEl.classList.remove('anim-body-swap');
+  void wrapEl.offsetWidth;
+  wrapEl.classList.add('anim-body-swap');
+
+  if (typeof animateContainerHeight === 'function') {
+    animateContainerHeight(wrapEl, prevH, 500);
+  }
+  if (!onboardingSimpleAnimScreen) {
+    requestAnimationFrame(() => replayAllAnimDemos?.('ob'));
+  }
 }
 
 function renderOnboarding() {
@@ -328,32 +380,32 @@ function renderOnboarding() {
   } else {
     const prefs = typeof getAnimPrefs === 'function' ? getAnimPrefs() : {};
     const features = typeof ANIM_FEATURES !== 'undefined' ? ANIM_FEATURES : [];
+    const isSimple = typeof isSimpleAnimPreset === 'function' ? isSimpleAnimPreset(prefs) : false;
+    const isAll = typeof isAllAnimPreset === 'function' ? isAllAnimPreset(prefs) : false;
+    const anyOn = features.some(f => !!prefs[f.key]);
+    const presetIdx = isSimple ? 0 : (isAll ? 1 : (!anyOn ? 2 : 0));
 
     bodyHtml = `
       <div class="ob-hero compact">
         <h2>Анимации и примеры</h2>
-        <p>По умолчанию активны только минимальные микро-анимации. Нажмите на пример или тумблер, чтобы посмотреть и включить эффекты.</p>
+        <p>Слева показан экран со включённой анимацией, справа — без неё. По умолчанию активен упрощённый режим для быстрых и плавных экранов.</p>
       </div>
 
-      <div class="ob-anim-list">
-        ${features.map(f => {
-          const on = !!prefs[f.key];
-          return `
-            <div class="ob-anim-card">
-              <div class="settings-row">
-                <div class="settings-row-body">
-                  <div class="settings-row-title">${esc(f.title)}</div>
-                  <div class="settings-row-sub">${esc(f.sub)}</div>
-                </div>
-                <label class="ios-switch" aria-label="${esc(f.title)}">
-                  <input type="checkbox" ${on ? 'checked' : ''} onchange="onboardingToggleAnim('${f.key}', this.checked)" />
-                  <span class="ios-switch-slider"></span>
-                </label>
-              </div>
-              ${renderAnimDemoStageHtml(f.key, on)}
-            </div>
-          `;
-        }).join('')}
+      <div class="ob-anim-controls">
+        <div class="segmented" style="--cols:3; flex:1;">
+          <div class="seg-slider" style="--idx:${presetIdx}; opacity:${(isSimple || isAll || !anyOn) ? 1 : 0};"></div>
+          <button type="button" class="${isSimple ? 'active' : ''}" onclick="onboardingApplySimplePreset()">Упрощённо</button>
+          <button type="button" class="${isAll ? 'active' : ''}" onclick="onboardingApplyAllPreset(true)">Все</button>
+          <button type="button" class="${!anyOn ? 'active' : ''}" onclick="onboardingApplyAllPreset(false)">Выкл</button>
+        </div>
+        <div class="ob-view-pills">
+          <button type="button" id="obAnimViewScreensBtn" class="ob-view-pill ${!onboardingSimpleAnimScreen ? 'active' : ''}" onclick="setOnboardingAnimScreenMode(false)">Экраны</button>
+          <button type="button" id="obAnimViewListBtn" class="ob-view-pill ${onboardingSimpleAnimScreen ? 'active' : ''}" onclick="setOnboardingAnimScreenMode(true)">Список</button>
+        </div>
+      </div>
+
+      <div id="obAnimContainer" class="ob-anim-wrap">
+        ${renderOnboardingAnimContentHtml()}
       </div>
     `;
   }
