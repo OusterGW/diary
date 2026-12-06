@@ -250,17 +250,34 @@ svg {
 
 /* Верхняя панель */
 .topbar {
-  position: sticky;
+  position: fixed;
   top: 0;
-  z-index: 20;
+  left: 0;
+  right: 0;
+  z-index: 25;
   padding-top: var(--safe-top, 0px);
+  border-bottom: 0.5px solid var(--border);
+  transform: translate3d(0, 0, 0);
+  -webkit-transform: translate3d(0, 0, 0);
+  will-change: transform;
+}
+
+.topbar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
   background: var(--topbar);
   backdrop-filter: saturate(180%) blur(22px);
   -webkit-backdrop-filter: saturate(180%) blur(22px);
-  border-bottom: 0.5px solid var(--border);
+  pointer-events: none;
 }
 
 .topbar-inner {
+  position: relative;
+  z-index: 1;
+  transform: translate3d(0, 0, 0);
+  -webkit-transform: translate3d(0, 0, 0);
   width: 100%;
   max-width: var(--app-width, 520px);
   margin: 0 auto;
@@ -468,7 +485,7 @@ body:has(.slide-screen.open) .bottom-nav-wrap {
   width: 100%;
   max-width: var(--app-width, 520px);
   margin: 0 auto;
-  padding: 16px 16px calc(98px + var(--safe-bottom, 0px));
+  padding: calc(72px + var(--safe-top, 0px)) 16px calc(98px + var(--safe-bottom, 0px));
   flex: 1;
 }
 
@@ -3187,14 +3204,12 @@ a.attach-item:active {
 body:has(.modal-backdrop.open) #appView {
   transform: scale(0.955);
   border-radius: 18px;
-  overflow: hidden;
 }
 
 :root[data-anim-depth="off"] body:has(.modal-backdrop.open) #appView,
 :root[data-anim-master="off"] body:has(.modal-backdrop.open) #appView {
   transform: none !important;
   border-radius: 0 !important;
-  overflow: visible !important;
 }
 
 :root[data-anim-depth="off"] .modal:not(.dragging) {

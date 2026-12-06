@@ -17,11 +17,15 @@ function mountFixedLayersToBody() {
     document.body.appendChild(backdrop);
   }
   const bottomNav = document.querySelector('.bottom-nav-wrap');
+  const appHidden = document.getElementById('appView')?.classList.contains('hidden');
   if (bottomNav && bottomNav.parentElement !== document.body) {
-    if (document.getElementById('appView')?.classList.contains('hidden')) {
-      bottomNav.classList.add('hidden');
-    }
+    if (appHidden) bottomNav.classList.add('hidden');
     document.body.appendChild(bottomNav);
+  }
+  const topbar = document.querySelector('.topbar');
+  if (topbar && topbar.parentElement !== document.body) {
+    if (appHidden) topbar.classList.add('hidden');
+    document.body.appendChild(topbar);
   }
   const sysAlert = document.getElementById('sysAlertBackdrop');
   if (sysAlert && sysAlert.parentElement !== document.body) {
@@ -163,6 +167,11 @@ function playAnim(el, cls) {
 
 function openModal() {
   mountFixedLayersToBody();
+  const appView = document.getElementById('appView');
+  if (appView) {
+    const viewMid = Math.round((typeof window !== 'undefined' ? (window.scrollY || 0) : 0) + (typeof window !== 'undefined' ? (window.innerHeight || 800) : 800) * 0.45);
+    appView.style.transformOrigin = `50% ${viewMid}px`;
+  }
   const backdrop = document.getElementById('modalBackdrop');
   const modal = backdrop?.querySelector('.modal');
   if (backdrop) {
@@ -874,6 +883,7 @@ async function enterApp(user) {
   if (typeof closeA2hsModal === 'function') closeA2hsModal(true);
   document.getElementById('authView').classList.add('hidden');
   document.getElementById('appView').classList.remove('hidden');
+  document.querySelector('.topbar')?.classList.remove('hidden');
   document.querySelector('.bottom-nav-wrap')?.classList.remove('hidden');
 
   if (restoredPage !== 'hw') {
@@ -902,6 +912,7 @@ function showAuthScreen() {
   currentUser = null;
   currentProfile = null;
   document.getElementById('appView').classList.add('hidden');
+  document.querySelector('.topbar')?.classList.add('hidden');
   document.querySelector('.bottom-nav-wrap')?.classList.add('hidden');
   document.getElementById('authView').classList.remove('hidden');
   if (typeof maybeShowA2hsBeforeAuth === 'function') maybeShowA2hsBeforeAuth();
@@ -997,6 +1008,7 @@ function enterAppOffline(user, snap) {
   if (typeof closeA2hsModal === 'function') closeA2hsModal(true);
   document.getElementById('authView').classList.add('hidden');
   document.getElementById('appView').classList.remove('hidden');
+  document.querySelector('.topbar')?.classList.remove('hidden');
   document.querySelector('.bottom-nav-wrap')?.classList.remove('hidden');
 }
 
