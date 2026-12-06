@@ -3114,10 +3114,6 @@ a.attach-item:active {
   }
 }
 
-#pageHw {
-  overflow-x: clip;
-}
-
 @keyframes daySlideNext {
   from {
     opacity: 0;
@@ -3150,8 +3146,8 @@ a.attach-item:active {
 }
 
 .tab-enter { animation: tabEnter 0.32s var(--ease-ios, ease) both; }
-.day-slide-next { animation: daySlideNext 0.48s cubic-bezier(0.22, 1, 0.36, 1) both; }
-.day-slide-prev { animation: daySlidePrev 0.48s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.day-slide-next { animation: daySlideNext 0.64s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.day-slide-prev { animation: daySlidePrev 0.64s cubic-bezier(0.22, 1, 0.36, 1) both; }
 
 /* Упрощённая анимация экранов (без размытия и тяжёлых трансформаций) */
 :root[data-anim-blur="off"][data-anim-master="on"] .tab-enter {
@@ -3195,9 +3191,12 @@ a.attach-item:active {
 
 /* 3. Пружинная физика ползунков и шторок */
 :root[data-anim-spring="off"] .nav-slider,
-:root[data-anim-spring="off"] .day-slider,
 :root[data-anim-spring="off"] .seg-slider {
   transition: transform 0.18s cubic-bezier(0.25, 0.1, 0.25, 1), opacity 0.16s ease !important;
+}
+
+:root[data-anim-spring="off"] .day-slider {
+  transition: transform 0.46s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease !important;
 }
 
 :root[data-anim-spring="off"] .modal:not(.dragging) {

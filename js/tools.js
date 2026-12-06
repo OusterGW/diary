@@ -657,7 +657,7 @@ function renderGradesPage() {
     ${isAllMode ? `
       <div class="calc-pad-card ${swapCls}">
         <div class="calc-all-header">
-          <span class="calc-all-title">Сводка по предметам (${perSubjectSummary.length})</span>
+          <span class="calc-all-title">По предметам (${perSubjectSummary.length})</span>
           ${perSubjectSummary.length ? `
             <div id="calcSortDropdown" class="calc-dropdown compact ${calcSortMenuOpen ? 'open' : ''}">
               <button type="button" id="calcAllSortBtn" class="calc-sort-trigger" onclick="toggleCalcSortMenu()" aria-expanded="${calcSortMenuOpen ? 'true' : 'false'}">

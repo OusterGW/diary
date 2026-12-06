@@ -161,7 +161,7 @@ function playAnim(el, cls) {
       el.removeEventListener('animationend', onEnd);
     };
     el.addEventListener('animationend', onEnd, { once: true });
-    el._animTimer = setTimeout(onEnd, 520);
+    el._animTimer = setTimeout(onEnd, 680);
   });
 }
 

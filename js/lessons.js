@@ -239,7 +239,7 @@ function initDaySwipeGestures() {
     const wrap = document.getElementById('lessonsSwipeWrap');
     const wrapW = Math.max(260, wrap?.getBoundingClientRect?.().width || window.innerWidth || 360);
     if (animateBack) {
-      const ease = 'transform 0.44s cubic-bezier(0.22, 1, 0.36, 1)';
+      const ease = 'transform 0.56s cubic-bezier(0.22, 1, 0.36, 1)';
       list.classList.add('swipe-active');
       list.style.transition = ease;
       list.style.transform = '';
@@ -249,7 +249,7 @@ function initDaySwipeGestures() {
         const offX = previewDir > 0 ? (wrapW + SWIPE_PANEL_GAP) : -(wrapW + SWIPE_PANEL_GAP);
         previewEl.style.transform = `translate3d(${offX}px, 0, 0)`;
       }
-      positionSwipeBadge(0, wrapW, previewDir || 1, `${ease}, opacity 0.38s ease`, 0.3, 0);
+      positionSwipeBadge(0, wrapW, previewDir || 1, `${ease}, opacity 0.48s ease`, 0.3, 0);
       swipeBounceTimer = setTimeout(() => {
         swipeBounceTimer = null;
         if (!tracking) {
@@ -258,7 +258,7 @@ function initDaySwipeGestures() {
           removePreviewEl();
           unlockWrapHeight();
         }
-      }, 450);
+      }, 570);
     } else {
       list.classList.remove('swipe-active');
       list.style.removeProperty('transition');
@@ -365,16 +365,33 @@ function initDaySwipeGestures() {
       }
       if (previewEl && previewDayId) {
         const outX = dir > 0 ? -(wrapW + SWIPE_PANEL_GAP) : (wrapW + SWIPE_PANEL_GAP);
-        const ease = 'transform 0.46s cubic-bezier(0.22, 1, 0.36, 1)';
+        const ease = 'transform 0.62s cubic-bezier(0.22, 1, 0.36, 1)';
         void previewEl.offsetWidth;
+
+        // Если после перехода день короче текущего scrollY, плавно подтягиваем скролл вверх сразу
+        // во время свайпа, чтобы дни недели и кнопка сверху не появлялись скачком в конце анимации
+        const topOff = parseInt(previewEl.style.top || '0', 10) || 0;
+        const curScrollY = typeof window !== 'undefined' ? (window.scrollY || 0) : 0;
+        if (topOff > 0 && curScrollY > 0 && typeof window.scrollTo === 'function') {
+          const targetScrollY = Math.max(0, curScrollY - topOff);
+          previewEl.style.transition = `${ease}, top 0.48s cubic-bezier(0.22, 1, 0.36, 1)`;
+          previewEl.style.top = '0px';
+          try {
+            window.scrollTo({ top: targetScrollY, behavior: 'smooth' });
+          } catch {
+            window.scrollTo(0, targetScrollY);
+          }
+        } else {
+          previewEl.style.transition = ease;
+        }
+
         if (list) {
           list.classList.add('swipe-active');
           list.style.transition = ease;
           list.style.transform = `translate3d(${outX}px, 0, 0)`;
         }
-        previewEl.style.transition = ease;
         previewEl.style.transform = 'translate3d(0, 0, 0)';
-        positionSwipeBadge(outX, wrapW, dir, `${ease}, opacity 0.4s ease`, 1.18, 0.9);
+        positionSwipeBadge(outX, wrapW, dir, `${ease}, opacity 0.54s ease`, 1.18, 0.9);
         const nextId = previewDayId;
         selectedDay = nextId;
         pendingSwipeRender = true;
@@ -382,7 +399,7 @@ function initDaySwipeGestures() {
         clearTimeout(swipeFinishTimer);
         swipeFinishTimer = setTimeout(() => {
           finalizePendingSwipe(true);
-        }, 470);
+        }, 635);
       } else {
         resetListDrag(false);
         stepDay(dx < 0 ? 1 : -1);
