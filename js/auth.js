@@ -156,7 +156,7 @@ function renderA2hsTutorialScreenHtml(platform) {
 
   return `
     <div class="a2hs-demo-stage is-ios" aria-hidden="true">
-      <div class="a2hs-demo-phone">
+      <div class="a2hs-demo-phone is-ios27">
         <div class="a2hs-demo-status"><span>12:30</span><span class="demo-phone-notch"></span><span>5G</span></div>
         <div class="a2hs-demo-body">
           <div class="a2hs-demo-mini-app">
@@ -164,23 +164,51 @@ function renderA2hsTutorialScreenHtml(platform) {
             <span>Diary</span>
           </div>
         </div>
-        <div class="a2hs-safari-bar">
-          <span>‹</span>
-          <span>›</span>
-          <span class="a2hs-share-glyph">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 15V3"></path>
-              <polyline points="8 7 12 3 16 7"></polyline>
-              <path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"></path>
-            </svg>
-          </span>
-          <span>☐</span>
+
+        <div class="a2hs-ios27-menu">
+          <div class="a2hs-ios27-row">Перевести на английский</div>
+          <div class="a2hs-ios27-row">Добавить в закладки</div>
+          <div class="a2hs-ios27-row">Добавить закладку в папку</div>
+          <div class="a2hs-ios27-row">Найти на странице</div>
+          <div class="a2hs-ios27-row">Масштаб страницы</div>
+          <div class="a2hs-ios27-row">Скрыть отвлекающие объекты</div>
+          <div class="a2hs-ios27-row">Управлять расширениями</div>
+          <div class="a2hs-ios27-row is-share-target">Поделиться</div>
         </div>
+
         <div class="a2hs-ios-sheet">
           <div class="a2hs-sheet-grip"></div>
-          <div class="a2hs-sheet-row">Копировать</div>
-          <div class="a2hs-sheet-row is-target">+ На экран «Домой»</div>
+          <div class="a2hs-sheet-viewport">
+            <div class="a2hs-sheet-track">
+              <div class="a2hs-sheet-row">Скопировать</div>
+              <div class="a2hs-sheet-row">Быстрая заметка</div>
+              <div class="a2hs-sheet-row">Найти на странице</div>
+              <div class="a2hs-sheet-row is-target">+ Добавить на экран «Домой»</div>
+            </div>
+          </div>
         </div>
+
+        <div class="a2hs-safari27-bar">
+          <span class="a2hs-bar-circle" title="Назад">‹</span>
+          <div class="a2hs-address-pill">
+            <span class="a2hs-burger-btn" title="Меню страницы">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <line x1="2.5" y1="4.2" x2="13.5" y2="4.2"></line>
+                <line x1="2.5" y1="8" x2="13.5" y2="8"></line>
+                <line x1="2.5" y1="11.8" x2="13.5" y2="11.8"></line>
+              </svg>
+            </span>
+            <span class="a2hs-addr-host">diary</span>
+            <span class="a2hs-reload-btn" title="Перезагрузить">↻</span>
+          </div>
+          <span class="a2hs-bar-circle" title="Вкладки">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+              <rect x="2.5" y="4.5" width="8.5" height="8.5" rx="2"></rect>
+              <path d="M5.5 2.5h6a2 2 0 0 1 2 2v6"></path>
+            </svg>
+          </span>
+        </div>
+
         <div class="a2hs-done-badge">✓ Иконка добавлена</div>
         <div class="a2hs-finger ios-tap"></div>
       </div>
@@ -199,9 +227,9 @@ function renderA2hsModal() {
         'Выберите <strong>«Добавить на гл. экран»</strong> или <strong>«Установить»</strong>'
       ]
     : [
-        'Откройте сайт в <strong>Safari</strong> на iPhone',
-        'Нажмите кнопку <strong>«Поделиться»</strong> внизу экрана',
-        'Выберите <strong>«На экран «Домой»»</strong> и нажмите <strong>«Добавить»</strong>'
+        'Откройте сайт в <strong>Safari</strong> и нажмите <strong>три полоски</strong> слева в адресной строке',
+        'В открывшемся меню выберите <strong>«Поделиться»</strong>',
+        'Смахните список вниз и нажмите <strong>«Добавить на экран «Домой»»</strong>'
       ];
 
   card.innerHTML = `
