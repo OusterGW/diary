@@ -11,7 +11,7 @@ async function loadMyProfile() {
   document.getElementById('adminHwBar')?.classList.toggle('hidden', !admin);
   document.getElementById('studentHwBar')?.classList.toggle('hidden', admin);
   document.getElementById('notifToggleBtn')?.classList.toggle('hidden', !admin);
-  document.getElementById('addRequestBtn')?.classList.toggle('hidden', admin);
+  if (admin) document.getElementById('addRequestBtn')?.classList.add('hidden');
   document.getElementById('addBugBtn')?.classList.toggle('hidden', admin);
   const reqLabel = document.getElementById('menuItemRequestsLabel');
   if (reqLabel) reqLabel.textContent = admin ? 'Уведомления ДЗ' : 'Запросы ДЗ';
@@ -34,18 +34,21 @@ function renderProfilePage() {
 
   container.innerHTML = `
     <div class="profile-hero">
-      <button type="button" class="profile-logout-btn" onclick="signOut()" title="Выйти из аккаунта" aria-label="Выйти из аккаунта">
-        ${logoutIcon}
-      </button>
       <div class="profile-hero-avatar">${avatarHtml}</div>
       <div class="profile-hero-name">${esc(name)}</div>
       <span class="${roleCls}">${roleLabels[currentProfile.role] || 'Ученик'}</span>
     </div>
 
-    <button class="btn pill profile-edit-btn" onclick="openProfileEditModal()">
-      ${ICON.edit}
-      <span>Изменить</span>
-    </button>
+    <div class="profile-actions-row">
+      <button type="button" class="btn pill profile-edit-btn" onclick="openProfileEditModal()">
+        ${ICON.edit}
+        <span>Изменить</span>
+      </button>
+      <button type="button" class="btn danger pill profile-logout-inline-btn" onclick="signOut()" aria-label="Выйти из аккаунта">
+        ${logoutIcon}
+        <span>Выйти</span>
+      </button>
+    </div>
   `;
 }
 
@@ -72,8 +75,11 @@ function renderProfilePhotoRow() {
 function openProfileEditModal() {
   if (!currentProfile) return;
   const name = safeFullName(currentProfile);
+  const modal = document.getElementById('modalContent');
+  const backdrop = document.getElementById('modalBackdrop');
+  const prevHeight = backdrop?.classList.contains('open') ? (modal?.offsetHeight || 0) : 0;
 
-  document.getElementById('modalContent').innerHTML = `
+  modal.innerHTML = `
     <div class="modal-head">
       <h3>Редактировать профиль</h3>
       <button type="button" class="close-x" onclick="closeModal()">${ICON.close}</button>
@@ -99,6 +105,7 @@ function openProfileEditModal() {
   `;
   renderProfilePhotoRow();
   openModal();
+  if (typeof animateModalHeight === 'function') animateModalHeight(modal, prevHeight);
 }
 
 async function uploadAvatar(file) {

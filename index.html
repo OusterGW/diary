@@ -6,7 +6,7 @@
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" id="statusBarStyleMeta" content="default" />
+  <meta name="apple-mobile-web-app-status-bar-style" id="statusBarStyleMeta" content="black-translucent" />
   <meta name="theme-color" id="themeColorMeta" content="#f2f2f7" />
   <script>
     (function () {
@@ -16,18 +16,20 @@
       if (t !== 'auto') document.documentElement.setAttribute('data-theme', t);
       document.documentElement.style.backgroundColor = c;
       document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+      var lbl = localStorage.getItem('diary_tabbar_labels') !== 'false';
+      document.documentElement.setAttribute('data-tabbar-labels', lbl ? 'on' : 'off');
+      var dg = localStorage.getItem('diary_dock_glass');
+      document.documentElement.setAttribute('data-dock-glass', (dg === 'balanced' || dg === 'tinted') ? dg : 'clear');
       var m = document.getElementById('themeColorMeta');
       if (m) m.content = c;
-      var sb = document.getElementById('statusBarStyleMeta');
-      if (sb) sb.content = dark ? 'black' : 'default';
     })();
   </script>
   <title>Diary — Дневник класса</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" href="icon.png" />
-  <link rel="stylesheet" href="css/themes.css?v=8" />
-  <link rel="stylesheet" href="css/styles.css?v=8" />
+  <link rel="stylesheet" href="css/themes.css?v=10" />
+  <link rel="stylesheet" href="css/styles.css?v=10" />
 </head>
 
 <body>
@@ -35,6 +37,7 @@
   <!-- ЭКРАН ЗАГРУЗКИ -->
   <div id="splashView" class="splash-screen">
     <img src="icon.png" class="splash-icon" alt="Diary" onerror="this.style.display='none'" />
+    <div class="splash-title">Diary</div>
     <div id="splashSpinner" class="ios-spinner" aria-label="Загрузка">
       <span></span><span></span><span></span><span></span>
       <span></span><span></span><span></span><span></span>
@@ -111,8 +114,6 @@
             </svg>
             <span id="notifBadge" class="notif-badge hidden">0</span>
           </button>
-          <button id="themeToggleBtn" class="theme-toggle-btn" onclick="toggleThemeQuick()"
-            aria-label="Сменить тему"></button>
         </div>
       </div>
     </header>
@@ -281,13 +282,12 @@
       <section id="pageRequests" class="hidden">
         <div class="section-head">
           <h2 id="requestsPageTitle">Запросы ДЗ</h2>
-          <button id="addRequestBtn" class="btn sm" onclick="openHwRequestModal()">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"
-              stroke-linecap="round" stroke-linejoin="round">
-              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+          <button id="addRequestBtn" class="icon-nav-btn req-add-plus hidden" onclick="openHwRequestModal()"
+            aria-label="Запросить ДЗ" title="Запросить ДЗ">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
             </svg>
-            <span>Запросить ДЗ</span>
           </button>
         </div>
         <div id="requestsBrowserBanner"></div>
@@ -483,15 +483,10 @@
 
   <svg width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden;pointer-events:none" aria-hidden="true">
     <defs>
-      <filter id="liquid-glass-filter" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB">
-        <feTurbulence type="fractalNoise" baseFrequency="0.012 0.028" numOctaves="2" seed="7" result="noise" />
-        <feGaussianBlur in="noise" stdDeviation="2.4" result="smoothNoise" />
-        <feDisplacementMap in="SourceGraphic" in2="smoothNoise" scale="14" xChannelSelector="R" yChannelSelector="G" result="refracted" />
-        <feSpecularLighting in="smoothNoise" surfaceScale="3.2" specularConstant="0.7" specularExponent="28" lighting-color="#ffffff" result="specular">
-          <fePointLight x="-80" y="-120" z="210" />
-        </feSpecularLighting>
-        <feComposite in="specular" in2="SourceAlpha" operator="in" result="clippedSpec" />
-        <feBlend in="refracted" in2="clippedSpec" mode="screen" />
+      <filter id="liquid-glass-filter" x="-8%" y="-8%" width="116%" height="116%" color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency="0.014 0.032" numOctaves="2" seed="7" result="noise" />
+        <feGaussianBlur in="noise" stdDeviation="1.8" result="smoothNoise" />
+        <feDisplacementMap in="SourceGraphic" in2="smoothNoise" scale="6" xChannelSelector="R" yChannelSelector="G" />
       </filter>
     </defs>
   </svg>
@@ -501,12 +496,12 @@
   <script src="js/auth.js?v=7"></script>
   <script src="js/lessons.js?v=8"></script>
   <script src="js/members.js?v=7"></script>
-  <script src="js/profile.js?v=7"></script>
+  <script src="js/profile.js?v=8"></script>
   <script src="js/bug.js?v=7"></script>
   <script src="js/push.js?v=7"></script>
-  <script src="js/requests.js?v=8"></script>
-  <script src="js/settings.js?v=9"></script>
-  <script src="js/main.js?v=8"></script>
+  <script src="js/requests.js?v=9"></script>
+  <script src="js/settings.js?v=11"></script>
+  <script src="js/main.js?v=10"></script>
 </body>
 
 </html>

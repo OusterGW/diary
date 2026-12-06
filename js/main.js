@@ -42,6 +42,12 @@ function isDarkActive(theme) {
 function updateStatusBarAndIcon(theme) {
   const dark = isDarkActive(theme);
   const color = dark ? '#000000' : '#f2f2f7';
+  const root = document.documentElement;
+
+  root.classList.add('theme-switching');
+
+  const statusMeta = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+  if (statusMeta) statusMeta.setAttribute('content', 'black-translucent');
 
   document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.remove());
   const newMeta = document.createElement('meta');
@@ -50,18 +56,15 @@ function updateStatusBarAndIcon(theme) {
   newMeta.content = color;
   document.head.appendChild(newMeta);
 
-  const statusMeta = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
-  if (statusMeta) statusMeta.setAttribute('content', dark ? 'black' : 'default');
-
-  document.documentElement.style.backgroundColor = color;
-  document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+  root.style.backgroundColor = color;
+  root.style.colorScheme = dark ? 'dark' : 'light';
   if (document.body) document.body.style.backgroundColor = color;
 
-  const btn = document.getElementById('themeToggleBtn');
-  if (btn) {
-    btn.innerHTML = dark ? ICON.moon : ICON.sun;
-    btn.title = dark ? 'Включить светлую тему' : 'Включить тёмную тему';
-  }
+  // Принудительный reflow, чтобы WebKit/Safari на iPhone сразу перерисовал верхнюю строку состояния
+  void root.offsetHeight;
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => root.classList.remove('theme-switching'));
+  });
 }
 
 function applyTheme(theme) {
@@ -72,15 +75,12 @@ function applyTheme(theme) {
   updateStatusBarAndIcon(val);
 }
 
-function toggleThemeQuick() {
-  const dark = isDarkActive();
-  const nextTheme = dark ? 'light' : 'dark';
-  applyTheme(nextTheme);
-}
-
 darkMedia.addEventListener('change', () => {
   if ((localStorage.getItem('diary_theme') || 'auto') === 'auto') {
     updateStatusBarAndIcon('auto');
+    if (currentPage === 'settings' && typeof renderSettingsPage === 'function') {
+      renderSettingsPage();
+    }
   }
 });
 applyTheme(localStorage.getItem('diary_theme') || 'auto');
@@ -162,12 +162,88 @@ function openModal() {
     backdrop.style.removeProperty('--backdrop-alpha');
   }
   if (modal) {
+    if (modal._heightTimer) {
+      clearTimeout(modal._heightTimer);
+      modal._heightTimer = null;
+    }
     modal.classList.remove('dragging');
     modal.style.removeProperty('transition');
+    modal.style.height = '';
+    modal.style.overflow = '';
     modal.style.transform = '';
     modal.scrollTop = 0;
   }
   backdrop?.classList.add('open');
+  bindModalPhotoExpand(modal);
+}
+
+function bindModalPhotoExpand(modal) {
+  if (!modal || typeof modal.querySelectorAll !== 'function') return;
+  const imgs = modal.querySelectorAll('.photo-item img');
+  if (!imgs || !imgs.length) return;
+
+  imgs.forEach(img => {
+    const item = typeof img.closest === 'function' ? img.closest('.photo-item') : null;
+    if (img.complete && img.naturalWidth > 0) {
+      if (item) item.classList.remove('is-loading');
+      img.style.opacity = '1';
+      return;
+    }
+
+    if (item) item.classList.add('is-loading');
+    img.style.position = 'absolute';
+    img.style.opacity = '0';
+    img.style.pointerEvents = 'none';
+
+    const onFinish = (failed = false) => {
+      const backdrop = document.getElementById('modalBackdrop');
+      const isOpen = backdrop?.classList.contains('open');
+      const prevH = isOpen ? (modal.offsetHeight || 0) : 0;
+
+      if (item) {
+        item.classList.remove('is-loading');
+        if (failed) item.style.display = 'none';
+      }
+      img.style.position = '';
+      img.style.pointerEvents = '';
+      if (!failed) {
+        img.style.opacity = '1';
+      }
+
+      if (isOpen && prevH > 0) {
+        animateModalHeight(modal, prevH);
+      }
+    };
+
+    img.addEventListener('load', () => onFinish(false), { once: true });
+    img.addEventListener('error', () => onFinish(true), { once: true });
+  });
+}
+
+function animateModalHeight(modal, prevHeight) {
+  if (!modal || !prevHeight) return;
+  if (document.documentElement.getAttribute('data-anim-master') === 'off') return;
+  modal.style.height = 'auto';
+  const maxAllowed = (typeof window !== 'undefined' && window.innerHeight) ? Math.round(window.innerHeight * 0.85) : 9999;
+  const targetHeight = Math.min(modal.scrollHeight || modal.offsetHeight || 0, maxAllowed);
+  if (!targetHeight || Math.abs(targetHeight - prevHeight) < 2) {
+    modal.style.height = '';
+    return;
+  }
+  modal.style.height = `${prevHeight}px`;
+  modal.style.overflow = 'hidden';
+  void modal.offsetHeight;
+  modal.style.transition = 'height 0.34s cubic-bezier(0.32, 0.72, 0, 1)';
+  modal.style.height = `${targetHeight}px`;
+  clearTimeout(modal._heightTimer);
+  modal._heightTimer = setTimeout(() => {
+    modal._heightTimer = null;
+    modal.style.height = '';
+    modal.style.overflow = '';
+    if (!document.getElementById('modalBackdrop')?.classList.contains('dragging')) {
+      modal.style.removeProperty('transition');
+    }
+  }, 360);
 }
 
 function closeModal() {
@@ -183,6 +259,12 @@ function closeModal() {
   backdrop.classList.remove('dragging');
 
   if (modal && !modal.style.transform.includes('100%')) {
+    if (modal._heightTimer) {
+      clearTimeout(modal._heightTimer);
+      modal._heightTimer = null;
+    }
+    modal.style.height = '';
+    modal.style.overflow = '';
     modal.classList.remove('dragging');
     modal.style.transition = masterOff
       ? 'none'
@@ -374,27 +456,33 @@ function openImageCropper(file, { circle = false, aspect = 1, maxSize = 800 } = 
         let pinchMidY = 0;
 
         const modal = document.getElementById('modalContent');
+        const backdrop = document.getElementById('modalBackdrop');
+        const prevHeight = backdrop?.classList.contains('open') ? (modal?.offsetHeight || 0) : 0;
+
         modal.innerHTML = `
-          <div class="modal-head">
-            <h3>Обрезать фото</h3>
-            <button type="button" class="close-x" id="cropCancelTop">${ICON.close}</button>
-          </div>
-          <div class="stack">
-            <div class="crop-viewport" id="cropViewport" style="aspect-ratio:${aspect};">
-              <img id="cropImg" src="${dataUrl}" alt="" />
-              <div class="crop-guide ${circle ? 'circle' : 'rect'}"></div>
+          <div class="crop-stage-enter">
+            <div class="modal-head">
+              <h3>Обрезать фото</h3>
+              <button type="button" class="close-x" id="cropCancelTop">${ICON.close}</button>
             </div>
-            <div class="crop-zoom-row">
-              <span style="font-size:12px; color:var(--muted);">Масштаб</span>
-              <input id="cropZoom" type="range" min="1" max="3" step="0.005" value="1" />
-            </div>
-            <div class="row" style="gap:8px;">
-              <button type="button" class="btn secondary" style="flex:1;" id="cropCancelBtn">Отмена</button>
-              <button type="button" class="btn" style="flex:1;" id="cropApplyBtn">Готово</button>
+            <div class="stack">
+              <div class="crop-viewport" id="cropViewport" style="aspect-ratio:${aspect};">
+                <img id="cropImg" src="${dataUrl}" alt="" style="opacity:0;" />
+                <div class="crop-guide ${circle ? 'circle' : 'rect'}"></div>
+              </div>
+              <div class="crop-zoom-row">
+                <span style="font-size:12px; color:var(--muted);">Масштаб</span>
+                <input id="cropZoom" type="range" min="1" max="3" step="0.005" value="1" />
+              </div>
+              <div class="row" style="gap:8px;">
+                <button type="button" class="btn secondary" style="flex:1;" id="cropCancelBtn">Отмена</button>
+                <button type="button" class="btn" style="flex:1;" id="cropApplyBtn">Готово</button>
+              </div>
             </div>
           </div>
         `;
         openModal();
+        animateModalHeight(modal, prevHeight);
 
         const viewport = document.getElementById('cropViewport');
         const imgEl = document.getElementById('cropImg');
@@ -427,6 +515,7 @@ function openImageCropper(file, { circle = false, aspect = 1, maxSize = 800 } = 
           posX = (vw - img.naturalWidth * scale) / 2;
           posY = (vh - img.naturalHeight * scale) / 2;
           renderTransform();
+          imgEl.style.opacity = '1';
         }
 
         requestAnimationFrame(initBounds);
@@ -556,7 +645,17 @@ function openImageCropper(file, { circle = false, aspect = 1, maxSize = 800 } = 
 
 // --- Навигация ---
 function switchPage(page, animate = true) {
-  if (currentPage === page && animate) return;
+  if (currentPage === page && animate) {
+    if (page === 'hw' || page === 'members') {
+      const y = typeof window !== 'undefined' ? (window.scrollY || 0) : 0;
+      if (y > 8 && typeof window?.scrollTo === 'function') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else if (page === 'hw' && typeof getSmartDefaultDay === 'function' && typeof selectDay === 'function') {
+        selectDay(getSmartDefaultDay());
+      }
+    }
+    return;
+  }
   closeTopMenu();
   closeSlideScreen();
   currentPage = page;
@@ -862,6 +961,80 @@ async function initApp() {
 
   backdrop.addEventListener('touchend', () => finishDrag(false));
   backdrop.addEventListener('touchcancel', () => finishDrag(true));
+})();
+
+// --- Интерактивное перетаскивание капсулы нижнего таббара (как в iOS) ---
+(function initLiquidTabBarLogic() {
+  const nav = document.querySelector('.bottom-nav');
+  const slider = document.getElementById('navSlider');
+  if (!nav || !slider) return;
+
+  let tracking = false;
+  let scrubbed = false;
+  let startX = 0;
+  let lastProgress = 0;
+  let suppressClickOnce = false;
+
+  const setVisualIdx = (progress) => {
+    lastProgress = Math.max(0, Math.min(1, progress));
+    slider.classList.remove('hidden-slider');
+    slider.style.setProperty('--idx', lastProgress.toFixed(4));
+    const hwActive = lastProgress < 0.5;
+    document.getElementById('navHw')?.classList.toggle('active', hwActive);
+    document.getElementById('navMembers')?.classList.toggle('active', !hwActive);
+  };
+
+  nav.addEventListener('click', e => {
+    if (suppressClickOnce) {
+      suppressClickOnce = false;
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+
+  nav.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1) return;
+    tracking = true;
+    scrubbed = false;
+    startX = e.touches[0].clientX;
+    lastProgress = currentPage === 'members' ? 1 : 0;
+    nav.classList.add('touching');
+  }, { passive: true });
+
+  nav.addEventListener('touchmove', e => {
+    if (!tracking || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    if (!scrubbed && Math.abs(t.clientX - startX) < 6) return;
+    scrubbed = true;
+    slider.style.transition = 'none';
+    const rect = nav.getBoundingClientRect();
+    const usable = Math.max(rect.width * 0.5, 1);
+    const p = (t.clientX - rect.left - rect.width * 0.25) / usable;
+    setVisualIdx(p);
+  }, { passive: true });
+
+  const endTouch = (cancelled) => {
+    if (!tracking) return;
+    const wasScrubbed = scrubbed;
+    tracking = false;
+    scrubbed = false;
+    nav.classList.remove('touching');
+    slider.style.removeProperty('transition');
+
+    if (wasScrubbed) {
+      suppressClickOnce = true;
+      setTimeout(() => { suppressClickOnce = false; }, 120);
+      const target = cancelled ? (currentPage === 'members' ? 'members' : 'hw') : (lastProgress < 0.5 ? 'hw' : 'members');
+      if (target !== currentPage) {
+        switchPage(target);
+      } else {
+        setVisualIdx(target === 'members' ? 1 : 0);
+      }
+    }
+  };
+
+  nav.addEventListener('touchend', () => endTouch(false), { passive: true });
+  nav.addEventListener('touchcancel', () => endTouch(true), { passive: true });
 })();
 
 initApp();

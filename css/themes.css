@@ -2,13 +2,14 @@
   --bg: #f2f2f7;
   --surface-solid: #ffffff;
   --topbar: rgba(242, 242, 247, 0.84);
-  --dock-bg: rgba(255, 255, 255, 0.56);
-  --dock-border: rgba(255, 255, 255, 0.78);
-  --dock-rim: rgba(255, 255, 255, 0.92);
-  --dock-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.08) 48%, rgba(255, 255, 255, 0.24) 100%);
-  --dock-pill-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.95) 0%, rgba(242, 245, 251, 0.8) 100%);
-  --dock-pill-border: rgba(255, 255, 255, 0.96);
-  --dock-pill-shadow: 0 4px 14px rgba(0, 0, 0, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.98);
+  --dock-bg: rgba(255, 255, 255, 0.22);
+  --dock-blur: 5px;
+  --dock-border: rgba(255, 255, 255, 0.44);
+  --dock-rim: rgba(255, 255, 255, 0.58);
+  --dock-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.02) 55%, rgba(255, 255, 255, 0.09) 100%);
+  --dock-pill-bg: rgba(255, 255, 255, 0.38);
+  --dock-pill-border: rgba(255, 255, 255, 0.55);
+  --dock-pill-shadow: 0 2px 8px rgba(0, 0, 0, 0.05), inset 0 0.5px 0 rgba(255, 255, 255, 0.75);
   --dock-item: #1c1c1e;
   --dock-item-active: #007aff;
   --input-bg: #ffffff;
@@ -26,7 +27,7 @@
   --red: #ff3b30;
   --orange: #ff9500;
   --card-shadow: none;
-  --dock-shadow: 0 14px 36px rgba(0, 0, 0, 0.14), 0 2px 10px rgba(0, 0, 0, 0.06);
+  --dock-shadow: 0 10px 28px rgba(0, 0, 0, 0.11);
   --drag-shadow: none;
   --radius: 18px;
   --app-width: 520px;
@@ -41,14 +42,15 @@
     --bg: #000000;
     --surface-solid: #1c1c1e;
     --topbar: rgba(0, 0, 0, 0.82);
-    --dock-bg: rgba(34, 34, 38, 0.54);
-    --dock-border: rgba(255, 255, 255, 0.24);
-    --dock-rim: rgba(255, 255, 255, 0.34);
-    --dock-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.02) 48%, rgba(255, 255, 255, 0.09) 100%);
-    --dock-pill-bg: radial-gradient(120% 110% at 50% 0%, rgba(255, 255, 255, 0.16) 0%, rgba(36, 36, 40, 0.72) 46%, rgba(18, 18, 22, 0.88) 100%);
-    --dock-pill-border: rgba(255, 255, 255, 0.2);
-    --dock-pill-shadow: 0 6px 18px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
-    --dock-item: #f5f5f7;
+    --dock-bg: rgba(6, 6, 8, 0.14);
+    --dock-blur: 5px;
+    --dock-border: rgba(255, 255, 255, 0.09);
+    --dock-rim: rgba(255, 255, 255, 0.11);
+    --dock-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.03) 0%, rgba(255, 255, 255, 0) 55%, rgba(255, 255, 255, 0.015) 100%);
+    --dock-pill-bg: rgba(255, 255, 255, 0.05);
+    --dock-pill-border: rgba(255, 255, 255, 0.09);
+    --dock-pill-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.12), 0 3px 10px rgba(0, 0, 0, 0.2);
+    --dock-item: rgba(255, 255, 255, 0.94);
     --dock-item-active: #0a84ff;
     --input-bg: #2c2c2e;
     --subtle-bg: rgba(118, 118, 128, 0.24);
@@ -65,7 +67,7 @@
     --red: #ff453a;
     --orange: #ff9f0a;
     --card-shadow: none;
-    --dock-shadow: 0 18px 42px rgba(0, 0, 0, 0.62), 0 4px 14px rgba(0, 0, 0, 0.36);
+    --dock-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
     --drag-shadow: none;
   }
 }
@@ -74,14 +76,15 @@
   --bg: #000000;
   --surface-solid: #1c1c1e;
   --topbar: rgba(0, 0, 0, 0.82);
-  --dock-bg: rgba(34, 34, 38, 0.54);
-  --dock-border: rgba(255, 255, 255, 0.24);
-  --dock-rim: rgba(255, 255, 255, 0.34);
-  --dock-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.02) 48%, rgba(255, 255, 255, 0.09) 100%);
-  --dock-pill-bg: radial-gradient(120% 110% at 50% 0%, rgba(255, 255, 255, 0.16) 0%, rgba(36, 36, 40, 0.72) 46%, rgba(18, 18, 22, 0.88) 100%);
-  --dock-pill-border: rgba(255, 255, 255, 0.2);
-  --dock-pill-shadow: 0 6px 18px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
-  --dock-item: #f5f5f7;
+  --dock-bg: rgba(6, 6, 8, 0.14);
+  --dock-blur: 5px;
+  --dock-border: rgba(255, 255, 255, 0.09);
+  --dock-rim: rgba(255, 255, 255, 0.11);
+  --dock-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.03) 0%, rgba(255, 255, 255, 0) 55%, rgba(255, 255, 255, 0.015) 100%);
+  --dock-pill-bg: rgba(255, 255, 255, 0.05);
+  --dock-pill-border: rgba(255, 255, 255, 0.09);
+  --dock-pill-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.12), 0 3px 10px rgba(0, 0, 0, 0.2);
+  --dock-item: rgba(255, 255, 255, 0.94);
   --dock-item-active: #0a84ff;
   --input-bg: #2c2c2e;
   --subtle-bg: rgba(118, 118, 128, 0.24);
@@ -98,6 +101,44 @@
   --red: #ff453a;
   --orange: #ff9f0a;
   --card-shadow: none;
-  --dock-shadow: 0 18px 42px rgba(0, 0, 0, 0.62), 0 4px 14px rgba(0, 0, 0, 0.36);
+  --dock-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
   --drag-shadow: none;
+}
+
+/* Настройка прозрачности таббара (как Clear / Balanced / Tinted в iOS) */
+:root[data-dock-glass="balanced"] {
+  --dock-bg: rgba(255, 255, 255, 0.44);
+  --dock-blur: 9px;
+  --dock-pill-bg: rgba(255, 255, 255, 0.65);
+}
+
+:root[data-dock-glass="tinted"] {
+  --dock-bg: rgba(255, 255, 255, 0.74);
+  --dock-blur: 16px;
+  --dock-pill-bg: rgba(255, 255, 255, 0.92);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"])[data-dock-glass="balanced"] {
+    --dock-bg: rgba(14, 14, 18, 0.34);
+    --dock-blur: 9px;
+    --dock-pill-bg: rgba(255, 255, 255, 0.09);
+  }
+  :root:not([data-theme="light"])[data-dock-glass="tinted"] {
+    --dock-bg: rgba(22, 22, 26, 0.72);
+    --dock-blur: 16px;
+    --dock-pill-bg: rgba(255, 255, 255, 0.14);
+  }
+}
+
+:root[data-theme="dark"][data-dock-glass="balanced"] {
+  --dock-bg: rgba(14, 14, 18, 0.34);
+  --dock-blur: 9px;
+  --dock-pill-bg: rgba(255, 255, 255, 0.09);
+}
+
+:root[data-theme="dark"][data-dock-glass="tinted"] {
+  --dock-bg: rgba(22, 22, 26, 0.72);
+  --dock-blur: 16px;
+  --dock-pill-bg: rgba(255, 255, 255, 0.14);
 }

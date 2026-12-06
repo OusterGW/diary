@@ -4,34 +4,34 @@ const ANIM_FEATURES = [
     attr: 'data-anim-blur',
     title: 'Плавные переходы экранов',
     sub: 'Лёгкое размытие и масштабирование при смене вкладок и дней недели',
-    defaultOn: true
+    defaultOn: false
   },
   {
     key: 'cascade',
     attr: 'data-anim-cascade',
     title: 'Каскад карточек',
     sub: 'Появление уроков, участников и багов плавной волной сверху вниз',
-    defaultOn: true
+    defaultOn: false
   },
   {
     key: 'spring',
     attr: 'data-anim-spring',
     title: 'Пружинная физика',
     sub: 'Упругий отскок ползунков вкладок, дней недели и нижнего дока',
-    defaultOn: true
+    defaultOn: false
   },
   {
     key: 'depth',
     attr: 'data-anim-depth',
     title: 'Глубина модальных окон',
     sub: 'Отдаление и затемнение фона при открытии нижней шторки',
-    defaultOn: true
+    defaultOn: false
   },
   {
     key: 'micro',
     attr: 'data-anim-micro',
     title: 'Микро-анимации и меню',
-    sub: 'Пружинное раскрытие верхнего меню и отклик галочки выполнения ДЗ',
+    sub: 'Плавное раскрытие верхнего меню и отклик галочки выполнения ДЗ',
     defaultOn: true
   }
 ];
@@ -59,8 +59,64 @@ function applyAnimPrefs(prefs = getAnimPrefs()) {
   root.setAttribute('data-anim-master', anyOn ? 'on' : 'off');
 }
 
-// Применяем настройки анимаций сразу при загрузке
+// Применяем настройки анимаций и таббара сразу при загрузке
 applyAnimPrefs();
+
+function getTabbarLabelsPref() {
+  try {
+    return localStorage.getItem('diary_tabbar_labels') !== 'false';
+  } catch (e) {
+    return true;
+  }
+}
+
+function applyTabbarLabelsPref(show = getTabbarLabelsPref()) {
+  document.documentElement.setAttribute('data-tabbar-labels', show ? 'on' : 'off');
+}
+
+applyTabbarLabelsPref();
+
+function getDockGlassPref() {
+  try {
+    const val = localStorage.getItem('diary_dock_glass');
+    return ['clear', 'balanced', 'tinted'].includes(val) ? val : 'clear';
+  } catch (e) {
+    return 'clear';
+  }
+}
+
+function applyDockGlassPref(mode = getDockGlassPref()) {
+  document.documentElement.setAttribute('data-dock-glass', mode);
+}
+
+applyDockGlassPref();
+
+function setDockGlassMode(mode) {
+  const val = ['clear', 'balanced', 'tinted'].includes(mode) ? mode : 'clear';
+  try {
+    localStorage.setItem('diary_dock_glass', val);
+  } catch (e) {}
+  applyDockGlassPref(val);
+  renderSettingsPage();
+}
+
+function toggleTabbarLabels(enabled) {
+  const show = !!enabled;
+  try {
+    localStorage.setItem('diary_tabbar_labels', show ? 'true' : 'false');
+  } catch (e) {}
+  applyTabbarLabelsPref(show);
+  renderSettingsPage();
+  showToast(show ? 'Подписи вкладок включены' : 'Подписи вкладок скрыты');
+}
+
+function setThemeFromSettings(mode) {
+  const val = ['auto', 'light', 'dark'].includes(mode) ? mode : 'auto';
+  if (typeof applyTheme === 'function') {
+    applyTheme(val);
+  }
+  renderSettingsPage();
+}
 
 function toggleAnimFeature(key, enabled) {
   const prefs = getAnimPrefs();
@@ -133,8 +189,68 @@ function renderSettingsPage() {
     </div>
   ` : '';
 
+  const themeMode = (() => {
+    try { return localStorage.getItem('diary_theme') || 'auto'; } catch (e) { return 'auto'; }
+  })();
+  const themeIdx = themeMode === 'light' ? 1 : (themeMode === 'dark' ? 2 : 0);
+  const darkNow = typeof isDarkActive === 'function' ? isDarkActive(themeMode) : false;
+  const themeSub = themeMode === 'auto'
+    ? `Как на устройстве (сейчас ${darkNow ? 'тёмная' : 'светлая'})`
+    : (themeMode === 'dark' ? 'Всегда тёмная тема' : 'Всегда светлая тема');
+  const showTabbarLabels = getTabbarLabelsPref();
+  const dockGlass = getDockGlassPref();
+  const dockGlassIdx = dockGlass === 'balanced' ? 1 : (dockGlass === 'tinted' ? 2 : 0);
+  const dockGlassSub = dockGlass === 'clear'
+    ? 'Прозрачное стекло (минимум затемнения, как Clear)'
+    : (dockGlass === 'tinted'
+        ? 'Матовое стекло (плотнее и контрастнее, как Tinted)'
+        : 'Сбалансированная прозрачность стекла');
+
   container.innerHTML = `
     ${warningBannerHtml}
+
+    <div class="settings-section-title">Внешний вид</div>
+    <div class="settings-card">
+      <div class="settings-row" style="margin-bottom: 10px;">
+        <div class="settings-row-body">
+          <div class="settings-row-title">Тема оформления</div>
+          <div class="settings-row-sub">${esc(themeSub)}</div>
+        </div>
+      </div>
+      <div class="segmented" style="--cols:3;">
+        <div class="seg-slider" id="themeModeSlider" style="--idx:${themeIdx};"></div>
+        <button type="button" class="${themeMode === 'auto' ? 'active' : ''}" onclick="setThemeFromSettings('auto')">Авто</button>
+        <button type="button" class="${themeMode === 'light' ? 'active' : ''}" onclick="setThemeFromSettings('light')">Светлая</button>
+        <button type="button" class="${themeMode === 'dark' ? 'active' : ''}" onclick="setThemeFromSettings('dark')">Тёмная</button>
+      </div>
+
+      <div class="settings-divider"></div>
+      <div class="settings-row" style="margin-bottom: 10px;">
+        <div class="settings-row-body">
+          <div class="settings-row-title">Прозрачность таббара</div>
+          <div class="settings-row-sub">${esc(dockGlassSub)}</div>
+        </div>
+      </div>
+      <div class="segmented" style="--cols:3;">
+        <div class="seg-slider" id="dockGlassSlider" style="--idx:${dockGlassIdx};"></div>
+        <button type="button" class="${dockGlass === 'clear' ? 'active' : ''}" onclick="setDockGlassMode('clear')">Прозрачный</button>
+        <button type="button" class="${dockGlass === 'balanced' ? 'active' : ''}" onclick="setDockGlassMode('balanced')">Средний</button>
+        <button type="button" class="${dockGlass === 'tinted' ? 'active' : ''}" onclick="setDockGlassMode('tinted')">Матовый</button>
+      </div>
+
+      <div class="settings-divider"></div>
+      <div class="settings-row">
+        <div class="settings-row-body">
+          <div class="settings-row-title">Подписи в таббаре</div>
+          <div class="settings-row-sub">Показывать названия «ДЗ» и «Участники» под иконками</div>
+        </div>
+        <label class="ios-switch" aria-label="Подписи в таббаре">
+          <input type="checkbox" id="settingsTabbarLabelsToggle" ${showTabbarLabels ? 'checked' : ''} onchange="toggleTabbarLabels(this.checked)" />
+          <span class="ios-switch-slider"></span>
+        </label>
+      </div>
+    </div>
+
     <div class="settings-section-title">Уведомления</div>
     <div class="settings-card">
       <div class="settings-row">

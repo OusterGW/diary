@@ -910,6 +910,7 @@ function renderRequestsPage() {
   const list = document.getElementById('requestsList');
   const filterBar = document.getElementById('requestsFilterBar');
   const titleEl = document.getElementById('requestsPageTitle');
+  const addBtn = document.getElementById('addRequestBtn');
   if (!list) return;
 
   const admin = isAdmin();
@@ -918,6 +919,7 @@ function renderRequestsPage() {
   renderRequestsBanner();
 
   if (hwRequestsSchemaMissing) {
+    if (addBtn) addBtn.classList.add('hidden');
     if (filterBar) filterBar.classList.add('hidden');
     list.innerHTML = `
       <div class="req-empty-card">
@@ -958,6 +960,8 @@ function renderRequestsPage() {
     ? baseList.filter(r => isActiveReqStatus(r.status))
     : baseList;
 
+  if (addBtn) addBtn.classList.toggle('hidden', admin || !visible.length);
+
   if (!visible.length) {
     const emptyTitle = admin
       ? (hwRequestFilter === 'active' ? 'Активных запросов нет' : 'Запросов пока не было')
@@ -972,7 +976,7 @@ function renderRequestsPage() {
         <div class="req-empty-icon">${ICON.bell}</div>
         <div class="req-empty-title">${emptyTitle}</div>
         <div class="req-empty-sub">${emptySub}</div>
-        ${!admin || hwRequestFilter === 'all'
+        ${!admin
           ? '<button type="button" class="btn sm req-empty-cta" onclick="openHwRequestModal()">Запросить ДЗ</button>'
           : ''}
       </div>
