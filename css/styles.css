@@ -4799,3 +4799,412 @@ body:has(.onboarding-overlay.open) .bottom-nav-wrap {
 .calc-all-avg.blue { color: var(--accent); }
 .calc-all-avg.orange { color: var(--orange); }
 .calc-all-avg.red { color: var(--red); }
+
+/* =========================================================
+   ВСПЛЫВАЮЩЕЕ ОКНО «НА ЭКРАН ДОМОЙ» (iOS / ANDROID ТУТОРИАЛ)
+   ========================================================= */
+.a2hs-reopen-link {
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 4px 8px;
+  cursor: pointer;
+  align-self: center;
+}
+
+.a2hs-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.24s ease, visibility 0.24s ease;
+}
+
+.a2hs-backdrop.open {
+  opacity: 1;
+  visibility: visible;
+}
+
+.a2hs-card {
+  width: 100%;
+  max-width: 390px;
+  max-height: 90dvh;
+  overflow-y: auto;
+  background: var(--surface-solid);
+  border-radius: 24px;
+  padding: 18px;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  transform: scale(0.94) translateY(10px);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.a2hs-backdrop.open .a2hs-card {
+  transform: scale(1) translateY(0);
+}
+
+.a2hs-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.a2hs-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.a2hs-app-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  flex-shrink: 0;
+  object-fit: cover;
+}
+
+.a2hs-title-row h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.a2hs-title-row p {
+  margin: 3px 0 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.a2hs-demo-stage {
+  background: var(--bg);
+  border-radius: 16px;
+  padding: 12px;
+  display: flex;
+  justify-content: center;
+}
+
+.a2hs-demo-phone {
+  position: relative;
+  width: 158px;
+  height: 196px;
+  border-radius: 22px;
+  background: var(--surface-solid);
+  border: 2px solid var(--border);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  user-select: none;
+}
+
+.a2hs-demo-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 10px 3px;
+  font-size: 8px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.a2hs-demo-chrome-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 8px 6px;
+  border-bottom: 1px solid var(--separator);
+  font-size: 9px;
+}
+
+.a2hs-demo-lock {
+  font-size: 7px;
+  color: var(--green);
+}
+
+.a2hs-demo-url {
+  flex: 1;
+  background: var(--subtle-bg);
+  border-radius: 999px;
+  padding: 2px 7px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.a2hs-demo-dots-btn {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.a2hs-demo-body {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.a2hs-demo-mini-app {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.a2hs-demo-mini-logo {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--accent), #5e5ce6);
+  color: #fff;
+  font-size: 20px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.a2hs-safari-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  padding: 6px 10px 8px;
+  border-top: 1px solid var(--separator);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.a2hs-share-glyph {
+  width: 24px;
+  height: 22px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+}
+
+.a2hs-share-glyph svg {
+  width: 15px;
+  height: 15px;
+}
+
+.a2hs-ios-sheet {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  padding: 6px 8px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+  opacity: 0;
+  transform: translateY(105%);
+}
+
+.a2hs-sheet-grip {
+  width: 22px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--muted);
+  opacity: 0.45;
+  align-self: center;
+  margin-bottom: 1px;
+}
+
+.a2hs-sheet-row,
+.a2hs-menu-line {
+  font-size: 9px;
+  font-weight: 600;
+  padding: 5px 7px;
+  border-radius: 7px;
+  color: var(--muted);
+  background: var(--surface-solid);
+}
+
+.a2hs-sheet-row.is-target,
+.a2hs-menu-line.is-target {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.a2hs-android-menu {
+  position: absolute;
+  top: 28px;
+  right: 8px;
+  width: 112px;
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
+  opacity: 0;
+  transform: scale(0.85);
+  transform-origin: top right;
+}
+
+.a2hs-done-badge {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 42px;
+  background: var(--green);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+  text-align: center;
+  padding: 5px 8px;
+  border-radius: 999px;
+  opacity: 0;
+  transform: scale(0.85);
+}
+
+.a2hs-finger {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(10, 132, 255, 0.34);
+  border: 2px solid var(--accent);
+  pointer-events: none;
+  opacity: 0;
+}
+
+/* Цикл iPhone Safari туториала (4.6с) */
+.is-ios .a2hs-share-glyph {
+  animation: a2hsIosSharePulse 4.6s ease infinite;
+}
+
+.is-ios .a2hs-ios-sheet {
+  animation: a2hsIosSheetAnim 4.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.is-ios .a2hs-sheet-row.is-target {
+  animation: a2hsTargetHighlight 4.6s ease infinite;
+}
+
+.is-ios .a2hs-finger.ios-tap {
+  animation: a2hsIosFinger 4.6s ease infinite;
+}
+
+.is-ios .a2hs-done-badge {
+  animation: a2hsDoneAnim 4.6s ease infinite;
+}
+
+/* Цикл Android Chrome туториала (4.6с) */
+.is-android .a2hs-demo-dots-btn {
+  animation: a2hsAndroidDotsPulse 4.6s ease infinite;
+}
+
+.is-android .a2hs-android-menu {
+  animation: a2hsAndroidMenuAnim 4.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.is-android .a2hs-menu-line.is-target {
+  animation: a2hsTargetHighlight 4.6s ease infinite;
+}
+
+.is-android .a2hs-finger.android-tap {
+  animation: a2hsAndroidFinger 4.6s ease infinite;
+}
+
+.is-android .a2hs-done-badge {
+  animation: a2hsDoneAnim 4.6s ease infinite;
+}
+
+@keyframes a2hsIosFinger {
+  0%, 10% { left: 70px; top: 136px; opacity: 0; transform: scale(1.1); }
+  18% { left: 70px; top: 168px; opacity: 1; transform: scale(1); }
+  24% { left: 70px; top: 168px; opacity: 1; transform: scale(0.75); }
+  34%, 44% { left: 70px; top: 158px; opacity: 0.9; transform: scale(1); }
+  54% { left: 70px; top: 158px; opacity: 1; transform: scale(0.76); }
+  66%, 100% { left: 70px; top: 158px; opacity: 0; transform: scale(1); }
+}
+
+@keyframes a2hsIosSharePulse {
+  0%, 16%, 34%, 100% { background: transparent; }
+  22%, 28% { background: var(--accent-soft); }
+}
+
+@keyframes a2hsIosSheetAnim {
+  0%, 26% { opacity: 0; transform: translateY(105%); }
+  36%, 64% { opacity: 1; transform: translateY(0); }
+  74%, 100% { opacity: 0; transform: translateY(105%); }
+}
+
+@keyframes a2hsAndroidFinger {
+  0%, 10% { left: 118px; top: 44px; opacity: 0; transform: scale(1.1); }
+  18% { left: 129px; top: 9px; opacity: 1; transform: scale(1); }
+  24% { left: 129px; top: 9px; opacity: 1; transform: scale(0.75); }
+  36%, 46% { left: 84px; top: 62px; opacity: 0.9; transform: scale(1); }
+  54% { left: 84px; top: 62px; opacity: 1; transform: scale(0.76); }
+  66%, 100% { left: 84px; top: 62px; opacity: 0; transform: scale(1); }
+}
+
+@keyframes a2hsAndroidDotsPulse {
+  0%, 16%, 34%, 100% { background: transparent; }
+  22%, 28% { background: var(--accent-soft); }
+}
+
+@keyframes a2hsAndroidMenuAnim {
+  0%, 26% { opacity: 0; transform: scale(0.85); }
+  36%, 64% { opacity: 1; transform: scale(1); }
+  74%, 100% { opacity: 0; transform: scale(0.85); }
+}
+
+@keyframes a2hsTargetHighlight {
+  0%, 46%, 68%, 100% { background: var(--surface-solid); }
+  52%, 62% { background: var(--accent-soft); }
+}
+
+@keyframes a2hsDoneAnim {
+  0%, 64% { opacity: 0; transform: scale(0.85); }
+  72%, 90% { opacity: 1; transform: scale(1); }
+  98%, 100% { opacity: 0; transform: scale(0.92); }
+}
+
+.a2hs-steps {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.a2hs-footer {
+  display: flex;
+  gap: 8px;
+}

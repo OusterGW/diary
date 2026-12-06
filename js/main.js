@@ -861,6 +861,7 @@ async function enterApp(user) {
     });
   }
 
+  if (typeof closeA2hsModal === 'function') closeA2hsModal(true);
   document.getElementById('authView').classList.add('hidden');
   document.getElementById('appView').classList.remove('hidden');
   document.querySelector('.bottom-nav-wrap')?.classList.remove('hidden');
@@ -892,6 +893,7 @@ function showAuthScreen() {
   document.getElementById('appView').classList.add('hidden');
   document.querySelector('.bottom-nav-wrap')?.classList.add('hidden');
   document.getElementById('authView').classList.remove('hidden');
+  if (typeof maybeShowA2hsBeforeAuth === 'function') maybeShowA2hsBeforeAuth();
 }
 
 // --- Офлайн-кэш данных ---
@@ -981,6 +983,7 @@ function enterAppOffline(user, snap) {
   renderProfilePage();
   setOfflineModeBanner(true);
 
+  if (typeof closeA2hsModal === 'function') closeA2hsModal(true);
   document.getElementById('authView').classList.add('hidden');
   document.getElementById('appView').classList.remove('hidden');
   document.querySelector('.bottom-nav-wrap')?.classList.remove('hidden');
