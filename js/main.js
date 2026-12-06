@@ -779,6 +779,7 @@ function switchPage(page, animate = true) {
   } else if (page === 'settings') {
     renderSettingsPage();
   } else if (page === 'grades' && typeof renderGradesPage === 'function') {
+    if (typeof loadGradesFromServer === 'function') loadGradesFromServer(false);
     renderGradesPage();
   }
 }
@@ -846,7 +847,8 @@ async function enterApp(user) {
   await Promise.all([
     loadMembers(true),
     typeof loadHwRequests === 'function' ? loadHwRequests(true) : Promise.resolve(),
-    typeof loadAnnouncements === 'function' ? loadAnnouncements(true) : Promise.resolve()
+    typeof loadAnnouncements === 'function' ? loadAnnouncements(true) : Promise.resolve(),
+    typeof loadGradesFromServer === 'function' ? loadGradesFromServer(true) : Promise.resolve()
   ]);
   await loadHwData();
   renderProfilePage();
@@ -883,6 +885,7 @@ function showAuthScreen() {
   closeModal();
   if (typeof resetHwRequestsState === 'function') resetHwRequestsState();
   if (typeof resetPushState === 'function') resetPushState();
+  if (typeof resetGradesSessionState === 'function') resetGradesSessionState();
   document.getElementById('notifToggleBtn')?.classList.add('hidden');
   document.getElementById('adminHwBar')?.classList.add('hidden');
   document.getElementById('studentHwBar')?.classList.add('hidden');
@@ -1007,7 +1010,8 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
           loadHwData?.(true),
           loadMembers?.(true),
           typeof loadAnnouncements === 'function' ? loadAnnouncements(true) : Promise.resolve(),
-          typeof loadHwRequests === 'function' ? loadHwRequests(true) : Promise.resolve()
+          typeof loadHwRequests === 'function' ? loadHwRequests(true) : Promise.resolve(),
+          typeof loadGradesFromServer === 'function' ? loadGradesFromServer(true) : Promise.resolve()
         ]);
         showToast('Подключение восстановлено');
       }

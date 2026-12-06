@@ -385,6 +385,33 @@ function renderOnboarding(stepAnimClass = '') {
               <span class="ios-switch-slider"></span>
             </label>
           </div>
+
+          <div class="ob-dock-preview">
+            <div class="ob-dock-backdrop-lines" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </div>
+            <div class="ob-dock-pill">
+              <div class="ob-dock-pill-item active">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="17" rx="3"></rect>
+                  <line x1="16" y1="2" x2="16" y2="6"></line>
+                  <line x1="8" y1="2" x2="8" y2="6"></line>
+                  <line x1="3" y1="10" x2="21" y2="10"></line>
+                  <path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"></path>
+                </svg>
+                ${tabLabels ? '<span class="ob-dock-txt">ДЗ</span>' : ''}
+              </div>
+              <div class="ob-dock-pill-item">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+                  <circle cx="9" cy="7" r="4"></circle>
+                  <path d="M22 21v-2a4 4 0 0 0-3-3.87"></path>
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                </svg>
+                ${tabLabels ? '<span class="ob-dock-txt">Участники</span>' : ''}
+              </div>
+            </div>
+          </div>
         </div>
 
         <div class="settings-card">
@@ -408,21 +435,24 @@ function renderOnboarding(stepAnimClass = '') {
     const presetIdx = isSimple ? 0 : (isAll ? 1 : (!anyOn ? 2 : 0));
 
     bodyHtml = `
-      <div class="ob-hero compact">
+      <div class="ob-hero compact ob-anim-hero">
         <h2>Анимации и примеры</h2>
-        <p>Слева показан экран со включённой анимацией, справа — без неё. По умолчанию активен упрощённый режим для быстрых и плавных экранов.</p>
+        <p class="ob-anim-desc">
+          Слева показан экран со включённой анимацией, справа — без неё. По умолчанию активен упрощённый режим
+          <span class="ob-view-pills ob-view-pills-float">
+            <button type="button" id="obAnimViewScreensBtn" class="ob-view-pill ${!onboardingSimpleAnimScreen ? 'active' : ''}" onclick="setOnboardingAnimScreenMode(false)">Экраны</button>
+            <button type="button" id="obAnimViewListBtn" class="ob-view-pill ${onboardingSimpleAnimScreen ? 'active' : ''}" onclick="setOnboardingAnimScreenMode(true)">Список</button>
+          </span>
+          для быстрых и плавных экранов.
+        </p>
       </div>
 
       <div class="ob-anim-controls">
-        <div class="segmented" style="--cols:3; flex:1;">
+        <div class="segmented" style="--cols:3; width:100%;">
           <div class="seg-slider" style="--idx:${presetIdx}; opacity:${(isSimple || isAll || !anyOn) ? 1 : 0};"></div>
-          <button type="button" class="${isSimple ? 'active' : ''}" onclick="onboardingApplySimplePreset()">Упрощённо</button>
+          <button type="button" class="${isSimple ? 'active' : ''}" onclick="onboardingApplySimplePreset()">Упрощённый</button>
           <button type="button" class="${isAll ? 'active' : ''}" onclick="onboardingApplyAllPreset(true)">Все</button>
           <button type="button" class="${!anyOn ? 'active' : ''}" onclick="onboardingApplyAllPreset(false)">Выкл</button>
-        </div>
-        <div class="ob-view-pills">
-          <button type="button" id="obAnimViewScreensBtn" class="ob-view-pill ${!onboardingSimpleAnimScreen ? 'active' : ''}" onclick="setOnboardingAnimScreenMode(false)">Экраны</button>
-          <button type="button" id="obAnimViewListBtn" class="ob-view-pill ${onboardingSimpleAnimScreen ? 'active' : ''}" onclick="setOnboardingAnimScreenMode(true)">Список</button>
         </div>
       </div>
 
@@ -446,6 +476,16 @@ function renderOnboarding(stepAnimClass = '') {
     const nextBtn = card.querySelector?.('.ob-next-btn');
     if (nextBtn) {
       nextBtn.textContent = onboardingStep === 2 ? 'Начать пользоваться' : 'Далее';
+    }
+    const existingScroll = existingStage.querySelector?.('.ob-scroll:not(.ob-ghost)');
+    if (existingScroll && !stepAnimClass) {
+      const savedTop = existingScroll.scrollTop || 0;
+      existingScroll.innerHTML = bodyHtml;
+      existingScroll.scrollTop = savedTop;
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => { existingScroll.scrollTop = savedTop; });
+      }
+      return;
     }
     existingStage.querySelectorAll?.('.ob-scroll:not(.ob-ghost)').forEach(el => el.remove?.());
     const nextScroll = document.createElement('div');

@@ -6,7 +6,8 @@ let pendingBugMedia = [];
 const BUG_STATUSES = {
   pending: { label: 'На проверке', badgeClass: 'orange' },
   in_progress: { label: 'Решается', badgeClass: 'blue' },
-  resolved: { label: 'Решено', badgeClass: 'green' }
+  resolved: { label: 'Решено', badgeClass: 'green' },
+  cancelled: { label: 'Отменён', badgeClass: 'gray' }
 };
 
 function formatBugTime(iso) {
@@ -64,7 +65,7 @@ function renderBugs() {
   const ownerView = isSuperAdmin();
   const visibleBugs = ownerView
     ? bugsCache
-    : bugsCache.filter(b => b.user_id === currentUser.id);
+    : bugsCache.filter(b => b.user_id === currentUser.id && b.status !== 'cancelled');
 
   if (!visibleBugs.length) {
     list.innerHTML = `
@@ -93,7 +94,7 @@ function renderBugs() {
     ` : '';
 
     return `
-      <article class="bug-card">
+      <article class="bug-card ${b.status === 'cancelled' ? 'is-cancelled' : ''}">
         <div class="bug-card-top">
           ${ownerView ? `
             <div class="bug-author">
@@ -125,7 +126,7 @@ function renderBugs() {
         ${ownerView ? `
           <div class="bug-admin-bar">
             <div class="segmented bug-status-seg" style="--cols:3;">
-              <div class="seg-slider" style="--idx:${b.status === 'in_progress' ? 1 : b.status === 'resolved' ? 2 : 0};"></div>
+              <div class="seg-slider" style="--idx:${b.status === 'in_progress' ? 1 : b.status === 'resolved' ? 2 : 0}; opacity:${b.status === 'cancelled' ? 0 : 1};"></div>
               <button type="button" class="${b.status === 'pending' ? 'active' : ''}" onclick="updateBugStatus(${b.id}, 'pending')">На проверке</button>
               <button type="button" class="${b.status === 'in_progress' ? 'active' : ''}" onclick="updateBugStatus(${b.id}, 'in_progress')">Решается</button>
               <button type="button" class="${b.status === 'resolved' ? 'active' : ''}" onclick="updateBugStatus(${b.id}, 'resolved')">Решено</button>
@@ -134,7 +135,14 @@ function renderBugs() {
               ${ICON.trash}
             </button>
           </div>
-        ` : ''}
+        ` : `
+          <div class="bug-user-actions">
+            <button type="button" class="btn danger sm" onclick="cancelOwnBug(${b.id})">
+              ${ICON.trash}
+              <span>Удалить</span>
+            </button>
+          </div>
+        `}
       </article>
     `;
   }).join('');
@@ -211,7 +219,7 @@ function renderBugMediaPreview() {
   grid.innerHTML = pendingBugMedia.map((item, idx) => `
     <div class="photo-item">
       ${item.type === 'video'
-      ? `<video src="${item.preview}" muted playsinline style="width:100%;height:100%;object-fit:cover;"></video><span class="video-pill">Видео</span>`
+      ? `<video src="${item.preview}" muted playsinline controls style="width:100%;max-height:280px;display:block;"></video><span class="video-pill">Видео</span>`
       : `<img src="${item.preview}" onclick="openLightbox('${item.preview}')" alt="" />`
     }
       <button type="button" class="photo-del" onclick="removePendingBugMedia(${idx})">${ICON.close}</button>
@@ -310,6 +318,35 @@ async function updateBugStatus(bugId, newStatus) {
       triggerBugStatusPush(bugId);
     }
   }
+}
+
+async function cancelOwnBug(bugId) {
+  const item = bugsCache.find(b => b.id === bugId);
+  if (!item) return;
+  const ok = await showIosConfirm('Удалить этот отчёт о баге?', { title: 'Удаление отчёта', danger: true });
+  if (!ok) return;
+
+  const prevStatus = item.status;
+  item.status = 'cancelled';
+  renderBugs();
+
+  const { error } = await db
+    .from('bug_reports')
+    .update({ status: 'cancelled' })
+    .eq('id', bugId)
+    .eq('user_id', currentUser.id);
+
+  if (error) {
+    item.status = prevStatus;
+    renderBugs();
+    const isConstraintErr = /bug_reports_status_check|violates check constraint|row-level security/i.test(error.message || '');
+    const text = isConstraintErr
+      ? 'База данных ещё не обновлена для отмены багов. Нужно выполнить SQL из sql/bug_reports_cancel.sql в Supabase.'
+      : 'Не удалось удалить отчёт: ' + error.message;
+    await showIosAlert(text, 'Ошибка');
+    return;
+  }
+  showToast('Отчёт удалён');
 }
 
 async function deleteBug(bugId) {

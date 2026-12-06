@@ -278,8 +278,8 @@ function renderAnimDemoStageHtml(key, prefix = 'ob') {
         <div class="demo-mini-dropdown"><i></i><i></i></div>
       </div>
       <div class="demo-phone-cards">
-        <div class="demo-mini-card"><span class="mc-check">✓</span><span class="mc-lines"><b></b><i></i></span></div>
         <div class="demo-mini-card muted-card"><span class="mc-dot"></span><span class="mc-lines"><b></b><i></i></span></div>
+        <div class="demo-mini-card"><span class="mc-check">✓</span><span class="mc-lines"><b></b><i></i></span></div>
       </div>
     `;
     leftInner = renderMiniScreenShell(inner, true, 'demo-kind-micro');
@@ -293,6 +293,7 @@ function renderAnimDemoStageHtml(key, prefix = 'ob') {
         <div class="demo-compare-divider" aria-hidden="true"></div>
         ${rightInner}
       </div>
+      <div class="demo-compare-hint">Нажмите для воспроизведения анимации</div>
     </div>
   `;
 }

@@ -29,7 +29,7 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" href="icon.png" />
   <link rel="stylesheet" href="css/themes.css?v=10" />
-  <link rel="stylesheet" href="css/styles.css?v=27" />
+  <link rel="stylesheet" href="css/styles.css?v=34" />
 </head>
 
 <body>
@@ -275,7 +275,9 @@
 
         <div id="dayAdminReqBanner" class="hidden"></div>
         <div id="dayAnnouncementsSlot" class="day-announcements-slot hidden"></div>
-        <div id="lessonsList" class="lesson-list"></div>
+        <div id="lessonsSwipeWrap" class="lessons-swipe-wrap">
+          <div id="lessonsList" class="lesson-list"></div>
+        </div>
       </section>
 
       <!-- СТРАНИЦА УЧАСТНИКИ -->
@@ -335,6 +337,16 @@
       <section id="pageGrades" class="hidden">
         <div class="section-head">
           <h2>Калькулятор оценок</h2>
+          <button id="clearGradesHeaderBtn" type="button" class="btn sm danger hidden"
+            onclick="requestClearSubjectGrades()" aria-label="Очистить оценки">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="3 6 5 6 21 6" />
+              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+              <path d="M10 11v6M14 11v6" />
+            </svg>
+            <span>Очистить</span>
+          </button>
         </div>
         <div id="gradesContent" class="stack"></div>
       </section>
@@ -553,16 +565,16 @@
   <script src="js/config.js?v=7"></script>
   <script src="js/api.js?v=7"></script>
   <script src="js/auth.js?v=10"></script>
-  <script src="js/lessons.js?v=14"></script>
+  <script src="js/lessons.js?v=20"></script>
   <script src="js/members.js?v=10"></script>
   <script src="js/profile.js?v=10"></script>
-  <script src="js/bug.js?v=9"></script>
+  <script src="js/bug.js?v=11"></script>
   <script src="js/push.js?v=8"></script>
   <script src="js/requests.js?v=12"></script>
-  <script src="js/settings.js?v=16"></script>
-  <script src="js/onboarding.js?v=5"></script>
-  <script src="js/tools.js?v=5"></script>
-  <script src="js/main.js?v=18"></script>
+  <script src="js/settings.js?v=19"></script>
+  <script src="js/onboarding.js?v=10"></script>
+  <script src="js/tools.js?v=9"></script>
+  <script src="js/main.js?v=19"></script>
 </body>
 
 </html>

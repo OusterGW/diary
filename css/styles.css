@@ -798,11 +798,59 @@ textarea {
 }
 
 /* Карточки уроков */
+.lessons-swipe-wrap {
+  position: relative;
+  overflow-x: clip;
+}
+
 .lesson-list {
   display: flex;
   flex-direction: column;
   gap: 9px;
   position: relative;
+}
+
+.lessons-swipe-preview {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  pointer-events: none;
+}
+
+.lessons-swipe-preview .lesson-card,
+.lesson-list.swipe-settling .lesson-card {
+  animation: none !important;
+}
+
+.lessons-swipe-badge {
+  position: absolute;
+  top: clamp(90px, 24vh, 210px);
+  left: 0;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 6;
+  transform-origin: center center;
+}
+
+.lessons-swipe-badge.ready {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.lessons-swipe-badge svg {
+  width: 18px;
+  height: 18px;
 }
 
 .lesson-card {
@@ -1269,6 +1317,10 @@ textarea {
   font-size: 42px;
   font-weight: 700;
   overflow: hidden;
+  box-shadow:
+    0 0 0 3px var(--bg),
+    0 0 0 5px var(--accent),
+    0 0 18px 2px var(--accent-soft);
 }
 
 .profile-hero-avatar img {
@@ -1812,30 +1864,37 @@ textarea {
 }
 
 .bug-media-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
-  gap: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .bug-media-item {
-  border-radius: 12px;
+  border-radius: 14px;
   overflow: hidden;
   background: var(--subtle-bg);
-  aspect-ratio: 1;
+  width: 100%;
 }
 
 .bug-media-item.video {
-  grid-column: 1 / -1;
-  aspect-ratio: auto;
   background: #000;
 }
 
 .bug-media-item img {
   width: 100%;
-  height: 100%;
-  object-fit: cover;
+  height: auto;
   display: block;
   cursor: zoom-in;
+}
+
+.bug-card.is-cancelled {
+  opacity: 0.72;
+}
+
+.bug-user-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 2px;
 }
 
 .bug-media-item video {
@@ -3435,12 +3494,104 @@ body:has(.onboarding-overlay.open) .bottom-nav-wrap {
   margin-top: 3px;
 }
 
+.ob-anim-hero {
+  gap: 6px;
+}
+
+.ob-anim-desc {
+  width: 100%;
+}
+
+.ob-view-pills-float {
+  float: right;
+  margin: 4px 0 -2px 10px;
+  clear: right;
+}
+
 /* Мини-экраны сравнения анимаций (Слева Вкл / Справа Выкл) */
 .ob-anim-controls {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   gap: 8px;
-  flex-wrap: wrap;
+}
+
+.ob-dock-preview {
+  position: relative;
+  margin-top: 14px;
+  border-radius: 16px;
+  background: var(--bg);
+  padding: 16px 14px 14px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.ob-dock-backdrop-lines {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: -24px;
+}
+
+.ob-dock-backdrop-lines span {
+  display: block;
+  height: 12px;
+  border-radius: 7px;
+  background: linear-gradient(90deg, rgba(10, 132, 255, 0.45), rgba(52, 199, 89, 0.42), rgba(255, 149, 0, 0.42));
+}
+
+.ob-dock-backdrop-lines span:nth-child(2) {
+  width: 82%;
+}
+
+.ob-dock-pill {
+  position: relative;
+  z-index: 1;
+  width: 248px;
+  max-width: 100%;
+  padding: 5px;
+  border-radius: 999px;
+  background: var(--dock-bg);
+  background-image: var(--dock-sheen);
+  backdrop-filter: saturate(145%) blur(var(--dock-blur, 5px));
+  -webkit-backdrop-filter: saturate(145%) blur(var(--dock-blur, 5px));
+  border: 1px solid var(--dock-border);
+  box-shadow: var(--dock-shadow);
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 5px;
+  transition: background-color 0.22s ease, backdrop-filter 0.22s ease, border-color 0.22s ease;
+}
+
+.ob-dock-pill-item {
+  border-radius: 999px;
+  padding: 7px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  color: var(--dock-item);
+}
+
+.ob-dock-pill-item.active {
+  background: var(--dock-pill-bg);
+  border: 0.5px solid var(--dock-pill-border);
+  color: var(--dock-item-active);
+}
+
+.ob-dock-pill-item svg {
+  width: 22px;
+  height: 22px;
+}
+
+.ob-dock-txt {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.1;
 }
 
 .ob-view-pills {
@@ -3486,8 +3637,8 @@ body:has(.onboarding-overlay.open) .bottom-nav-wrap {
 .demo-compare-divider {
   width: 1px;
   align-self: stretch;
-  background: var(--separator);
-  margin: 4px 0;
+  background: rgba(128, 128, 136, 0.28);
+  margin: 2px 0;
 }
 
 .demo-side {
@@ -4390,15 +4541,193 @@ body:has(.onboarding-overlay.open) .bottom-nav-wrap {
 /* =========================================================
    КАЛЬКУЛЯТОР ОЦЕНОК
    ========================================================= */
-.calc-subject-strip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.calc-dropdown {
+  position: relative;
+  z-index: 15;
 }
 
-.calc-subject-strip .req-chip.active {
-  background: var(--accent);
-  color: #fff;
+.calc-dropdown.compact {
+  z-index: 16;
+}
+
+.calc-dropdown-btn {
+  width: 100%;
+  border: none;
+  border-radius: 18px;
+  background: var(--surface-solid);
+  color: var(--text);
+  padding: 12px 15px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  transition: transform 0.14s ease, background-color 0.16s ease;
+}
+
+.calc-dropdown-btn:active,
+.calc-sort-trigger:active {
+  transform: scale(0.985);
+}
+
+.calc-dropdown-kicker {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.calc-dropdown-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent);
+  min-width: 0;
+}
+
+.calc-dropdown-chev {
+  font-size: 14px;
+  line-height: 1;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  display: inline-block;
+  transform: translateY(-1px);
+}
+
+.calc-dropdown.open .calc-dropdown-chev {
+  transform: translateY(1px) rotate(180deg);
+}
+
+.calc-sort-trigger {
+  border: none;
+  border-radius: 10px;
+  background: var(--subtle-bg);
+  color: var(--text);
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: transform 0.14s ease;
+}
+
+.calc-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  max-height: 290px;
+  overflow-y: auto;
+  border-radius: 18px;
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.18);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-6px) scale(0.97);
+  transform-origin: top center;
+  transition: opacity 0.18s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.18s ease;
+}
+
+.calc-dropdown-menu.right {
+  left: auto;
+  right: 0;
+  min-width: 215px;
+  transform-origin: top right;
+}
+
+.calc-dropdown.open .calc-dropdown-menu {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0) scale(1);
+}
+
+.calc-dropdown-divider {
+  height: 1px;
+  background: rgba(128, 128, 136, 0.2);
+  margin: 4px 8px;
+}
+
+.calc-dropdown-item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  border-radius: 12px;
+  padding: 9px 11px;
+  font-size: 14px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.14s ease;
+}
+
+.calc-dropdown-item:hover,
+.calc-dropdown-item:active {
+  background: var(--subtle-bg);
+}
+
+.calc-dropdown-item.active {
+  color: var(--accent);
+  font-weight: 700;
+  background: var(--accent-soft);
+}
+
+.calc-dropdown-item-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.calc-dropdown-item-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.calc-dropdown-count {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  background: var(--subtle-bg);
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.calc-dropdown-check {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--accent);
+}
+
+.calc-all-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.calc-all-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
 }
 
 .calc-summary-card,
@@ -4419,6 +4748,37 @@ body:has(.onboarding-overlay.open) .bottom-nav-wrap {
   font-size: 13px;
   font-weight: 600;
   color: var(--muted);
+}
+
+.calc-summary-label-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.calc-sync-pill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--subtle-bg);
+  color: var(--muted);
+}
+
+.calc-sync-pill.ok {
+  background: rgba(52, 199, 89, 0.14);
+  color: var(--green);
+}
+
+.calc-sync-pill.busy {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.calc-sync-pill.warn {
+  background: rgba(255, 149, 0, 0.16);
+  color: var(--orange);
 }
 
 .calc-summary-value {
@@ -4484,7 +4844,7 @@ body:has(.onboarding-overlay.open) .bottom-nav-wrap {
   gap: 8px;
   margin-top: 12px;
   padding-top: 10px;
-  border-top: 0.5px solid var(--separator);
+  border-top: 0.5px solid var(--border, rgba(128, 128, 136, 0.24));
   font-size: 12px;
   color: var(--muted);
 }
@@ -4928,7 +5288,7 @@ body:has(.onboarding-overlay.open) .bottom-nav-wrap {
   align-items: center;
   gap: 5px;
   padding: 7px 8px 6px;
-  border-bottom: 1px solid var(--separator);
+  border-bottom: 1px solid var(--border, rgba(128, 128, 136, 0.24));
   font-size: 9px;
 }
 
@@ -4993,7 +5353,7 @@ body:has(.onboarding-overlay.open) .bottom-nav-wrap {
   align-items: center;
   gap: 5px;
   padding: 6px 8px 8px;
-  border-top: 1px solid var(--separator);
+  border-top: 1px solid var(--border, rgba(128, 128, 136, 0.24));
   background: var(--surface-solid);
 }
 

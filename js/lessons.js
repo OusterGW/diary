@@ -63,13 +63,17 @@ function initDaysBar() {
   initDaySwipeGestures();
 }
 
-function stepDay(delta) {
+function getTargetDayByDelta(delta) {
   const len = DAYS.length;
-  if (!len) return;
+  if (!len) return null;
   const curIdx = DAYS.findIndex(d => d.id === selectedDay);
   const baseIdx = curIdx >= 0 ? curIdx : 0;
   const nextIdx = ((baseIdx + delta) % len + len) % len;
-  const nextDay = DAYS[nextIdx];
+  return DAYS[nextIdx] || null;
+}
+
+function stepDay(delta) {
+  const nextDay = getTargetDayByDelta(delta);
   if (!nextDay || nextDay.id === selectedDay) return;
   selectDay(nextDay.id, delta > 0 ? 'day-slide-next' : 'day-slide-prev');
 }
@@ -87,21 +91,80 @@ function initDaySwipeGestures() {
   let lastDx = 0;
   let lastDy = 0;
   let startTime = 0;
+  let previewEl = null;
+  let swipeBadgeEl = null;
+  let previewDir = 0;
+  let previewDayId = null;
+  let swipeFinishTimer = null;
+  const SWIPE_PANEL_GAP = 144;
+  const SWIPE_BADGE_SIZE = 38;
+
+  const removePreviewEl = () => {
+    if (previewEl) {
+      previewEl.remove?.();
+      previewEl = null;
+    }
+    if (swipeBadgeEl) {
+      swipeBadgeEl.remove?.();
+      swipeBadgeEl = null;
+    }
+    previewDir = 0;
+    previewDayId = null;
+  };
+
+  const getBadgeArrowSvg = (dir) => {
+    // dir > 0: свайп влево -> переход на следующий день справа (стрелка →)
+    // dir < 0: свайп вправо -> переход на предыдущий день слева (стрелка ←)
+    return dir > 0
+      ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>'
+      : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>';
+  };
+
+  const positionSwipeBadge = (dragX, wrapW, dir, animateEase = '', targetScale = null, targetOpacity = null) => {
+    if (!swipeBadgeEl) return;
+    const gapCenterX = dir > 0
+      ? (wrapW + dragX + SWIPE_PANEL_GAP / 2)
+      : (dragX - SWIPE_PANEL_GAP / 2);
+    const leftX = gapCenterX - SWIPE_BADGE_SIZE / 2;
+    const rawProg = Math.min(1, Math.abs(dragX) / 96);
+    const scale = targetScale !== null ? targetScale : (0.34 + rawProg * 0.78);
+    const opacity = targetOpacity !== null ? targetOpacity : (0.28 + rawProg * 0.72);
+    swipeBadgeEl.classList.toggle('ready', Math.abs(dragX) >= 48);
+    swipeBadgeEl.style.transition = animateEase || 'none';
+    swipeBadgeEl.style.opacity = String(opacity);
+    swipeBadgeEl.style.transform = `translate3d(${leftX}px, 0, 0) scale(${scale.toFixed(3)})`;
+  };
 
   const resetListDrag = (animateBack) => {
     const list = document.getElementById('lessonsList');
-    if (!list) return;
+    if (!list) {
+      removePreviewEl();
+      return;
+    }
+    const wrap = document.getElementById('lessonsSwipeWrap');
+    const wrapW = Math.max(260, wrap?.getBoundingClientRect?.().width || window.innerWidth || 360);
     if (animateBack) {
-      list.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease';
+      const ease = 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)';
+      list.style.transition = ease;
       list.style.transform = '';
       list.style.opacity = '';
+      if (previewEl) {
+        previewEl.style.transition = ease;
+        const offX = previewDir > 0 ? (wrapW + SWIPE_PANEL_GAP) : -(wrapW + SWIPE_PANEL_GAP);
+        previewEl.style.transform = `translate3d(${offX}px, 0, 0)`;
+      }
+      positionSwipeBadge(0, wrapW, previewDir || 1, `${ease}, opacity 0.22s ease`, 0.3, 0);
       setTimeout(() => {
-        if (!tracking) list.style.removeProperty('transition');
-      }, 230);
+        if (!tracking) {
+          list.style.removeProperty('transition');
+          removePreviewEl();
+        }
+      }, 250);
     } else {
       list.style.removeProperty('transition');
       list.style.transform = '';
       list.style.opacity = '';
+      removePreviewEl();
     }
   };
 
@@ -116,6 +179,8 @@ function initDaySwipeGestures() {
       tracking = false;
       return;
     }
+    clearTimeout(swipeFinishTimer);
+    removePreviewEl();
     const t = e.touches[0];
     tracking = true;
     lockedAxis = null;
@@ -147,12 +212,40 @@ function initDaySwipeGestures() {
 
     if (lockedAxis === 'x') {
       const list = document.getElementById('lessonsList');
-      if (list) {
-        const damped = Math.max(-110, Math.min(110, dx * 0.55));
-        list.style.transition = 'none';
-        list.style.transform = `translate3d(${damped}px, 0, 0)`;
-        list.style.opacity = String(Math.max(0.55, 1 - Math.abs(damped) / 280));
+      const wrap = document.getElementById('lessonsSwipeWrap');
+      if (!list) return;
+      const wrapW = Math.max(260, wrap?.getBoundingClientRect?.().width || window.innerWidth || 360);
+      const dragX = Math.max(-wrapW, Math.min(wrapW, dx));
+      const dir = dx < 0 ? 1 : -1;
+
+      if (wrap && (previewDir !== dir || !previewEl)) {
+        removePreviewEl();
+        const targetDay = getTargetDayByDelta(dir);
+        if (targetDay && typeof document.createElement === 'function') {
+          previewDir = dir;
+          previewDayId = targetDay.id;
+          previewEl = document.createElement('div');
+          previewEl.className = 'lesson-list lessons-swipe-preview';
+          previewEl.setAttribute('aria-hidden', 'true');
+          previewEl.innerHTML = renderLessonsHtmlForDay(previewDayId, new Date(), true);
+          wrap.appendChild(previewEl);
+
+          swipeBadgeEl = document.createElement('div');
+          swipeBadgeEl.className = 'lessons-swipe-badge';
+          swipeBadgeEl.setAttribute('aria-hidden', 'true');
+          swipeBadgeEl.innerHTML = getBadgeArrowSvg(dir);
+          wrap.appendChild(swipeBadgeEl);
+        }
       }
+
+      list.style.transition = 'none';
+      list.style.transform = `translate3d(${dragX}px, 0, 0)`;
+      if (previewEl) {
+        const baseOff = dir > 0 ? (wrapW + SWIPE_PANEL_GAP) : -(wrapW + SWIPE_PANEL_GAP);
+        previewEl.style.transition = 'none';
+        previewEl.style.transform = `translate3d(${baseOff + dragX}px, 0, 0)`;
+      }
+      positionSwipeBadge(dragX, wrapW, dir);
     }
   }, { passive: true });
 
@@ -172,9 +265,40 @@ function initDaySwipeGestures() {
       && (Math.abs(dx) >= 48 || (Math.abs(dx) >= 28 && elapsed < 260))
       && Math.abs(dx) > Math.abs(dy) * 1.25;
 
-    resetListDrag(!triggered);
-    if (triggered) {
+    if (triggered && previewEl && previewDayId) {
+      const list = document.getElementById('lessonsList');
+      const wrap = document.getElementById('lessonsSwipeWrap');
+      const wrapW = Math.max(260, wrap?.getBoundingClientRect?.().width || window.innerWidth || 360);
+      const outX = previewDir > 0 ? -(wrapW + SWIPE_PANEL_GAP) : (wrapW + SWIPE_PANEL_GAP);
+      const ease = 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)';
+      if (list) {
+        list.style.transition = ease;
+        list.style.transform = `translate3d(${outX}px, 0, 0)`;
+      }
+      previewEl.style.transition = ease;
+      previewEl.style.transform = 'translate3d(0, 0, 0)';
+      positionSwipeBadge(outX, wrapW, previewDir, `${ease}, opacity 0.22s ease`, 1.18, 0.9);
+      const nextId = previewDayId;
+      selectedDay = nextId;
+      updateDaysUI();
+      clearTimeout(swipeFinishTimer);
+      swipeFinishTimer = setTimeout(() => {
+        if (list) {
+          list.classList.add('swipe-settling');
+          list.style.removeProperty('transition');
+          list.style.transform = '';
+        }
+        renderLessons();
+        removePreviewEl();
+        if (list) {
+          setTimeout(() => list.classList.remove('swipe-settling'), 120);
+        }
+      }, 240);
+    } else if (triggered) {
+      resetListDrag(false);
       stepDay(dx < 0 ? 1 : -1);
+    } else {
+      resetListDrag(true);
     }
     setTimeout(() => { suppressNextClick = false; }, 60);
   };
@@ -359,31 +483,25 @@ async function loadHwData(silent = false) {
   }
 }
 
-function renderLessons() {
-  startLiveLessonClock();
-  const list = document.getElementById('lessonsList');
+function renderLessonsHtmlForDay(dayId, nowDate = new Date(), allowEmptyAction = true) {
   const dayLessons = lessonsCache
-    .filter(l => l.day_of_week === selectedDay)
+    .filter(l => l.day_of_week === dayId)
     .sort((a, b) => a.lesson_number - b.lesson_number || a.id - b.id);
 
-  const nowDate = new Date();
-  lastLiveLessonSig = getTodayLiveSignature(nowDate);
-
   if (!dayLessons.length) {
-    list.innerHTML = `
+    return `
       <div class="empty">
         <div>На этот день уроков пока нет</div>
-        ${isAdmin() ? `<button class="btn sm" onclick="openLessonModal(null)">${ICON.plus}<span>Добавить урок</span></button>` : ''}
+        ${allowEmptyAction && isAdmin() ? `<button class="btn sm" onclick="openLessonModal(null)">${ICON.plus}<span>Добавить урок</span></button>` : ''}
       </div>
     `;
-    return;
   }
 
-  const adminMode = isAdmin();
+  const adminMode = allowEmptyAction && isAdmin();
 
-  list.innerHTML = dayLessons.map(l => {
+  return dayLessons.map(l => {
     if (isWindowLesson(l)) {
-      const canOpen = adminMode || Boolean(l.homework);
+      const canOpen = adminMode;
       return `
         <div class="lesson-card window ${canOpen ? '' : 'static-card'}"
              data-lesson-id="${l.id}"
@@ -395,7 +513,6 @@ function renderLessons() {
               <div class="lesson-title"><span>Нет урока</span></div>
               ${l.lesson_time ? `<span class="lesson-time-right">${esc(l.lesson_time)}</span>` : ''}
             </div>
-            ${l.homework ? `<div class="lesson-preview">${esc(l.homework)}</div>` : ''}
           </div>
           ${adminMode ? `<div class="drag-handle" title="Потяните, чтобы поменять номер">${ICON.grip}</div>` : ''}
         </div>
@@ -436,8 +553,16 @@ function renderLessons() {
       </div>
     `;
   }).join('');
+}
 
-  if (adminMode) attachDragHandlers();
+function renderLessons() {
+  startLiveLessonClock();
+  const list = document.getElementById('lessonsList');
+  if (!list) return;
+  const nowDate = new Date();
+  lastLiveLessonSig = getTodayLiveSignature(nowDate);
+  list.innerHTML = renderLessonsHtmlForDay(selectedDay, nowDate, true);
+  if (isAdmin()) attachDragHandlers();
 }
 
 // --- Перетаскивание уроков ---
@@ -911,6 +1036,7 @@ function switchEditorType(type) {
   document.getElementById('edTypeWindow')?.classList.toggle('active', isWin);
 
   document.getElementById('subjFieldWrap')?.classList.toggle('hidden', isWin);
+  document.getElementById('hwFieldWrap')?.classList.toggle('hidden', isWin);
   document.getElementById('cancelFieldWrap')?.classList.toggle('hidden', isWin);
   document.getElementById('silentHwWrap')?.classList.toggle('hidden', isWin);
   document.getElementById('photosFieldWrap')?.classList.toggle('hidden', isWin);
@@ -918,8 +1044,8 @@ function switchEditorType(type) {
 
   const hwLabel = document.getElementById('hwLabel');
   const hwInput = document.getElementById('edHw');
-  if (hwLabel) hwLabel.textContent = isWin ? 'Комментарий (необязательно)' : 'Домашнее задание';
-  if (hwInput) hwInput.placeholder = isWin ? 'Например: свободный урок' : 'Что задали...';
+  if (hwLabel) hwLabel.textContent = 'Домашнее задание';
+  if (hwInput) hwInput.placeholder = 'Что задали...';
 
   if (!isWin) {
     const subjInput = document.getElementById('edSubj');
@@ -1100,7 +1226,7 @@ function openLessonModal(lessonId) {
 
       <div id="autoMetaPreview" class="auto-meta"></div>
 
-      <div class="field">
+      <div id="hwFieldWrap" class="field">
         <label id="hwLabel">Домашнее задание</label>
         <textarea id="edHw" placeholder="Что задали...">${l ? esc(l.homework) : ''}</textarea>
       </div>
@@ -1150,18 +1276,18 @@ function openLessonModal(lessonId) {
       ` : ''}
 
       <div class="row" style="justify-content: space-between; margin-top:4px;">
-        ${l ? `<button class="btn danger sm" onclick="deleteLesson(${l.id})">${ICON.trash}<span>Удалить</span></button>` : '<span></span>'}
+        ${l ? `<button type="button" class="btn danger sm" onclick="deleteLesson(${l.id})">${ICON.trash}<span>Удалить</span></button>` : '<span></span>'}
         <div class="row" style="gap:6px;">
-          <button class="btn secondary sm" onclick="closeModal()">Отмена</button>
-          <button id="saveLessonBtn" class="btn sm" onclick="saveLesson(${idArg})">Сохранить</button>
+          <button type="button" class="btn secondary sm" onclick="closeModal()">Отмена</button>
+          <button type="button" id="saveLessonBtn" class="btn sm" onclick="saveLesson(${idArg})">Сохранить</button>
         </div>
       </div>
     </div>
   `;
 
   const subjInput = document.getElementById('edSubj');
-  subjInput.addEventListener('input', updateAutoMetaPreview);
-  subjInput.addEventListener('change', updateAutoMetaPreview);
+  subjInput?.addEventListener('input', updateAutoMetaPreview);
+  subjInput?.addEventListener('change', updateAutoMetaPreview);
 
   switchEditorType(editorType);
   renderEditingPhotos();
@@ -1252,7 +1378,7 @@ async function saveLesson(lessonId) {
       subject: 'Нет урока',
       teacher: '',
       lesson_time,
-      homework,
+      homework: '',
       is_cancelled: false,
       photo_urls: [],
       attachments: []
@@ -1321,33 +1447,54 @@ async function saveLesson(lessonId) {
     const cancelChanged = Boolean(existing?.is_cancelled) !== Boolean(payload.is_cancelled);
 
     let savedLessonId = lessonId;
+    let savedRow = null;
     if (lessonId) {
-      const { error } = await db.from('lessons').update(payload).eq('id', lessonId);
+      const { data: updatedRows, error } = await db.from('lessons').update(payload).eq('id', lessonId).select('*');
       if (error) throw error;
+      savedRow = Array.isArray(updatedRows) ? updatedRows[0] : updatedRows;
+      if (!savedRow) {
+        // Фолбэк на случай если select после update ограничен политикой, но строка обновилась
+        savedRow = { ...(existing || {}), ...payload, id: lessonId };
+      }
     } else {
-      const { data: inserted, error } = await db.from('lessons').insert([payload]).select('id').single();
+      const { data: inserted, error } = await db.from('lessons').insert([payload]).select('*').single();
       if (error) throw error;
+      savedRow = inserted || { ...payload };
       savedLessonId = inserted?.id || null;
+    }
+
+    if (savedRow) {
+      const idx = lessonsCache.findIndex(x => x.id === savedRow.id);
+      if (idx >= 0) lessonsCache[idx] = { ...lessonsCache[idx], ...savedRow };
+      else lessonsCache.push(savedRow);
+      renderLessons();
     }
 
     closeModal();
     await loadHwData();
-    if (savedLessonId) {
+    if (isWindowLesson(payload)) {
+      showToast('Окно сохранено');
+    } else if (savedLessonId) {
       if (hasNewContent && hwChanged) {
         if (silentHw) {
           showToast('ДЗ сохранено бесшумно');
         } else if (typeof triggerLessonHwPush === 'function') {
           triggerLessonHwPush(savedLessonId, hadHwBefore);
         }
+      } else if (!hasNewContent || !hwChanged) {
+        showToast('Сохранено');
       }
       if (cancelChanged && !silentHw && typeof triggerLessonCancelPush === 'function') {
         triggerLessonCancelPush(savedLessonId);
       }
     }
   } catch (err) {
-    msg.textContent = err.message;
-    btn.disabled = false;
-    btn.textContent = 'Сохранить';
+    if (msg) msg.textContent = err.message;
+    if (typeof showToast === 'function') showToast('Ошибка: ' + (err?.message || 'не удалось сохранить'));
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Сохранить';
+    }
   }
 }
 
