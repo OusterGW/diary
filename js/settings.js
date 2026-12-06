@@ -81,10 +81,6 @@ function toggleAllAnimations(enabled) {
   showToast(enabled ? 'Все анимации включены' : 'Все анимации отключены');
 }
 
-function isBrowserNotifEnabled() {
-  return localStorage.getItem('diary_push_enabled') !== 'false';
-}
-
 function renderSettingsPage() {
   const container = document.getElementById('settingsContent');
   if (!container) return;
@@ -95,7 +91,13 @@ function renderSettingsPage() {
   const supported = typeof supportsWebPush === 'function' && supportsWebPush();
   const iosNeedPwa = typeof isIosDevice === 'function' && isIosDevice() && typeof isStandalonePwa === 'function' && !isStandalonePwa();
   const perm = supported ? Notification.permission : 'unsupported';
-  const pushOn = supported && perm === 'granted' && isBrowserNotifEnabled();
+  const pushEnabledPref = typeof isBrowserNotifEnabled === 'function'
+    ? isBrowserNotifEnabled()
+    : (localStorage.getItem('diary_push_enabled') !== 'false');
+  const pushOn = supported && perm === 'granted' && pushEnabledPref;
+  const offInfo = typeof getNotificationOffInfo === 'function'
+    ? getNotificationOffInfo()
+    : { off: !pushOn, reason: perm, title: 'Уведомления выключены', text: 'Вы можете пропустить добавление нового ДЗ и решение запросов.', canEnableDirect: !iosNeedPwa && supported && perm !== 'denied' };
 
   let pushHint = 'Уведомления о новом ДЗ и изменениях в расписании';
   let pushActionHtml = '';
@@ -118,7 +120,21 @@ function renderSettingsPage() {
     `;
   }
 
+  const warningBannerHtml = offInfo.off ? `
+    <div class="settings-warning-banner" role="alert">
+      <div class="settings-warning-icon">${ICON.bell}</div>
+      <div class="settings-warning-body">
+        <div class="settings-warning-title">${esc(offInfo.title || 'Уведомления выключены')}</div>
+        <div class="settings-warning-text">${esc(offInfo.text || 'Вы можете пропустить добавление нового ДЗ и решение запросов.')}</div>
+      </div>
+      ${offInfo.canEnableDirect
+        ? `<button type="button" class="btn sm" style="white-space:nowrap;flex-shrink:0;" onclick="toggleSettingsPush(true)">Включить</button>`
+        : ''}
+    </div>
+  ` : '';
+
   container.innerHTML = `
+    ${warningBannerHtml}
     <div class="settings-section-title">Уведомления</div>
     <div class="settings-card">
       <div class="settings-row">
@@ -183,23 +199,29 @@ async function toggleSettingsPush(enable) {
         permission = await Notification.requestPermission();
       }
       if (permission !== 'granted') {
-        localStorage.setItem('diary_push_enabled', 'false');
+        if (typeof setBrowserNotifPref === 'function') setBrowserNotifPref(false);
+        else localStorage.setItem('diary_push_enabled', 'false');
         showToast('Разрешение на уведомления не выдано');
+        if (typeof updateNotificationWarningBadges === 'function') updateNotificationWarningBadges();
         renderSettingsPage();
         return;
       }
 
-      localStorage.setItem('diary_push_enabled', 'true');
+      if (typeof setBrowserNotifPref === 'function') setBrowserNotifPref(true);
+      else localStorage.setItem('diary_push_enabled', 'true');
       const ok = await subscribeDeviceToPush();
       showToast(ok ? 'Push-уведомления включены' : 'Разрешение выдано, но подписка не завершена');
     } else {
-      localStorage.setItem('diary_push_enabled', 'false');
+      if (typeof setBrowserNotifPref === 'function') setBrowserNotifPref(false);
+      else localStorage.setItem('diary_push_enabled', 'false');
       await unsubscribeDeviceFromPush(true);
       showToast('Push-уведомления отключены');
     }
   } catch (err) {
     showToast('Ошибка: ' + (err?.message || 'не удалось изменить'));
   } finally {
+    if (typeof updateNotificationWarningBadges === 'function') updateNotificationWarningBadges();
+    if (typeof renderRequestsBanner === 'function') renderRequestsBanner();
     renderSettingsPage();
   }
 }

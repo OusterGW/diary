@@ -45,18 +45,139 @@ function getFileExtLabel(filename = '') {
   return parts.pop().toUpperCase().slice(0, 4);
 }
 
+let daySwipeInitialized = false;
+
 function initDaysBar() {
-  if (daysInitialized) return;
-  const bar = document.getElementById('daysBar');
-  DAYS.forEach(d => {
-    const btn = document.createElement('button');
-    btn.className = 'day-btn';
-    btn.dataset.day = d.id;
-    btn.innerHTML = `<span class="day-label">${d.short}</span><span class="day-req-dot hidden"></span>`;
-    btn.onclick = () => selectDay(d.id);
-    bar.appendChild(btn);
-  });
-  daysInitialized = true;
+  if (!daysInitialized) {
+    const bar = document.getElementById('daysBar');
+    DAYS.forEach(d => {
+      const btn = document.createElement('button');
+      btn.className = 'day-btn';
+      btn.dataset.day = d.id;
+      btn.innerHTML = `<span class="day-label">${d.short}</span><span class="day-req-dot hidden"></span>`;
+      btn.onclick = () => selectDay(d.id);
+      bar.appendChild(btn);
+    });
+    daysInitialized = true;
+  }
+  initDaySwipeGestures();
+}
+
+function stepDay(delta) {
+  const len = DAYS.length;
+  if (!len) return;
+  const curIdx = DAYS.findIndex(d => d.id === selectedDay);
+  const baseIdx = curIdx >= 0 ? curIdx : 0;
+  const nextIdx = ((baseIdx + delta) % len + len) % len;
+  const nextDay = DAYS[nextIdx];
+  if (!nextDay || nextDay.id === selectedDay) return;
+  selectDay(nextDay.id, delta > 0 ? 'day-slide-next' : 'day-slide-prev');
+}
+
+function initDaySwipeGestures() {
+  if (daySwipeInitialized) return;
+  const pageHw = document.getElementById('pageHw');
+  if (!pageHw) return;
+  daySwipeInitialized = true;
+
+  let tracking = false;
+  let lockedAxis = null;
+  let startX = 0;
+  let startY = 0;
+  let lastDx = 0;
+  let lastDy = 0;
+  let startTime = 0;
+
+  const resetListDrag = (animateBack) => {
+    const list = document.getElementById('lessonsList');
+    if (!list) return;
+    if (animateBack) {
+      list.style.transition = 'transform 0.18s cubic-bezier(0.25, 0.1, 0.25, 1)';
+      list.style.transform = '';
+      setTimeout(() => {
+        if (!tracking) list.style.removeProperty('transition');
+      }, 190);
+    } else {
+      list.style.removeProperty('transition');
+      list.style.transform = '';
+    }
+  };
+
+  pageHw.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1) { tracking = false; return; }
+    if (document.querySelector('.modal-backdrop.open, .slide-screen.open, .lightbox.open, .top-menu.open, .lesson-card.dragging')) {
+      tracking = false;
+      return;
+    }
+    const target = e.target;
+    if (target.closest('.days-bar, .drag-handle, button, a, input, textarea, select')) {
+      tracking = false;
+      return;
+    }
+    const t = e.touches[0];
+    tracking = true;
+    lockedAxis = null;
+    startX = t.clientX;
+    startY = t.clientY;
+    lastDx = 0;
+    lastDy = 0;
+    startTime = Date.now();
+  }, { passive: true });
+
+  pageHw.addEventListener('touchmove', (e) => {
+    if (!tracking || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - startX;
+    const dy = t.clientY - startY;
+    lastDx = dx;
+    lastDy = dy;
+
+    if (!lockedAxis) {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      if (Math.abs(dy) > Math.abs(dx) * 1.1) {
+        lockedAxis = 'y';
+        tracking = false;
+        return;
+      }
+      lockedAxis = 'x';
+      suppressNextClick = true;
+    }
+
+    if (lockedAxis === 'x') {
+      const list = document.getElementById('lessonsList');
+      if (list) {
+        const damped = Math.max(-68, Math.min(68, dx * 0.35));
+        list.style.transition = 'none';
+        list.style.transform = `translate3d(${damped}px, 0, 0)`;
+      }
+    }
+  }, { passive: true });
+
+  const finishSwipe = (cancelled) => {
+    if (!tracking && lockedAxis !== 'x') return;
+    const wasHorizontal = lockedAxis === 'x';
+    const dx = lastDx;
+    const dy = lastDy;
+    const elapsed = Date.now() - startTime;
+
+    tracking = false;
+    lockedAxis = null;
+
+    if (!wasHorizontal) return;
+
+    const triggered = !cancelled
+      && (Math.abs(dx) >= 48 || (Math.abs(dx) >= 28 && elapsed < 260))
+      && Math.abs(dx) > Math.abs(dy) * 1.25;
+
+    resetListDrag(!triggered);
+    if (triggered) {
+      stepDay(dx < 0 ? 1 : -1);
+    }
+    setTimeout(() => { suppressNextClick = false; }, 60);
+  };
+
+  pageHw.addEventListener('touchend', () => finishSwipe(false), { passive: true });
+  pageHw.addEventListener('touchcancel', () => finishSwipe(true), { passive: true });
 }
 
 function updateDaysUI() {
@@ -68,9 +189,9 @@ function updateDaysUI() {
   if (typeof renderDayIndicators === 'function') renderDayIndicators();
 }
 
-function selectDay(dayId) {
+function selectDay(dayId, dirOverride = null) {
   if (selectedDay === dayId) return;
-  const dirClass = dayId > selectedDay ? 'day-slide-next' : 'day-slide-prev';
+  const dirClass = dirOverride || (dayId > selectedDay ? 'day-slide-next' : 'day-slide-prev');
   selectedDay = dayId;
   updateDaysUI();
   renderLessons();

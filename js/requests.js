@@ -12,7 +12,10 @@ const notifiedHwEventKeys = new Set();
 
 const HW_POLL_INTERVAL_MS = 20000;
 const BROWSER_NOTIF_PREF_KEY = 'diary_browser_notif_enabled';
+const PUSH_PREF_KEY = 'diary_push_enabled';
 const NOTIF_PROMPT_SKIP_KEY = 'diary_notif_prompt_skipped';
+const NOTIF_FIRST_PROMPT_KEY = 'diary_notif_first_prompt_seen';
+const NOTIF_WARNING_SHOWN_KEY = 'diary_notif_warning_shown';
 
 const HW_REQUEST_STATUSES = {
   pending: { label: 'Новый', badgeClass: 'orange' },
@@ -66,32 +69,135 @@ function getActiveRequestsForDay(dayOfWeek) {
   return hwRequestsCache.filter(r => r.day_of_week === Number(dayOfWeek) && isActiveReqStatus(r.status));
 }
 
+function setBrowserNotifPref(enabled) {
+  try {
+    localStorage.setItem(BROWSER_NOTIF_PREF_KEY, enabled ? '1' : '0');
+    localStorage.setItem(PUSH_PREF_KEY, enabled ? 'true' : 'false');
+  } catch (e) {}
+}
+
 function isBrowserNotifEnabled() {
   if (!('Notification' in window)) return false;
   if (Notification.permission !== 'granted') return false;
-  return localStorage.getItem(BROWSER_NOTIF_PREF_KEY) !== '0';
+  try {
+    if (localStorage.getItem(BROWSER_NOTIF_PREF_KEY) === '0') return false;
+    if (localStorage.getItem(PUSH_PREF_KEY) === 'false') return false;
+  } catch (e) {}
+  return true;
+}
+
+function getNotificationOffInfo() {
+  const iosNeedPwa = typeof isIosDevice === 'function'
+    && isIosDevice()
+    && typeof isStandalonePwa === 'function'
+    && !isStandalonePwa();
+
+  if (iosNeedPwa) {
+    return {
+      off: true,
+      reason: 'ios-pwa',
+      title: 'Уведомления выключены',
+      text: 'На iPhone откройте Diary с экрана «Домой», чтобы получать уведомления о новом ДЗ и ответах на запросы.',
+      canEnableDirect: false
+    };
+  }
+  if (!('Notification' in window)) {
+    return {
+      off: true,
+      reason: 'unsupported',
+      title: 'Уведомления недоступны',
+      text: 'Этот браузер не поддерживает уведомления — проверяйте новое ДЗ и запросы вручную.',
+      canEnableDirect: false
+    };
+  }
+
+  const perm = Notification.permission;
+  if (perm === 'denied') {
+    return {
+      off: true,
+      reason: 'denied',
+      title: 'Уведомления заблокированы',
+      text: 'Уведомления запрещены в настройках браузера — вы можете пропустить добавление нового ДЗ и решение запросов.',
+      canEnableDirect: false
+    };
+  }
+
+  let pausedInApp = false;
+  try {
+    pausedInApp = localStorage.getItem(BROWSER_NOTIF_PREF_KEY) === '0'
+      || localStorage.getItem(PUSH_PREF_KEY) === 'false';
+  } catch (e) {}
+
+  if (perm === 'default') {
+    return {
+      off: true,
+      reason: 'default',
+      title: 'Уведомления выключены',
+      text: 'У вас выключены уведомления — вы можете пропустить добавление нового ДЗ и решение запросов.',
+      canEnableDirect: true
+    };
+  }
+
+  if (pausedInApp) {
+    return {
+      off: true,
+      reason: 'disabled',
+      title: 'Уведомления выключены',
+      text: 'Вы отключили уведомления в приложении — новые задания и обновления по запросам не будут приходить.',
+      canEnableDirect: true
+    };
+  }
+
+  return { off: false, reason: null, title: '', text: '', canEnableDirect: false };
+}
+
+function shouldShowNotificationBadges() {
+  const info = getNotificationOffInfo();
+  if (!info.off) return false;
+  try {
+    return localStorage.getItem(NOTIF_WARNING_SHOWN_KEY) === '1'
+      || info.reason === 'disabled'
+      || info.reason === 'denied';
+  } catch (e) {
+    return true;
+  }
+}
+
+function updateNotificationWarningBadges() {
+  const show = shouldShowNotificationBadges();
+  const menuDot = document.getElementById('menuNotifDot');
+  const settingsBadge = document.getElementById('menuSettingsBadge');
+  if (menuDot) menuDot.classList.toggle('hidden', !show);
+  if (settingsBadge) settingsBadge.classList.toggle('hidden', !show);
 }
 
 async function requestBrowserNotifPermission() {
   if (!('Notification' in window)) {
     showToast('Этот браузер не поддерживает уведомления');
-    return;
+    return false;
   }
   try {
     const perm = await Notification.requestPermission();
     if (perm === 'granted') {
-      localStorage.setItem(BROWSER_NOTIF_PREF_KEY, '1');
+      setBrowserNotifPref(true);
       if (typeof subscribeDeviceToPush === 'function') {
         await subscribeDeviceToPush().catch(() => {});
       }
       showToast('Уведомления включены');
+      updateNotificationWarningBadges();
+      renderRequestsBanner();
+      if (typeof renderSettingsPage === 'function') renderSettingsPage();
+      return true;
     } else if (perm === 'denied') {
       showToast('Уведомления запрещены в настройках браузера');
     }
+    updateNotificationWarningBadges();
     renderRequestsBanner();
+    if (typeof renderSettingsPage === 'function') renderSettingsPage();
   } catch (e) {
     showToast('Не удалось запросить разрешение на уведомления');
   }
+  return false;
 }
 
 function confirmBrowserNotifPrompt() {
@@ -100,12 +206,14 @@ function confirmBrowserNotifPrompt() {
     return;
   }
   // Вызываем requestPermission сразу в обработчике клика, чтобы iOS Safari и Chrome показали системный запрос
-  const permPromise = Notification.requestPermission();
+  const permPromise = Notification.permission === 'default'
+    ? Notification.requestPermission()
+    : Promise.resolve(Notification.permission);
   closeModal();
   permPromise
     .then(async perm => {
       if (perm === 'granted') {
-        localStorage.setItem(BROWSER_NOTIF_PREF_KEY, '1');
+        setBrowserNotifPref(true);
         if (typeof subscribeDeviceToPush === 'function') {
           await subscribeDeviceToPush().catch(() => {});
         }
@@ -113,7 +221,9 @@ function confirmBrowserNotifPrompt() {
       } else if (perm === 'denied') {
         showToast('Уведомления отключены в браузере');
       }
+      updateNotificationWarningBadges();
       renderRequestsBanner();
+      if (typeof renderSettingsPage === 'function') renderSettingsPage();
     })
     .catch(() => {});
 }
@@ -121,45 +231,114 @@ function confirmBrowserNotifPrompt() {
 function dismissBrowserNotifPrompt() {
   try {
     sessionStorage.setItem(NOTIF_PROMPT_SKIP_KEY, '1');
+    localStorage.setItem(NOTIF_FIRST_PROMPT_KEY, '1');
   } catch (e) {}
   closeModal();
+  updateNotificationWarningBadges();
+}
+
+function dismissBrowserNotifWarning(openSettings = false) {
+  try {
+    sessionStorage.setItem(NOTIF_PROMPT_SKIP_KEY, '1');
+    localStorage.setItem(NOTIF_WARNING_SHOWN_KEY, '1');
+  } catch (e) {}
+  closeModal();
+  updateNotificationWarningBadges();
+  if (openSettings && typeof switchPage === 'function') {
+    switchPage('settings');
+  }
 }
 
 function maybePromptNotificationsOnEnter() {
-  if (!('Notification' in window) || Notification.permission !== 'default') return;
+  updateNotificationWarningBadges();
+
+  const info = getNotificationOffInfo();
+  if (!info.off) {
+    try {
+      localStorage.setItem(NOTIF_FIRST_PROMPT_KEY, '1');
+      localStorage.setItem(NOTIF_WARNING_SHOWN_KEY, '1');
+    } catch (e) {}
+    return;
+  }
+
   try {
     if (sessionStorage.getItem(NOTIF_PROMPT_SKIP_KEY) === '1') return;
   } catch (e) {}
-  if (localStorage.getItem(BROWSER_NOTIF_PREF_KEY) === '0') return;
   if (document.getElementById('modalBackdrop')?.classList.contains('open')) return;
 
+  const firstPromptSeen = (() => {
+    try { return localStorage.getItem(NOTIF_FIRST_PROMPT_KEY) === '1'; } catch (e) { return false; }
+  })();
+  const warningShown = (() => {
+    try { return localStorage.getItem(NOTIF_WARNING_SHOWN_KEY) === '1'; } catch (e) { return false; }
+  })();
+
   const admin = isAdmin();
-  document.getElementById('modalContent').innerHTML = `
-    <div class="notif-prompt-hero">
-      <div class="notif-prompt-icon">${ICON.bell}</div>
-      <h3>Включить уведомления?</h3>
-      <p>${admin
-        ? 'Вы будете сразу получать уведомления, когда ученики отправят запрос на ДЗ.'
-        : 'Вы получите уведомление, как только админы добавят запрошенное ДЗ.'}</p>
-      <div class="notif-prompt-actions">
-        <button type="button" class="btn secondary" onclick="dismissBrowserNotifPrompt()">Позже</button>
-        <button type="button" class="btn" onclick="confirmBrowserNotifPrompt()">Разрешить</button>
+
+  if (!firstPromptSeen) {
+    try { localStorage.setItem(NOTIF_FIRST_PROMPT_KEY, '1'); } catch (e) {}
+    if ('Notification' in window && Notification.permission === 'default' && info.reason !== 'ios-pwa') {
+      document.getElementById('modalContent').innerHTML = `
+        <div class="notif-prompt-hero">
+          <div class="notif-prompt-icon">${ICON.bell}</div>
+          <h3>Включить уведомления?</h3>
+          <p>${admin
+            ? 'Вы будете сразу получать уведомления, когда ученики отправят запрос на ДЗ или появится новое задание.'
+            : 'Вы получите уведомление, как только админы добавят новое ДЗ или ответят на ваш запрос.'}</p>
+          <div class="notif-prompt-actions">
+            <button type="button" class="btn secondary" onclick="dismissBrowserNotifPrompt()">Позже</button>
+            <button type="button" class="btn" onclick="confirmBrowserNotifPrompt()">Разрешить</button>
+          </div>
+        </div>
+      `;
+      openModal();
+    }
+    return;
+  }
+
+  if (!warningShown) {
+    try {
+      localStorage.setItem(NOTIF_WARNING_SHOWN_KEY, '1');
+      sessionStorage.setItem(NOTIF_PROMPT_SKIP_KEY, '1');
+    } catch (e) {}
+    updateNotificationWarningBadges();
+
+    const descText = admin
+      ? 'У вас выключены уведомления — из-за этого вы можете пропустить добавление нового ДЗ и запросы от учеников.'
+      : 'У вас выключены уведомления — из-за этого вы можете пропустить добавление нового ДЗ и решение ваших запросов.';
+
+    document.getElementById('modalContent').innerHTML = `
+      <div class="notif-prompt-hero">
+        <div class="notif-prompt-icon warn">${ICON.bell}</div>
+        <h3>Уведомления выключены</h3>
+        <p>${descText}</p>
+        ${info.reason === 'ios-pwa'
+          ? '<div class="notif-prompt-hint">На iPhone нажмите «Поделиться» → «На экран «Домой»» и откройте приложение с иконки.</div>'
+          : ''}
+        <div class="notif-prompt-actions">
+          <button type="button" class="btn secondary" onclick="dismissBrowserNotifWarning(false)">Понятно</button>
+          ${info.canEnableDirect
+            ? '<button type="button" class="btn" onclick="confirmBrowserNotifPrompt()">Включить</button>'
+            : '<button type="button" class="btn" onclick="dismissBrowserNotifWarning(true)">Настройки</button>'}
+        </div>
       </div>
-    </div>
-  `;
-  openModal();
+    `;
+    openModal();
+  }
 }
 
 async function toggleBrowserNotifPref() {
-  const next = isBrowserNotifEnabled() ? '0' : '1';
-  localStorage.setItem(BROWSER_NOTIF_PREF_KEY, next);
-  if (next === '1' && typeof subscribeDeviceToPush === 'function') {
+  const next = !isBrowserNotifEnabled();
+  setBrowserNotifPref(next);
+  if (next && typeof subscribeDeviceToPush === 'function') {
     await subscribeDeviceToPush().catch(() => {});
-  } else if (next === '0' && typeof unsubscribeDeviceFromPush === 'function') {
+  } else if (!next && typeof unsubscribeDeviceFromPush === 'function') {
     await unsubscribeDeviceFromPush(false).catch(() => {});
   }
+  updateNotificationWarningBadges();
   renderRequestsBanner();
-  showToast(next === '1' ? 'Уведомления включены' : 'Уведомления приостановлены');
+  if (typeof renderSettingsPage === 'function') renderSettingsPage();
+  showToast(next ? 'Уведомления включены' : 'Уведомления приостановлены');
 }
 
 function shouldFireLocalBrowserNotification() {
@@ -689,61 +868,40 @@ function renderRequestsBanner() {
   const banner = document.getElementById('requestsBrowserBanner');
   if (!banner) return;
 
-  if (typeof isIosDevice === 'function' && isIosDevice() && typeof isStandalonePwa === 'function' && !isStandalonePwa()) {
-    banner.innerHTML = `
-      <div class="req-banner">
-        <div>
-          <div class="req-banner-text"><strong>Push-уведомления на iPhone</strong></div>
-          <div class="req-banner-sub">Нажмите «Поделиться» → «На экран «Домой»» и откройте Diary с иконки, чтобы получать уведомления при закрытом приложении.</div>
-        </div>
-      </div>
-    `;
-    return;
-  }
-
-  if (!('Notification' in window) || Notification.permission === 'denied') {
+  const info = getNotificationOffInfo();
+  if (!info.off) {
     banner.innerHTML = '';
+    banner.classList.add('hidden');
     return;
   }
 
-  if (Notification.permission === 'default') {
+  banner.classList.remove('hidden');
+
+  if (info.reason === 'ios-pwa') {
     banner.innerHTML = `
-      <div class="req-banner">
-        <div>
-          <div class="req-banner-text"><strong>Push-уведомления</strong></div>
-          <div class="req-banner-sub">${isAdmin()
-            ? 'Будут приходить о новых запросах ДЗ даже при закрытом приложении'
-            : 'Сообщат, когда админы добавят ДЗ'}</div>
+      <div class="req-banner req-banner-warn">
+        <div class="req-banner-icon">${ICON.bell}</div>
+        <div class="req-banner-body">
+          <div class="req-banner-text">Уведомления на iPhone</div>
+          <div class="req-banner-sub">Добавьте Diary на экран «Домой», чтобы получать оповещения о запросах ДЗ</div>
         </div>
-        <button type="button" class="btn sm" onclick="requestBrowserNotifPermission()">Включить</button>
       </div>
     `;
     return;
-  }
-
-  const enabled = isBrowserNotifEnabled();
-  const vapidReady = typeof isWebPushConfigured === 'function' ? isWebPushConfigured() : false;
-  const schemaMissing = typeof pushSchemaMissing !== 'undefined' && pushSchemaMissing;
-  const subscribed = typeof pushSubscribedActive !== 'undefined' && pushSubscribedActive;
-
-  let subText = enabled ? 'Оповещения приходят автоматически' : 'Сейчас отображаются только внутри приложения';
-  if (enabled) {
-    if (!vapidReady) {
-      subText = 'В браузере включены. Укажите VAPID_PUBLIC_KEY в js/config.js для push при закрытом приложении';
-    } else if (schemaMissing) {
-      subText = 'Выполните sql/push_subscriptions.sql в Supabase для push при закрытом приложении';
-    } else if (subscribed) {
-      subText = 'Активны — работают на этом устройстве даже при закрытом приложении';
-    }
   }
 
   banner.innerHTML = `
-    <div class="req-banner">
-      <div>
-        <div class="req-banner-text">Уведомления: <strong>${enabled ? 'включены' : 'выключены'}</strong></div>
-        <div class="req-banner-sub">${subText}</div>
+    <div class="req-banner req-banner-warn">
+      <div class="req-banner-icon">${ICON.bell}</div>
+      <div class="req-banner-body">
+        <div class="req-banner-text">Уведомления выключены</div>
+        <div class="req-banner-sub">${info.canEnableDirect
+          ? 'Включите их, чтобы сразу узнавать об ответах и новом ДЗ'
+          : 'Откройте настройки браузера или раздел «Настройки»'}</div>
       </div>
-      <button type="button" class="btn secondary sm" onclick="toggleBrowserNotifPref()">${enabled ? 'Выключить' : 'Включить'}</button>
+      ${info.canEnableDirect
+        ? '<button type="button" class="btn sm req-banner-btn" onclick="confirmBrowserNotifPrompt()">Включить</button>'
+        : '<button type="button" class="btn secondary sm req-banner-btn" onclick="switchPage(\'settings\')">Настройки</button>'}
     </div>
   `;
 }
@@ -762,14 +920,15 @@ function renderRequestsPage() {
   if (hwRequestsSchemaMissing) {
     if (filterBar) filterBar.classList.add('hidden');
     list.innerHTML = `
-      <div class="empty">
-        <div><strong>Таблица запросов ДЗ ещё не создана</strong></div>
+      <div class="req-empty-card">
+        <div class="req-empty-icon warn">${ICON.bell}</div>
+        <div class="req-empty-title">Таблица запросов ещё не создана</div>
         <div class="req-sql-hint">
           ${admin
             ? 'Выполните SQL-скрипт из <code>sql/homework_requests.sql</code> в Supabase SQL Editor, чтобы включить запросы и уведомления.'
             : 'Обратитесь к админу для настройки таблицы <code>homework_requests</code> в Supabase.'}
         </div>
-        <button type="button" class="btn sm" onclick="loadHwRequests(false)">Проверить снова</button>
+        <button type="button" class="btn sm req-empty-cta" onclick="loadHwRequests(false)">Проверить снова</button>
       </div>
     `;
     return;
@@ -800,12 +959,22 @@ function renderRequestsPage() {
     : baseList;
 
   if (!visible.length) {
-    const emptyText = admin
-      ? (hwRequestFilter === 'active' ? 'Нет активных запросов ДЗ' : 'Запросов ДЗ пока не было')
-      : 'Вы ещё не отправляли запросы ДЗ';
+    const emptyTitle = admin
+      ? (hwRequestFilter === 'active' ? 'Активных запросов нет' : 'Запросов пока не было')
+      : 'Запросов пока нет';
+    const emptySub = admin
+      ? (hwRequestFilter === 'active'
+          ? 'Все текущие запросы разобраны. Новые появятся здесь автоматически.'
+          : 'Когда одноклассники попросят добавить ДЗ, карточки появятся в этом списке.')
+      : 'Если задания по нужному предмету ещё нет — отправьте запрос, и админы увидят его первыми.';
     list.innerHTML = `
-      <div class="empty">
-        <div>${emptyText}</div>
+      <div class="req-empty-card">
+        <div class="req-empty-icon">${ICON.bell}</div>
+        <div class="req-empty-title">${emptyTitle}</div>
+        <div class="req-empty-sub">${emptySub}</div>
+        ${!admin || hwRequestFilter === 'all'
+          ? '<button type="button" class="btn sm req-empty-cta" onclick="openHwRequestModal()">Запросить ДЗ</button>'
+          : ''}
       </div>
     `;
     return;

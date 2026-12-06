@@ -6,8 +6,7 @@
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <meta name="theme-color" id="themeColorMeta" content="#f2f2f7" />
+  <meta name="apple-mobile-web-app-status-bar-style" id="statusBarStyleMeta" content="default" />
   <meta name="theme-color" id="themeColorMeta" content="#f2f2f7" />
   <script>
     (function () {
@@ -19,14 +18,16 @@
       document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
       var m = document.getElementById('themeColorMeta');
       if (m) m.content = c;
+      var sb = document.getElementById('statusBarStyleMeta');
+      if (sb) sb.content = dark ? 'black' : 'default';
     })();
   </script>
   <title>Diary — Дневник класса</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" href="icon.png" />
-  <link rel="stylesheet" href="css/themes.css?v=7" />
-  <link rel="stylesheet" href="css/styles.css?v=7" />
+  <link rel="stylesheet" href="css/themes.css?v=8" />
+  <link rel="stylesheet" href="css/styles.css?v=8" />
 </head>
 
 <body>
@@ -34,8 +35,11 @@
   <!-- ЭКРАН ЗАГРУЗКИ -->
   <div id="splashView" class="splash-screen">
     <img src="icon.png" class="splash-icon" alt="Diary" onerror="this.style.display='none'" />
-    <div class="splash-title">Diary</div>
-    <div id="splashSpinner" class="spinner"></div>
+    <div id="splashSpinner" class="ios-spinner" aria-label="Загрузка">
+      <span></span><span></span><span></span><span></span>
+      <span></span><span></span><span></span><span></span>
+      <span></span><span></span><span></span><span></span>
+    </div>
     <div id="splashError" class="splash-error hidden"></div>
   </div>
 
@@ -91,6 +95,7 @@
             <line x1="4" y1="12" x2="20" y2="12"></line>
             <line x1="4" y1="17" x2="20" y2="17"></line>
           </svg>
+          <span id="menuNotifDot" class="menu-notif-dot hidden" aria-label="Уведомления выключены">!</span>
         </button>
         <div class="brand">
           <img src="icon.png" class="brand-icon" alt="" onerror="this.style.display='none'" />
@@ -133,6 +138,7 @@
           </path>
         </svg>
         <span>Настройки</span>
+        <span id="menuSettingsBadge" class="menu-badge warn hidden">!</span>
       </button>
       <div class="top-menu-divider"></div>
       <button id="menuItemRequests" class="top-menu-item" onclick="openPageFromMenu('requests')">
@@ -475,17 +481,32 @@
     <option value="Россия — мои горизонты"></option>
   </datalist>
 
+  <svg width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden;pointer-events:none" aria-hidden="true">
+    <defs>
+      <filter id="liquid-glass-filter" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency="0.012 0.028" numOctaves="2" seed="7" result="noise" />
+        <feGaussianBlur in="noise" stdDeviation="2.4" result="smoothNoise" />
+        <feDisplacementMap in="SourceGraphic" in2="smoothNoise" scale="14" xChannelSelector="R" yChannelSelector="G" result="refracted" />
+        <feSpecularLighting in="smoothNoise" surfaceScale="3.2" specularConstant="0.7" specularExponent="28" lighting-color="#ffffff" result="specular">
+          <fePointLight x="-80" y="-120" z="210" />
+        </feSpecularLighting>
+        <feComposite in="specular" in2="SourceAlpha" operator="in" result="clippedSpec" />
+        <feBlend in="refracted" in2="clippedSpec" mode="screen" />
+      </filter>
+    </defs>
+  </svg>
+
   <script src="js/config.js?v=7"></script>
   <script src="js/api.js?v=7"></script>
   <script src="js/auth.js?v=7"></script>
-  <script src="js/lessons.js?v=7"></script>
+  <script src="js/lessons.js?v=8"></script>
   <script src="js/members.js?v=7"></script>
   <script src="js/profile.js?v=7"></script>
   <script src="js/bug.js?v=7"></script>
   <script src="js/push.js?v=7"></script>
-  <script src="js/requests.js?v=7"></script>
-  <script src="js/settings.js?v=8"></script>
-  <script src="js/main.js?v=7"></script>
+  <script src="js/requests.js?v=8"></script>
+  <script src="js/settings.js?v=9"></script>
+  <script src="js/main.js?v=8"></script>
 </body>
 
 </html>

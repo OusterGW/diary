@@ -43,16 +43,19 @@ function updateStatusBarAndIcon(theme) {
   const dark = isDarkActive(theme);
   const color = dark ? '#000000' : '#f2f2f7';
 
-  const oldMeta = document.getElementById('themeColorMeta');
-  if (oldMeta) oldMeta.remove();
+  document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.remove());
   const newMeta = document.createElement('meta');
   newMeta.name = 'theme-color';
   newMeta.id = 'themeColorMeta';
   newMeta.content = color;
   document.head.appendChild(newMeta);
 
+  const statusMeta = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+  if (statusMeta) statusMeta.setAttribute('content', dark ? 'black' : 'default');
+
   document.documentElement.style.backgroundColor = color;
   document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+  if (document.body) document.body.style.backgroundColor = color;
 
   const btn = document.getElementById('themeToggleBtn');
   if (btn) {
@@ -73,28 +76,6 @@ function toggleThemeQuick() {
   const dark = isDarkActive();
   const nextTheme = dark ? 'light' : 'dark';
   applyTheme(nextTheme);
-
-  try {
-    sessionStorage.setItem('diary_restore_page', currentPage);
-    sessionStorage.setItem('diary_restore_day', String(selectedDay));
-  } catch (e) { }
-
-  const splash = document.getElementById('splashView');
-  const sp = document.getElementById('splashSpinner');
-  const errBox = document.getElementById('splashError');
-  if (errBox) errBox.classList.add('hidden');
-  if (sp) sp.classList.remove('hidden');
-
-  if (splash) {
-    splash.style.transition = 'none';
-    splash.classList.remove('hidden', 'fade-out');
-  }
-
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      location.reload();
-    });
-  });
 }
 
 darkMedia.addEventListener('change', () => {
@@ -173,6 +154,10 @@ function openModal() {
   const backdrop = document.getElementById('modalBackdrop');
   const modal = backdrop?.querySelector('.modal');
   if (backdrop) {
+    if (backdrop._closeTimer) {
+      clearTimeout(backdrop._closeTimer);
+      backdrop._closeTimer = null;
+    }
     backdrop.classList.remove('dragging');
     backdrop.style.removeProperty('--backdrop-alpha');
   }
@@ -190,15 +175,27 @@ function closeModal() {
   const modal = backdrop?.querySelector('.modal');
   if (!backdrop) return;
 
-  backdrop.classList.remove('dragging');
-  backdrop.classList.remove('open');
-
   const root = document.documentElement;
   const masterOff = root.getAttribute('data-anim-master') === 'off';
+  const springOff = root.getAttribute('data-anim-spring') === 'off';
   const depthOff = root.getAttribute('data-anim-depth') === 'off';
-  const delay = masterOff ? 10 : (depthOff ? 230 : 300);
 
-  setTimeout(() => {
+  backdrop.classList.remove('dragging');
+
+  if (modal && !modal.style.transform.includes('100%')) {
+    modal.classList.remove('dragging');
+    modal.style.transition = masterOff
+      ? 'none'
+      : (springOff ? 'transform 0.24s cubic-bezier(0.25, 0.1, 0.25, 1)' : 'transform 0.26s cubic-bezier(0.32, 0.72, 0, 1)');
+    modal.style.transform = 'translate3d(0, 100%, 0)';
+  }
+  backdrop.style.setProperty('--backdrop-alpha', '0');
+  backdrop.classList.remove('open');
+
+  const delay = masterOff ? 10 : (depthOff ? 260 : 300);
+  if (backdrop._closeTimer) clearTimeout(backdrop._closeTimer);
+  backdrop._closeTimer = setTimeout(() => {
+    backdrop._closeTimer = null;
     if (!backdrop.classList.contains('open')) {
       backdrop.style.removeProperty('--backdrop-alpha');
       if (modal) {
@@ -683,7 +680,9 @@ async function enterApp(user) {
   if (typeof startHwRequestsPolling === 'function') startHwRequestsPolling();
   if (typeof syncPushSubscriptionIfEnabled === 'function') {
     syncPushSubscriptionIfEnabled().then(() => {
+      if (typeof updateNotificationWarningBadges === 'function') updateNotificationWarningBadges();
       if (currentPage === 'requests' && typeof renderRequestsBanner === 'function') renderRequestsBanner();
+      if (currentPage === 'settings' && typeof renderSettingsPage === 'function') renderSettingsPage();
     });
   }
 

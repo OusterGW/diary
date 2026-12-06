@@ -2,7 +2,15 @@
   --bg: #f2f2f7;
   --surface-solid: #ffffff;
   --topbar: rgba(242, 242, 247, 0.84);
-  --dock-bg: rgba(255, 255, 255, 0.82);
+  --dock-bg: rgba(255, 255, 255, 0.56);
+  --dock-border: rgba(255, 255, 255, 0.78);
+  --dock-rim: rgba(255, 255, 255, 0.92);
+  --dock-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.08) 48%, rgba(255, 255, 255, 0.24) 100%);
+  --dock-pill-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.95) 0%, rgba(242, 245, 251, 0.8) 100%);
+  --dock-pill-border: rgba(255, 255, 255, 0.96);
+  --dock-pill-shadow: 0 4px 14px rgba(0, 0, 0, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.98);
+  --dock-item: #1c1c1e;
+  --dock-item-active: #007aff;
   --input-bg: #ffffff;
   --subtle-bg: rgba(118, 118, 128, 0.12);
   --seg-active: #ffffff;
@@ -10,7 +18,7 @@
   --window-bg: rgba(142, 142, 147, 0.12);
   --text: #1c1c1e;
   --muted: #8e8e93;
-  --border: rgba(60, 60, 67, 0.055);
+  --border: rgba(60, 60, 67, 0.08);
   --accent: #007bff;
   --accent-soft: rgba(0, 122, 255, 0.12);
   --danger-soft: rgba(255, 59, 48, 0.12);
@@ -18,7 +26,7 @@
   --red: #ff3b30;
   --orange: #ff9500;
   --card-shadow: none;
-  --dock-shadow: none;
+  --dock-shadow: 0 14px 36px rgba(0, 0, 0, 0.14), 0 2px 10px rgba(0, 0, 0, 0.06);
   --drag-shadow: none;
   --radius: 18px;
   --app-width: 520px;
@@ -33,7 +41,15 @@
     --bg: #000000;
     --surface-solid: #1c1c1e;
     --topbar: rgba(0, 0, 0, 0.82);
-    --dock-bg: rgba(28, 28, 30, 0.84);
+    --dock-bg: rgba(34, 34, 38, 0.54);
+    --dock-border: rgba(255, 255, 255, 0.24);
+    --dock-rim: rgba(255, 255, 255, 0.34);
+    --dock-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.02) 48%, rgba(255, 255, 255, 0.09) 100%);
+    --dock-pill-bg: radial-gradient(120% 110% at 50% 0%, rgba(255, 255, 255, 0.16) 0%, rgba(36, 36, 40, 0.72) 46%, rgba(18, 18, 22, 0.88) 100%);
+    --dock-pill-border: rgba(255, 255, 255, 0.2);
+    --dock-pill-shadow: 0 6px 18px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+    --dock-item: #f5f5f7;
+    --dock-item-active: #0a84ff;
     --input-bg: #2c2c2e;
     --subtle-bg: rgba(118, 118, 128, 0.24);
     --seg-active: #3a3a3c;
@@ -41,7 +57,7 @@
     --window-bg: rgba(142, 142, 147, 0.15);
     --text: #f5f5f7;
     --muted: #98989d;
-    --border: rgba(60, 60, 67, 0.055);
+    --border: rgba(255, 255, 255, 0.09);
     --accent: #007bff;
     --accent-soft: rgba(0, 122, 255, 0.12);
     --danger-soft: rgba(255, 69, 58, 0.16);
@@ -49,7 +65,7 @@
     --red: #ff453a;
     --orange: #ff9f0a;
     --card-shadow: none;
-    --dock-shadow: none;
+    --dock-shadow: 0 18px 42px rgba(0, 0, 0, 0.62), 0 4px 14px rgba(0, 0, 0, 0.36);
     --drag-shadow: none;
   }
 }
@@ -58,7 +74,15 @@
   --bg: #000000;
   --surface-solid: #1c1c1e;
   --topbar: rgba(0, 0, 0, 0.82);
-  --dock-bg: rgba(28, 28, 30, 0.84);
+  --dock-bg: rgba(34, 34, 38, 0.54);
+  --dock-border: rgba(255, 255, 255, 0.24);
+  --dock-rim: rgba(255, 255, 255, 0.34);
+  --dock-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.02) 48%, rgba(255, 255, 255, 0.09) 100%);
+  --dock-pill-bg: radial-gradient(120% 110% at 50% 0%, rgba(255, 255, 255, 0.16) 0%, rgba(36, 36, 40, 0.72) 46%, rgba(18, 18, 22, 0.88) 100%);
+  --dock-pill-border: rgba(255, 255, 255, 0.2);
+  --dock-pill-shadow: 0 6px 18px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+  --dock-item: #f5f5f7;
+  --dock-item-active: #0a84ff;
   --input-bg: #2c2c2e;
   --subtle-bg: rgba(118, 118, 128, 0.24);
   --seg-active: #3a3a3c;
@@ -66,7 +90,7 @@
   --window-bg: rgba(142, 142, 147, 0.15);
   --text: #f5f5f7;
   --muted: #98989d;
-  --border: rgba(60, 60, 67, 0.055);
+  --border: rgba(255, 255, 255, 0.09);
   --accent: #007bff;
   --accent-soft: rgba(0, 122, 255, 0.12);
   --danger-soft: rgba(255, 69, 58, 0.16);
@@ -74,6 +98,6 @@
   --red: #ff453a;
   --orange: #ff9f0a;
   --card-shadow: none;
-  --dock-shadow: none;
+  --dock-shadow: 0 18px 42px rgba(0, 0, 0, 0.62), 0 4px 14px rgba(0, 0, 0, 0.36);
   --drag-shadow: none;
 }
