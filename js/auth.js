@@ -84,5 +84,6 @@ async function signOut() {
   if (typeof resetPushState === 'function') {
     resetPushState();
   }
+  try { localStorage.removeItem('diary_student_preview'); } catch (e) {}
   if (db) await db.auth.signOut();
 }

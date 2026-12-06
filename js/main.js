@@ -941,12 +941,16 @@ function enterAppOffline(user, snap) {
   currentProfile = snap?.profile || { id: user.id, email: user.email, full_name: user.email, role: 'user' };
   selectedDay = typeof getSmartDefaultDay === 'function' ? getSmartDefaultDay() : 1;
 
-  const admin = isAdmin();
-  document.getElementById('adminHwBar')?.classList.toggle('hidden', !admin);
-  document.getElementById('studentHwBar')?.classList.toggle('hidden', admin);
-  document.getElementById('notifToggleBtn')?.classList.toggle('hidden', !admin);
-  if (admin) document.getElementById('addRequestBtn')?.classList.add('hidden');
-  document.getElementById('addBugBtn')?.classList.toggle('hidden', admin);
+  if (typeof applyRoleUI === 'function') {
+    applyRoleUI({ skipRerender: true });
+  } else {
+    const admin = isAdmin();
+    document.getElementById('adminHwBar')?.classList.toggle('hidden', !admin);
+    document.getElementById('studentHwBar')?.classList.toggle('hidden', admin);
+    document.getElementById('notifToggleBtn')?.classList.toggle('hidden', !admin);
+    if (admin) document.getElementById('addRequestBtn')?.classList.add('hidden');
+    document.getElementById('addBugBtn')?.classList.toggle('hidden', admin);
+  }
 
   initDaysBar();
   updateDaysUI();

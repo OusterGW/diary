@@ -1,8 +1,68 @@
 let currentUser = null;
 let currentProfile = null;
+const STUDENT_VIEW_STORAGE_KEY = 'diary_student_preview';
 
-const isAdmin = () => currentProfile && (currentProfile.role === 'admin' || currentProfile.role === 'super_admin');
-const isSuperAdmin = () => currentProfile && currentProfile.role === 'super_admin';
+function isRealAdmin() {
+  return Boolean(currentProfile && (currentProfile.role === 'admin' || currentProfile.role === 'super_admin'));
+}
+
+function isStudentViewMode() {
+  if (!isRealAdmin()) return false;
+  try {
+    return localStorage.getItem(STUDENT_VIEW_STORAGE_KEY) === '1';
+  } catch (e) {
+    return false;
+  }
+}
+
+function isAdmin() {
+  return isRealAdmin() && !isStudentViewMode();
+}
+
+function isSuperAdmin() {
+  return Boolean(currentProfile && currentProfile.role === 'super_admin') && !isStudentViewMode();
+}
+
+function applyRoleUI(opts = {}) {
+  const admin = isAdmin();
+  const superAdmin = isSuperAdmin();
+  document.getElementById('adminHwBar')?.classList.toggle('hidden', !admin);
+  document.getElementById('studentHwBar')?.classList.toggle('hidden', admin);
+  document.getElementById('notifToggleBtn')?.classList.toggle('hidden', !admin);
+  if (admin) document.getElementById('addRequestBtn')?.classList.add('hidden');
+  document.getElementById('addBugBtn')?.classList.toggle('hidden', admin);
+
+  const reqLabel = document.getElementById('menuItemRequestsLabel');
+  if (reqLabel) reqLabel.textContent = admin ? 'Уведомления ДЗ' : 'Запросы ДЗ';
+
+  const bugsTitle = document.getElementById('bugsPageTitle');
+  if (bugsTitle) bugsTitle.textContent = superAdmin ? 'Все баги и отзывы' : 'Отправить баг';
+
+  if (opts.skipRerender) return;
+  if (typeof updateRequestsBadges === 'function') updateRequestsBadges();
+  if (typeof renderDayIndicators === 'function') renderDayIndicators();
+  if (typeof renderDayAnnouncements === 'function') renderDayAnnouncements();
+  if (typeof renderLessons === 'function') renderLessons();
+  if (typeof renderRequestsPage === 'function') renderRequestsPage();
+  if (typeof renderMembers === 'function') renderMembers();
+  if (typeof currentPage !== 'undefined' && currentPage === 'bugs' && typeof loadBugs === 'function') {
+    loadBugs(true);
+  }
+  renderProfilePage();
+}
+
+function setStudentViewMode(asStudent) {
+  if (!isRealAdmin()) return;
+  const next = Boolean(asStudent);
+  try {
+    if (next) localStorage.setItem(STUDENT_VIEW_STORAGE_KEY, '1');
+    else localStorage.removeItem(STUDENT_VIEW_STORAGE_KEY);
+  } catch (e) {}
+  applyRoleUI();
+  if (typeof showToast === 'function') {
+    showToast(next ? 'Просмотр: обычный участник' : 'Просмотр: режим админа');
+  }
+}
 
 async function loadMyProfile() {
   try {
@@ -21,14 +81,7 @@ async function loadMyProfile() {
     const snap = typeof loadOfflineSnapshot === 'function' ? loadOfflineSnapshot(currentUser.id) : null;
     currentProfile = snap?.profile || { id: currentUser.id, email: currentUser.email, full_name: currentUser.email, role: 'user' };
   }
-  const admin = isAdmin();
-  document.getElementById('adminHwBar')?.classList.toggle('hidden', !admin);
-  document.getElementById('studentHwBar')?.classList.toggle('hidden', admin);
-  document.getElementById('notifToggleBtn')?.classList.toggle('hidden', !admin);
-  if (admin) document.getElementById('addRequestBtn')?.classList.add('hidden');
-  document.getElementById('addBugBtn')?.classList.toggle('hidden', admin);
-  const reqLabel = document.getElementById('menuItemRequestsLabel');
-  if (reqLabel) reqLabel.textContent = admin ? 'Уведомления ДЗ' : 'Запросы ДЗ';
+  applyRoleUI({ skipRerender: true });
   if (typeof updateRequestsBadges === 'function') updateRequestsBadges();
   if (typeof renderDayIndicators === 'function') renderDayIndicators();
 }
@@ -40,6 +93,8 @@ function renderProfilePage() {
   const name = safeFullName(currentProfile);
   const roleLabels = { super_admin: 'Главный админ', admin: 'Админ', user: 'Ученик' };
   const roleCls = 'badge ' + (currentProfile.role === 'super_admin' ? 'orange' : currentProfile.role === 'admin' ? 'blue' : 'gray');
+  const realAdmin = isRealAdmin();
+  const studentView = isStudentViewMode();
   const avatarHtml = currentProfile.avatar_url
     ? `<img src="${esc(currentProfile.avatar_url)}" alt="${esc(name)}" onclick="openLightbox('${esc(currentProfile.avatar_url)}')" />`
     : esc(name[0].toUpperCase());
@@ -50,7 +105,10 @@ function renderProfilePage() {
     <div class="profile-hero">
       <div class="profile-hero-avatar">${avatarHtml}</div>
       <div class="profile-hero-name">${esc(name)}</div>
-      <span class="${roleCls}">${roleLabels[currentProfile.role] || 'Ученик'}</span>
+      <div class="profile-badges-row">
+        <span class="${roleCls}">${roleLabels[currentProfile.role] || 'Ученик'}</span>
+        ${studentView ? '<span class="badge gray">Просмотр: Участник</span>' : ''}
+      </div>
     </div>
 
     <div class="profile-actions-row">
@@ -63,6 +121,24 @@ function renderProfilePage() {
         <span>Выйти</span>
       </button>
     </div>
+
+    ${realAdmin ? `
+      <div class="settings-card profile-role-switch-card">
+        <div class="settings-row" style="margin-bottom: 10px;">
+          <div class="settings-row-body">
+            <div class="settings-row-title">Режим просмотра</div>
+            <div class="settings-row-sub">${studentView
+              ? 'Сейчас интерфейс и ДЗ показаны глазами обычного участника. Роль во вкладке «Участники» остаётся прежней.'
+              : 'Сейчас открыт полный интерфейс админа. Можно переключиться, чтобы проверить ДЗ глазами участника.'}</div>
+          </div>
+        </div>
+        <div class="segmented" style="--cols:2;">
+          <div class="seg-slider" style="--idx:${studentView ? 1 : 0};"></div>
+          <button type="button" class="${!studentView ? 'active' : ''}" onclick="setStudentViewMode(false)">Админ</button>
+          <button type="button" class="${studentView ? 'active' : ''}" onclick="setStudentViewMode(true)">Участник</button>
+        </div>
+      </div>
+    ` : ''}
   `;
 }
 
