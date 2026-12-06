@@ -79,6 +79,12 @@ function renderMembers() {
 
 async function toggleAdminRole(userId, newRole) {
   const { error } = await db.from('profiles').update({ role: newRole }).eq('id', userId);
-  if (error) await showIosAlert('Ошибка: ' + error.message, 'Ошибка');
-  else await loadMembers();
+  if (error) {
+    await showIosAlert('Ошибка: ' + error.message, 'Ошибка');
+  } else {
+    await loadMembers();
+    if (typeof triggerRoleChangedPush === 'function') {
+      triggerRoleChangedPush(userId, newRole);
+    }
+  }
 }

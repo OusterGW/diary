@@ -64,10 +64,32 @@ function finishOnboarding() {
 }
 
 function setOnboardingStep(step) {
-  onboardingStep = Math.max(0, Math.min(2, step));
-  renderOnboarding();
+  const target = Math.max(0, Math.min(2, Number(step) || 0));
+  if (target === onboardingStep) return;
+  const dir = target > onboardingStep ? 'next' : 'prev';
+  const card = document.getElementById('onboardingCard');
+  const stage = card?.querySelector?.('.ob-stage');
+  const prevScrollEl = stage?.querySelector?.('.ob-scroll:not(.ob-ghost)');
+  const prevScrollHtml = prevScrollEl ? prevScrollEl.innerHTML : '';
+  const prevScrollTop = prevScrollEl ? prevScrollEl.scrollTop : 0;
+
+  onboardingStep = target;
+  renderOnboarding(`ob-enter-${dir}`);
+
+  const activeStage = card?.querySelector?.('.ob-stage');
+  if (activeStage && prevScrollHtml && typeof document.createElement === 'function') {
+    activeStage.querySelectorAll?.('.ob-ghost').forEach(g => g.remove?.());
+    const ghost = document.createElement('div');
+    ghost.className = `ob-scroll ob-ghost ob-leave-${dir}`;
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.innerHTML = prevScrollHtml;
+    ghost.scrollTop = prevScrollTop;
+    activeStage.appendChild(ghost);
+    setTimeout(() => ghost.remove?.(), 380);
+  }
+
   if (onboardingStep === 2) {
-    requestAnimationFrame(() => replayAllAnimDemos());
+    requestAnimationFrame(() => replayAllAnimDemos('ob'));
   }
 }
 
@@ -232,7 +254,7 @@ function setOnboardingAnimScreenMode(simple) {
   }
 }
 
-function renderOnboarding() {
+function renderOnboarding(stepAnimClass = '') {
   const card = document.getElementById('onboardingCard');
   if (!card) return;
 
@@ -410,18 +432,41 @@ function renderOnboarding() {
     `;
   }
 
+  const animCls = stepAnimClass ? ` ${stepAnimClass}` : '';
+  const existingStage = card.querySelector?.('.ob-stage');
+  if (existingStage && typeof document.createElement === 'function') {
+    card.querySelectorAll?.('.ob-dot').forEach((dot, i) => {
+      dot.classList.toggle('active', i === onboardingStep);
+    });
+    const backBtn = card.querySelector?.('.ob-back-btn');
+    if (backBtn) {
+      backBtn.classList.toggle('is-hidden', onboardingStep === 0);
+      backBtn.onclick = () => setOnboardingStep(onboardingStep - 1);
+    }
+    const nextBtn = card.querySelector?.('.ob-next-btn');
+    if (nextBtn) {
+      nextBtn.textContent = onboardingStep === 2 ? 'Начать пользоваться' : 'Далее';
+    }
+    existingStage.querySelectorAll?.('.ob-scroll:not(.ob-ghost)').forEach(el => el.remove?.());
+    const nextScroll = document.createElement('div');
+    nextScroll.className = `ob-scroll${animCls}`;
+    nextScroll.innerHTML = bodyHtml;
+    existingStage.appendChild(nextScroll);
+    return;
+  }
+
   card.innerHTML = `
     <div class="ob-topbar">
       <div class="ob-dots">${dotsHtml}</div>
       <button type="button" class="ob-skip-btn" onclick="finishOnboarding()">Пропустить</button>
     </div>
 
-    <div class="ob-scroll">${bodyHtml}</div>
+    <div class="ob-stage">
+      <div class="ob-scroll${animCls}">${bodyHtml}</div>
+    </div>
 
     <div class="ob-footer">
-      ${onboardingStep > 0
-        ? `<button type="button" class="btn secondary ob-back-btn" onclick="setOnboardingStep(${onboardingStep - 1})">Назад</button>`
-        : ''}
+      <button type="button" class="btn secondary ob-back-btn${onboardingStep === 0 ? ' is-hidden' : ''}" onclick="setOnboardingStep(${Math.max(0, onboardingStep - 1)})">Назад</button>
       <button type="button" class="btn ob-next-btn" onclick="nextOnboardingStep()">
         ${onboardingStep === 2 ? 'Начать пользоваться' : 'Далее'}
       </button>

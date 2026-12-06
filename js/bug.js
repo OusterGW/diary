@@ -265,14 +265,14 @@ async function submitBugReport() {
       uploadedMedia.push({ url: pub.publicUrl, type: item.type });
     }
 
-    const { error } = await db.from('bug_reports').insert([{
+    const { data: insertedBug, error } = await db.from('bug_reports').insert([{
       user_id: currentUser.id,
       title,
       description,
       steps,
       media_urls: uploadedMedia,
       status: 'pending'
-    }]);
+    }]).select('id').single();
 
     if (error) throw error;
 
@@ -281,6 +281,9 @@ async function submitBugReport() {
     closeModal();
     await loadBugs();
     showToast('Баг отправлен — статус «На проверке»');
+    if (insertedBug?.id && typeof triggerBugReportPush === 'function') {
+      triggerBugReportPush(insertedBug.id);
+    }
   } catch (err) {
     msg.textContent = err.message;
     btn.disabled = false;
@@ -303,6 +306,9 @@ async function updateBugStatus(bugId, newStatus) {
     await showIosAlert('Не удалось обновить статус: ' + error.message, 'Ошибка');
   } else {
     showToast(`Статус: ${BUG_STATUSES[newStatus].label}`);
+    if (typeof triggerBugStatusPush === 'function') {
+      triggerBugStatusPush(bugId);
+    }
   }
 }
 

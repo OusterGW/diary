@@ -149,7 +149,7 @@ function playAnim(el, cls) {
       el.removeEventListener('animationend', onEnd);
     };
     el.addEventListener('animationend', onEnd, { once: true });
-    el._animTimer = setTimeout(onEnd, 360);
+    el._animTimer = setTimeout(onEnd, 420);
   });
 }
 
@@ -737,6 +737,7 @@ function switchPage(page, animate = true) {
     profile: document.getElementById('pageProfile'),
     settings: document.getElementById('pageSettings'),
     bugs: document.getElementById('pageBugs'),
+    grades: document.getElementById('pageGrades'),
     requests: document.getElementById('pageRequests'),
     about: document.getElementById('pageAbout')
   };
@@ -757,6 +758,7 @@ function switchPage(page, animate = true) {
   document.getElementById('menuItemProfile')?.classList.toggle('active', page === 'profile');
   document.getElementById('menuItemRequests')?.classList.toggle('active', page === 'requests');
   document.getElementById('menuItemBugs')?.classList.toggle('active', page === 'bugs');
+  document.getElementById('menuItemGrades')?.classList.toggle('active', page === 'grades');
   document.getElementById('menuItemAbout')?.classList.toggle('active', page === 'about');
   document.getElementById('notifToggleBtn')?.classList.toggle('active', page === 'requests');
   document.getElementById('menuItemSettings')?.classList.toggle('active', page === 'settings');
@@ -776,6 +778,8 @@ function switchPage(page, animate = true) {
     if (typeof loadHwRequests === 'function') loadHwRequests(hwRequestsLoaded);
   } else if (page === 'settings') {
     renderSettingsPage();
+  } else if (page === 'grades' && typeof renderGradesPage === 'function') {
+    renderGradesPage();
   }
 }
 

@@ -29,7 +29,7 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" href="icon.png" />
   <link rel="stylesheet" href="css/themes.css?v=10" />
-  <link rel="stylesheet" href="css/styles.css?v=17" />
+  <link rel="stylesheet" href="css/styles.css?v=23" />
 </head>
 
 <body>
@@ -174,6 +174,19 @@
         <span>Отправить баг</span>
       </button>
       <div class="top-menu-divider"></div>
+      <button id="menuItemGrades" class="top-menu-item" onclick="openPageFromMenu('grades')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"
+          stroke-linejoin="round">
+          <rect x="4" y="2" width="16" height="20" rx="3"></rect>
+          <line x1="8" y1="7" x2="16" y2="7"></line>
+          <line x1="8" y1="12" x2="10" y2="12"></line>
+          <line x1="14" y1="12" x2="16" y2="12"></line>
+          <line x1="8" y1="16" x2="10" y2="16"></line>
+          <line x1="14" y1="16" x2="16" y2="16"></line>
+        </svg>
+        <span>Калькулятор оценок</span>
+      </button>
+      <div class="top-menu-divider"></div>
       <button id="menuItemAbout" class="top-menu-item" onclick="openPageFromMenu('about')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"
           stroke-linejoin="round">
@@ -313,6 +326,14 @@
         <div id="requestsBrowserBanner"></div>
         <div id="requestsFilterBar" class="hidden" style="margin-bottom: 12px;"></div>
         <div id="requestsList" class="stack"></div>
+      </section>
+
+      <!-- СТРАНИЦА КАЛЬКУЛЯТОР ОЦЕНОК -->
+      <section id="pageGrades" class="hidden">
+        <div class="section-head">
+          <h2>Калькулятор оценок</h2>
+        </div>
+        <div id="gradesContent" class="stack"></div>
       </section>
 
       <!-- СТРАНИЦА О ПРИЛОЖЕНИИ -->
@@ -524,15 +545,16 @@
   <script src="js/config.js?v=7"></script>
   <script src="js/api.js?v=7"></script>
   <script src="js/auth.js?v=7"></script>
-  <script src="js/lessons.js?v=11"></script>
-  <script src="js/members.js?v=9"></script>
+  <script src="js/lessons.js?v=14"></script>
+  <script src="js/members.js?v=10"></script>
   <script src="js/profile.js?v=9"></script>
-  <script src="js/bug.js?v=8"></script>
-  <script src="js/push.js?v=7"></script>
-  <script src="js/requests.js?v=11"></script>
-  <script src="js/settings.js?v=15"></script>
-  <script src="js/onboarding.js?v=4"></script>
-  <script src="js/main.js?v=14"></script>
+  <script src="js/bug.js?v=9"></script>
+  <script src="js/push.js?v=8"></script>
+  <script src="js/requests.js?v=12"></script>
+  <script src="js/settings.js?v=16"></script>
+  <script src="js/onboarding.js?v=5"></script>
+  <script src="js/tools.js?v=5"></script>
+  <script src="js/main.js?v=16"></script>
 </body>
 
 </html>

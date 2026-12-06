@@ -1,5 +1,5 @@
-// Diary Service Worker v3 (Push + Offline Cache)
-const SHELL_CACHE = 'diary-shell-v3';
+// Diary Service Worker v4 (Push + Offline Cache)
+const SHELL_CACHE = 'diary-shell-v4';
 const MEDIA_CACHE = 'diary-media-v3';
 const APP_SHELL_URLS = [
   './',
@@ -19,6 +19,7 @@ const APP_SHELL_URLS = [
   './js/requests.js',
   './js/settings.js',
   './js/onboarding.js',
+  './js/tools.js',
   './js/main.js'
 ];
 

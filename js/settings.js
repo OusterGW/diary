@@ -290,9 +290,9 @@ function renderAnimDemoStageHtml(key, prefix = 'ob') {
     <div id="animDemoStage_${prefix}_${key}" class="anim-demo-compare playing" onclick="replayAnimDemo('${key}', '${prefix}')">
       <div class="demo-compare-grid">
         ${leftInner}
+        <div class="demo-compare-divider" aria-hidden="true"></div>
         ${rightInner}
       </div>
-      <div class="demo-compare-hint">Нажмите для повтора · слева с эффектом, справа без</div>
     </div>
   `;
 }

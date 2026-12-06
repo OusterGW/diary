@@ -757,7 +757,7 @@ async function updateHwRequestStatus(reqId, newStatus) {
     return;
   }
 
-  if (newStatus === 'done' && typeof triggerHwPushNotification === 'function') {
+  if ((newStatus === 'done' || newStatus === 'in_progress') && typeof triggerHwPushNotification === 'function') {
     triggerHwPushNotification(reqId);
   }
   showToast(`Статус: ${(HW_REQUEST_STATUSES[newStatus] || HW_REQUEST_STATUSES.pending).label}`);

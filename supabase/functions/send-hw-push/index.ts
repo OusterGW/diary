@@ -308,7 +308,7 @@ Deno.serve(async req => {
 
       const { data: lesson, error: lessonErr } = await adminClient
         .from('lessons')
-        .select('id, day_of_week, subject, homework, photo_urls')
+        .select('id, day_of_week, subject, homework, photo_urls, attachments')
         .eq('id', lessonId)
         .single();
 
@@ -316,11 +316,12 @@ Deno.serve(async req => {
 
       const hwText = String(lesson.homework || '').trim();
       const photosCount = Array.isArray(lesson.photo_urls) ? lesson.photo_urls.length : 0;
-      if (!hwText && !photosCount) {
+      const attachCount = Array.isArray(lesson.attachments) ? lesson.attachments.length : 0;
+      if (!hwText && !photosCount && !attachCount) {
         return jsonResponse({ ok: true, sent: 0 });
       }
 
-      if (isDuplicateDispatch(`lesson:${lesson.id}:${hwText}:${photosCount}`, 5000)) {
+      if (isDuplicateDispatch(`lesson:${lesson.id}:${hwText}:${photosCount}:${attachCount}`, 5000)) {
         return jsonResponse({ ok: true, sent: 0, deduplicated: true });
       }
 
@@ -332,9 +333,13 @@ Deno.serve(async req => {
 
       let preview = hwText.replace(/\s+/g, ' ');
       if (preview.length > 90) preview = preview.slice(0, 87) + '...';
+      let extraDesc = '';
+      if (photosCount && attachCount) extraDesc = `добавлены фото (${photosCount}) и файлы (${attachCount})`;
+      else if (photosCount) extraDesc = `добавлены фото (${photosCount})`;
+      else if (attachCount) extraDesc = `добавлены материалы (${attachCount})`;
       const bodyText = preview
         ? `${dayName}: ${preview}`
-        : `${dayName}: добавлены фото (${photosCount})`;
+        : `${dayName}: ${extraDesc}`;
 
       const { data: subs, error: subsErr } = await adminClient
         .from('push_subscriptions')
@@ -349,6 +354,234 @@ Deno.serve(async req => {
         page: 'hw',
         day: lesson.day_of_week,
         tag: `diary-lesson-hw-${lesson.id}`
+      });
+      return jsonResponse({ ok: true, ...stats });
+    }
+
+    // Режим 4: уведомление о новом/обновлённом объявлении
+    if (body?.type === 'announcement') {
+      const authHeader = req.headers.get('authorization') || '';
+      if (!authHeader) return jsonResponse({ error: 'Unauthorized' }, 401);
+
+      const userClient = createClient(supabaseUrl, supabaseAnonKey || serviceRoleKey, {
+        global: { headers: { Authorization: authHeader } }
+      });
+      const { data: userRes, error: authErr } = await userClient.auth.getUser();
+      const caller = userRes?.user;
+      if (authErr || !caller) return jsonResponse({ error: 'Invalid user token' }, 401);
+
+      const { data: callerProfile } = await adminClient
+        .from('profiles')
+        .select('role')
+        .eq('id', caller.id)
+        .single();
+
+      if (callerProfile?.role !== 'admin' && callerProfile?.role !== 'super_admin') {
+        return jsonResponse({ error: 'Forbidden' }, 403);
+      }
+
+      const announcementId = Number(body?.announcementId);
+      if (!announcementId) return jsonResponse({ error: 'announcementId is required' }, 400);
+
+      const { data: ann, error: annErr } = await adminClient
+        .from('announcements')
+        .select('id, day_of_week, subject, body')
+        .eq('id', announcementId)
+        .single();
+
+      if (annErr || !ann) return jsonResponse({ error: 'Announcement not found' }, 404);
+      if (isDuplicateDispatch(`ann:${ann.id}:${ann.body}`, 5000)) {
+        return jsonResponse({ ok: true, sent: 0, deduplicated: true });
+      }
+
+      const dayName = ann.day_of_week ? (DAY_NAMES[ann.day_of_week] || '') : '';
+      const subj = String(ann.subject || '').trim();
+      const title = subj
+        ? `Объявление · ${subj}`
+        : (dayName ? `Объявление · ${dayName}` : 'Важное объявление');
+      let preview = String(ann.body || '').trim().replace(/\s+/g, ' ');
+      if (preview.length > 100) preview = preview.slice(0, 97) + '...';
+      const bodyText = subj && dayName ? `${dayName}: ${preview}` : preview;
+
+      const { data: subs, error: subsErr } = await adminClient
+        .from('push_subscriptions')
+        .select('id, user_id, endpoint, p256dh, auth, user_agent, updated_at')
+        .neq('user_id', caller.id)
+        .order('updated_at', { ascending: false });
+
+      if (subsErr) throw subsErr;
+      const stats = await dispatchPushToSubscriptions(subs || [], {
+        title,
+        body: bodyText,
+        page: 'hw',
+        day: ann.day_of_week || 1,
+        tag: `diary-announcement-${ann.id}`
+      });
+      return jsonResponse({ ok: true, ...stats });
+    }
+
+    // Режим 5: уведомление об отмене / восстановлении урока
+    if (body?.type === 'lesson_cancelled') {
+      const authHeader = req.headers.get('authorization') || '';
+      if (!authHeader) return jsonResponse({ error: 'Unauthorized' }, 401);
+
+      const userClient = createClient(supabaseUrl, supabaseAnonKey || serviceRoleKey, {
+        global: { headers: { Authorization: authHeader } }
+      });
+      const { data: userRes, error: authErr } = await userClient.auth.getUser();
+      const caller = userRes?.user;
+      if (authErr || !caller) return jsonResponse({ error: 'Invalid user token' }, 401);
+
+      const { data: callerProfile } = await adminClient
+        .from('profiles')
+        .select('role')
+        .eq('id', caller.id)
+        .single();
+
+      if (callerProfile?.role !== 'admin' && callerProfile?.role !== 'super_admin') {
+        return jsonResponse({ error: 'Forbidden' }, 403);
+      }
+
+      const lessonId = Number(body?.lessonId);
+      if (!lessonId) return jsonResponse({ error: 'lessonId is required' }, 400);
+
+      const { data: lesson, error: lessonErr } = await adminClient
+        .from('lessons')
+        .select('id, day_of_week, subject, is_cancelled')
+        .eq('id', lessonId)
+        .single();
+
+      if (lessonErr || !lesson) return jsonResponse({ error: 'Lesson not found' }, 404);
+      if (isDuplicateDispatch(`cancel:${lesson.id}:${lesson.is_cancelled}`, 5000)) {
+        return jsonResponse({ ok: true, sent: 0, deduplicated: true });
+      }
+
+      const dayName = DAY_NAMES[lesson.day_of_week] || 'День';
+      const title = lesson.is_cancelled
+        ? `Урок отменён · ${lesson.subject}`
+        : `Урок снова в расписании · ${lesson.subject}`;
+      const bodyText = lesson.is_cancelled
+        ? `${dayName}: урока не будет`
+        : `${dayName}: отмена урока снята`;
+
+      const { data: subs, error: subsErr } = await adminClient
+        .from('push_subscriptions')
+        .select('id, user_id, endpoint, p256dh, auth, user_agent, updated_at')
+        .neq('user_id', caller.id)
+        .order('updated_at', { ascending: false });
+
+      if (subsErr) throw subsErr;
+      const stats = await dispatchPushToSubscriptions(subs || [], {
+        title,
+        body: bodyText,
+        page: 'hw',
+        day: lesson.day_of_week,
+        tag: `diary-lesson-cancel-${lesson.id}`
+      });
+      return jsonResponse({ ok: true, ...stats });
+    }
+
+    // Режим 6: баг-репорты (новый баг -> главному админу, смена статуса -> автору)
+    if (body?.type === 'bug_report' || body?.type === 'bug_status') {
+      const authHeader = req.headers.get('authorization') || '';
+      if (!authHeader) return jsonResponse({ error: 'Unauthorized' }, 401);
+
+      const userClient = createClient(supabaseUrl, supabaseAnonKey || serviceRoleKey, {
+        global: { headers: { Authorization: authHeader } }
+      });
+      const { data: userRes, error: authErr } = await userClient.auth.getUser();
+      const caller = userRes?.user;
+      if (authErr || !caller) return jsonResponse({ error: 'Invalid user token' }, 401);
+
+      const bugId = Number(body?.bugId);
+      if (!bugId) return jsonResponse({ error: 'bugId is required' }, 400);
+
+      const { data: bug, error: bugErr } = await adminClient
+        .from('bug_reports')
+        .select('id, user_id, title, status')
+        .eq('id', bugId)
+        .single();
+
+      if (bugErr || !bug) return jsonResponse({ error: 'Bug report not found' }, 404);
+
+      if (body.type === 'bug_report') {
+        const [{ data: supers }, { data: author }] = await Promise.all([
+          adminClient.from('profiles').select('id').eq('role', 'super_admin'),
+          adminClient.from('profiles').select('full_name, email').eq('id', bug.user_id).single()
+        ]);
+        const targetIds = (supers || []).map(x => x.id).filter(id => id !== caller.id);
+        if (!targetIds.length) return jsonResponse({ ok: true, sent: 0 });
+
+        const authorName = (author?.full_name || author?.email || 'Пользователь').trim();
+        const { data: subs } = await adminClient
+          .from('push_subscriptions')
+          .select('id, user_id, endpoint, p256dh, auth, user_agent, updated_at')
+          .in('user_id', targetIds)
+          .order('updated_at', { ascending: false });
+
+        const stats = await dispatchPushToSubscriptions(subs || [], {
+          title: 'Новый баг-репорт',
+          body: `${authorName}: ${bug.title}`,
+          page: 'bugs',
+          tag: `diary-bug-${bug.id}`
+        });
+        return jsonResponse({ ok: true, ...stats });
+      } else {
+        const { data: callerProfile } = await adminClient.from('profiles').select('role').eq('id', caller.id).single();
+        if (callerProfile?.role !== 'super_admin') return jsonResponse({ error: 'Forbidden' }, 403);
+        if (bug.user_id === caller.id) return jsonResponse({ ok: true, sent: 0 });
+
+        const statusMap: Record<string, string> = {
+          pending: 'На проверке',
+          in_progress: 'В работе',
+          done: 'Исправлено'
+        };
+        const { data: subs } = await adminClient
+          .from('push_subscriptions')
+          .select('id, user_id, endpoint, p256dh, auth, user_agent, updated_at')
+          .eq('user_id', bug.user_id)
+          .order('updated_at', { ascending: false });
+
+        const stats = await dispatchPushToSubscriptions(subs || [], {
+          title: `Статус бага: ${statusMap[bug.status] || bug.status}`,
+          body: bug.title,
+          page: 'bugs',
+          tag: `diary-bug-status-${bug.id}`
+        });
+        return jsonResponse({ ok: true, ...stats });
+      }
+    }
+
+    // Режим 7: выдача / снятие прав админа
+    if (body?.type === 'role_changed') {
+      const authHeader = req.headers.get('authorization') || '';
+      if (!authHeader) return jsonResponse({ error: 'Unauthorized' }, 401);
+
+      const userClient = createClient(supabaseUrl, supabaseAnonKey || serviceRoleKey, {
+        global: { headers: { Authorization: authHeader } }
+      });
+      const { data: userRes, error: authErr } = await userClient.auth.getUser();
+      const caller = userRes?.user;
+      if (authErr || !caller) return jsonResponse({ error: 'Invalid user token' }, 401);
+
+      const { data: callerProfile } = await adminClient.from('profiles').select('role').eq('id', caller.id).single();
+      if (callerProfile?.role !== 'super_admin') return jsonResponse({ error: 'Forbidden' }, 403);
+
+      const targetUserId = String(body?.targetUserId || '');
+      const newRole = String(body?.newRole || '');
+      if (!targetUserId || targetUserId === caller.id) return jsonResponse({ ok: true, sent: 0 });
+
+      const { data: subs } = await adminClient
+        .from('push_subscriptions')
+        .select('id, user_id, endpoint, p256dh, auth, user_agent, updated_at')
+        .eq('user_id', targetUserId)
+        .order('updated_at', { ascending: false });
+
+      const stats = await dispatchPushToSubscriptions(subs || [], {
+        title: 'Права доступа в Diary',
+        body: newRole === 'admin' ? 'Вам выданы права администратора' : 'Права администратора сняты',
+        page: 'hw',
+        tag: `diary-role-${targetUserId}`
       });
       return jsonResponse({ ok: true, ...stats });
     }
@@ -411,14 +644,14 @@ Deno.serve(async req => {
       if (row.status === 'pending' && row.user_id !== caller.id && !callerIsAdmin) {
         return jsonResponse({ error: 'Forbidden' }, 403);
       }
-      if (row.status === 'done' && !callerIsAdmin) {
+      if ((row.status === 'done' || row.status === 'in_progress') && !callerIsAdmin) {
         return jsonResponse({ error: 'Forbidden' }, 403);
       }
 
       hwRequest = row;
     }
 
-    if (!hwRequest || (hwRequest.status !== 'pending' && hwRequest.status !== 'done')) {
+    if (!hwRequest || !['pending', 'in_progress', 'done'].includes(hwRequest.status)) {
       return jsonResponse({ ok: true, sent: 0 });
     }
 
@@ -452,6 +685,17 @@ Deno.serve(async req => {
         day: hwRequest.day_of_week,
         tag: `diary-hw-req-${hwRequest.id}`,
         badgeCount: typeof pendingCount === 'number' ? pendingCount : 1
+      };
+    } else if (hwRequest.status === 'in_progress') {
+      const handledBySelf = (hwRequest.handled_by && hwRequest.handled_by === hwRequest.user_id)
+        || (callerId && callerId === hwRequest.user_id);
+      targetUserIds = handledBySelf ? [] : [hwRequest.user_id];
+      pushPayload = {
+        title: `Запрос ДЗ принят · ${dayName}`,
+        body: 'Админ взял ваш запрос в работу',
+        page: 'requests',
+        day: hwRequest.day_of_week,
+        tag: `diary-hw-progress-${hwRequest.id}`
       };
     } else {
       const handledBySelf = (hwRequest.handled_by && hwRequest.handled_by === hwRequest.user_id)

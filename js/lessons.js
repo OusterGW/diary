@@ -92,14 +92,16 @@ function initDaySwipeGestures() {
     const list = document.getElementById('lessonsList');
     if (!list) return;
     if (animateBack) {
-      list.style.transition = 'transform 0.18s cubic-bezier(0.25, 0.1, 0.25, 1)';
+      list.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease';
       list.style.transform = '';
+      list.style.opacity = '';
       setTimeout(() => {
         if (!tracking) list.style.removeProperty('transition');
-      }, 190);
+      }, 230);
     } else {
       list.style.removeProperty('transition');
       list.style.transform = '';
+      list.style.opacity = '';
     }
   };
 
@@ -146,9 +148,10 @@ function initDaySwipeGestures() {
     if (lockedAxis === 'x') {
       const list = document.getElementById('lessonsList');
       if (list) {
-        const damped = Math.max(-68, Math.min(68, dx * 0.35));
+        const damped = Math.max(-110, Math.min(110, dx * 0.55));
         list.style.transition = 'none';
         list.style.transform = `translate3d(${damped}px, 0, 0)`;
+        list.style.opacity = String(Math.max(0.55, 1 - Math.abs(damped) / 280));
       }
     }
   }, { passive: true });
@@ -211,8 +214,8 @@ let announcementsCache = [];
 let announcementsSchemaMissing = false;
 
 function isExcludedFromSearch(item) {
-  const s = String(item?.subject ?? item ?? '').trim().toLowerCase();
-  return s.includes('разговор о важном') || s.includes('разговоры о важном');
+  const s = String(item?.subject ?? item ?? '').trim().toLowerCase().replace(/ё/g, 'е');
+  return s.includes('разговор о важном') || s.includes('разговоры о важном') || s.includes('мои горизонты');
 }
 
 function parseLessonTimeRange(timeStr = '') {
@@ -388,8 +391,10 @@ function renderLessons() {
           <div class="window-mark">${ICON.dash}</div>
           <div class="lesson-num">${l.lesson_number}</div>
           <div class="lesson-info">
-            <div class="lesson-title"><span>Нет урока</span></div>
-            ${l.lesson_time ? `<div class="lesson-meta">${esc(l.lesson_time)}</div>` : ''}
+            <div class="lesson-head-row">
+              <div class="lesson-title"><span>Нет урока</span></div>
+              ${l.lesson_time ? `<span class="lesson-time-right">${esc(l.lesson_time)}</span>` : ''}
+            </div>
             ${l.homework ? `<div class="lesson-preview">${esc(l.homework)}</div>` : ''}
           </div>
           ${adminMode ? `<div class="drag-handle" title="Потяните, чтобы поменять номер">${ICON.grip}</div>` : ''}
@@ -401,7 +406,7 @@ function renderLessons() {
     const liveInfo = getCurrentLessonLiveInfo(l, nowDate);
     const photosCount = (l.photo_urls || []).length;
     const filesCount = Array.isArray(l.attachments) ? l.attachments.length : 0;
-    const meta = [l.lesson_time, l.teacher].filter(Boolean).map(esc).join(' · ');
+    const hasBadges = Boolean(liveInfo || l.is_cancelled || photosCount || filesCount);
 
     return `
       <div class="lesson-card ${l.is_cancelled ? 'cancelled' : ''} ${done ? 'done' : ''} ${liveInfo ? 'is-current-lesson' : ''}"
@@ -411,15 +416,21 @@ function renderLessons() {
         </button>
         <div class="lesson-num">${l.lesson_number}</div>
         <div class="lesson-info">
-          <div class="lesson-title">
-            <span>${esc(l.subject)}</span>
-            ${liveInfo ? `<span class="now-countdown-pill">До конца ${liveInfo.remainingMin} мин</span>` : ''}
-            ${l.is_cancelled ? '<span class="badge red">Отменён</span>' : ''}
-            ${photosCount ? `<span class="badge blue">${ICON.photoSm} ${photosCount}</span>` : ''}
-            ${filesCount ? `<span class="badge gray">📎 ${filesCount}</span>` : ''}
+          <div class="lesson-head-row">
+            <div class="lesson-title">
+              <span class="lesson-subject">${esc(l.subject)}</span>
+            </div>
+            ${l.lesson_time ? `<span class="lesson-time-right">${esc(l.lesson_time)}</span>` : ''}
           </div>
-          ${meta ? `<div class="lesson-meta">${meta}</div>` : ''}
           ${l.homework ? `<div class="lesson-preview">${esc(l.homework)}</div>` : ''}
+          ${hasBadges ? `
+            <div class="lesson-badges-row">
+              ${liveInfo ? `<span class="now-countdown-pill">До конца ${liveInfo.remainingMin} мин</span>` : ''}
+              ${l.is_cancelled ? '<span class="badge red">Отменён</span>' : ''}
+              ${photosCount ? `<span class="lesson-count-chip">${ICON.photoSm} ${photosCount}</span>` : ''}
+              ${filesCount ? `<span class="lesson-count-chip">📎 ${filesCount}</span>` : ''}
+            </div>
+          ` : ''}
         </div>
         ${adminMode ? `<div class="drag-handle" title="Потяните, чтобы поменять номер урока">${ICON.grip}</div>` : ''}
       </div>
@@ -926,30 +937,72 @@ function getDayTitleById(dayId) {
   return found ? found.full : '';
 }
 
-function buildHomeworkShareText(lesson) {
+function buildHomeworkShareText(lesson, opts) {
   if (!lesson) return '';
+  const options = opts || {};
+  const includePhotoCount = options.includePhotoCount !== false;
   const dayTitle = getDayTitleById(lesson.day_of_week);
-  const headParts = [lesson.subject || 'Урок'];
-  const subParts = [dayTitle, lesson.lesson_time].filter(Boolean);
-  let text = `📚 ${headParts[0]}${subParts.length ? ` (${subParts.join(', ')})` : ''}`;
+  const subject = lesson.subject || 'Урок';
+  let text = `📚 ${subject}${dayTitle ? ` (${dayTitle})` : ''}`;
   if (lesson.is_cancelled) text += '\n⚠️ Урок отменён';
   const hw = String(lesson.homework || '').trim();
   text += hw ? `\nДЗ: ${hw}` : '\nДЗ: не задано';
   const photos = Array.isArray(lesson.photo_urls) ? lesson.photo_urls.length : 0;
   const attach = Array.isArray(lesson.attachments) ? lesson.attachments : [];
-  if (photos) text += `\n🖼 Фото: ${photos} шт.`;
+  if (includePhotoCount && photos) text += `\n🖼 Фото: ${photos} шт.`;
   if (attach.length) text += `\n📎 Материалы: ${attach.map(a => a.name).join(', ')}`;
   return text;
 }
 
-function openTelegramShareForLesson(lesson) {
+function canWebShareFiles(sampleText) {
+  if (typeof navigator === 'undefined' || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function' || typeof File !== 'function') {
+    return false;
+  }
+  try {
+    const probe = new File([new Uint8Array([1])], 'probe.jpg', { type: 'image/jpeg' });
+    return navigator.canShare({ files: [probe], text: sampleText || 'ДЗ' });
+  } catch (e) {
+    return false;
+  }
+}
+
+async function fetchSharePhotoFiles(urls) {
+  if (!Array.isArray(urls) || !urls.length || typeof fetch !== 'function' || typeof File !== 'function') return [];
+  const settled = await Promise.allSettled(
+    urls.slice(0, 10).map(async (url, idx) => {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const blob = await res.blob();
+      const mime = blob.type && blob.type.startsWith('image/') ? blob.type : 'image/jpeg';
+      const ext = mime === 'image/png' ? 'png' : (mime === 'image/webp' ? 'webp' : 'jpg');
+      return new File([blob], `hw-photo-${idx + 1}.${ext}`, { type: mime });
+    })
+  );
+  return settled.filter(r => r.status === 'fulfilled' && r.value).map(r => r.value);
+}
+
+async function openTelegramShareForLesson(lesson) {
   if (!lesson) return;
-  const text = buildHomeworkShareText(lesson);
-  const baseUrl = (typeof window !== 'undefined' && window.location)
-    ? `${window.location.origin}${window.location.pathname}`
-    : '';
-  const shareUrl = baseUrl ? `${baseUrl}?page=hw&day=${encodeURIComponent(lesson.day_of_week || 1)}` : '';
-  const tgUrl = `https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(text)}`;
+  const photoUrls = Array.isArray(lesson.photo_urls) ? lesson.photo_urls.filter(Boolean) : [];
+  const fallbackText = buildHomeworkShareText(lesson, { includePhotoCount: true });
+
+  if (photoUrls.length && canWebShareFiles(fallbackText)) {
+    try {
+      const files = await fetchSharePhotoFiles(photoUrls);
+      if (files.length) {
+        const shareText = buildHomeworkShareText(lesson, { includePhotoCount: false });
+        const payload = { files, text: shareText };
+        if (navigator.canShare(payload)) {
+          await navigator.share(payload);
+          return;
+        }
+      }
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+    }
+  }
+
+  const tgUrl = `https://t.me/share/url?text=${encodeURIComponent(fallbackText)}`;
   try {
     const win = window.open(tgUrl, '_blank', 'noopener,noreferrer');
     if (!win) window.location.href = tgUrl;
@@ -981,7 +1034,7 @@ function openLessonModal(lessonId) {
       </div>
     `).join('');
     const attachmentsHtml = renderLessonAttachmentsHTML(l.attachments);
-    const meta = [l.lesson_time, l.teacher].filter(Boolean).map(esc).join(' · ');
+    const meta = l.lesson_time ? esc(l.lesson_time) : '';
 
     document.getElementById('modalContent').innerHTML = `
       <div class="modal-head">
@@ -1265,6 +1318,8 @@ async function saveLesson(lessonId) {
       || JSON.stringify(newPhotos) !== JSON.stringify(prevPhotos)
       || JSON.stringify(newAttach) !== JSON.stringify(prevAttach);
 
+    const cancelChanged = Boolean(existing?.is_cancelled) !== Boolean(payload.is_cancelled);
+
     let savedLessonId = lessonId;
     if (lessonId) {
       const { error } = await db.from('lessons').update(payload).eq('id', lessonId);
@@ -1277,11 +1332,16 @@ async function saveLesson(lessonId) {
 
     closeModal();
     await loadHwData();
-    if (hasNewContent && hwChanged && savedLessonId) {
-      if (silentHw) {
-        showToast('ДЗ сохранено бесшумно');
-      } else if (typeof triggerLessonHwPush === 'function') {
-        triggerLessonHwPush(savedLessonId, hadHwBefore);
+    if (savedLessonId) {
+      if (hasNewContent && hwChanged) {
+        if (silentHw) {
+          showToast('ДЗ сохранено бесшумно');
+        } else if (typeof triggerLessonHwPush === 'function') {
+          triggerLessonHwPush(savedLessonId, hadHwBefore);
+        }
+      }
+      if (cancelChanged && !silentHw && typeof triggerLessonCancelPush === 'function') {
+        triggerLessonCancelPush(savedLessonId);
       }
     }
   } catch (err) {
@@ -1620,6 +1680,24 @@ function isMissingAnnouncementsTableError(error) {
   return code === 'PGRST205' || code === '42P01' || msg.includes('announcements');
 }
 
+let announcementsLoaded = false;
+let announcementsChannel = null;
+const notifiedAnnouncementIds = new Set();
+
+function startAnnouncementsRealtime() {
+  if (announcementsChannel || !db || typeof db.channel !== 'function' || !currentUser || announcementsSchemaMissing) return;
+  try {
+    announcementsChannel = db
+      .channel('announcements-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'announcements' }, () => {
+        loadAnnouncements(true);
+      })
+      .subscribe();
+  } catch (e) {
+    announcementsChannel = null;
+  }
+}
+
 async function loadAnnouncements(silent = false) {
   try {
     const { data, error } = await db
@@ -1642,7 +1720,29 @@ async function loadAnnouncements(silent = false) {
     }
 
     announcementsSchemaMissing = false;
-    announcementsCache = data || [];
+    const rows = data || [];
+    const prevIds = new Set(announcementsCache.map(a => a.id));
+
+    if (announcementsLoaded) {
+      const newlyAdded = rows.filter(a =>
+        !prevIds.has(a.id)
+        && a.user_id !== currentUser?.id
+        && !notifiedAnnouncementIds.has(a.id)
+      );
+      if (newlyAdded.length) {
+        newlyAdded.forEach(a => notifiedAnnouncementIds.add(a.id));
+        const first = newlyAdded[0];
+        const title = first.subject ? `Объявление · ${first.subject}` : 'Новое объявление';
+        showToast(`${title}: ${String(first.body || '').slice(0, 60)}`);
+        if (typeof fireBrowserNotification === 'function') {
+          fireBrowserNotification(title, first.body, 'hw', `diary-ann-${first.id}`);
+        }
+      }
+    }
+
+    announcementsCache = rows;
+    announcementsLoaded = true;
+    startAnnouncementsRealtime();
     if (typeof saveOfflineSnapshot === 'function' && currentUser?.id) {
       saveOfflineSnapshot(currentUser.id, { announcements: announcementsCache });
     }
@@ -1740,6 +1840,12 @@ function openAnnouncementModal(annId = null) {
         <textarea id="annBodyInput" placeholder="Например: Завтра на физику принести циркуль и сдать тетради">${item ? esc(item.body) : ''}</textarea>
       </div>
       <div id="annMsg" class="msg"></div>
+      ${isSuperAdmin() ? `
+        <label class="toggle-row silent-toggle">
+          <input id="annSilentToggle" type="checkbox" />
+          <span>Бесшумно (не отправлять уведомление)</span>
+        </label>
+      ` : ''}
       <div class="row" style="gap:8px; margin-top:4px;">
         <button type="button" class="btn secondary" style="flex:1;" onclick="closeModal()">Отмена</button>
         <button type="button" id="saveAnnBtn" class="btn" style="flex:1;" onclick="saveAnnouncement(${item ? item.id : 'null'})">Опубликовать</button>
@@ -1769,16 +1875,26 @@ async function saveAnnouncement(annId = null) {
   }
 
   try {
+    const silentAnn = isSuperAdmin() && Boolean(document.getElementById('annSilentToggle')?.checked);
+    let savedAnnId = annId;
     if (annId) {
       const { error } = await db.from('announcements').update({ day_of_week, subject, body }).eq('id', annId);
       if (error) throw error;
     } else {
-      const { error } = await db.from('announcements').insert([{ user_id: currentUser.id, day_of_week, subject, body }]);
+      const { data: inserted, error } = await db
+        .from('announcements')
+        .insert([{ user_id: currentUser.id, day_of_week, subject, body }])
+        .select('id')
+        .single();
       if (error) throw error;
+      savedAnnId = inserted?.id || null;
     }
     closeModal();
     await loadAnnouncements();
-    showToast(annId ? 'Объявление обновлено' : 'Объявление добавлено');
+    showToast(silentAnn ? 'Объявление сохранено бесшумно' : (annId ? 'Объявление обновлено' : 'Объявление добавлено'));
+    if (!silentAnn && savedAnnId && typeof triggerAnnouncementPush === 'function') {
+      triggerAnnouncementPush(savedAnnId);
+    }
   } catch (err) {
     if (isMissingAnnouncementsTableError(err)) {
       announcementsSchemaMissing = true;

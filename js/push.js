@@ -257,3 +257,28 @@ function triggerLessonHwPush(lessonId, isUpdate = false) {
   if (!lessonId) return;
   invokePushFunction({ type: 'lesson_hw', lessonId, isUpdate });
 }
+
+function triggerAnnouncementPush(announcementId) {
+  if (!announcementId) return;
+  invokePushFunction({ type: 'announcement', announcementId });
+}
+
+function triggerLessonCancelPush(lessonId) {
+  if (!lessonId) return;
+  invokePushFunction({ type: 'lesson_cancelled', lessonId });
+}
+
+function triggerBugReportPush(bugId) {
+  if (!bugId) return;
+  invokePushFunction({ type: 'bug_report', bugId });
+}
+
+function triggerBugStatusPush(bugId) {
+  if (!bugId) return;
+  invokePushFunction({ type: 'bug_status', bugId });
+}
+
+function triggerRoleChangedPush(targetUserId, newRole) {
+  if (!targetUserId) return;
+  invokePushFunction({ type: 'role_changed', targetUserId, newRole });
+}
