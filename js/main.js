@@ -27,6 +27,14 @@ function mountFixedLayersToBody() {
   if (sysAlert && sysAlert.parentElement !== document.body) {
     document.body.appendChild(sysAlert);
   }
+  const menuBackdrop = document.getElementById('topMenuBackdrop');
+  if (menuBackdrop && menuBackdrop.parentElement !== document.body) {
+    document.body.appendChild(menuBackdrop);
+  }
+  const topMenu = document.getElementById('topMenu');
+  if (topMenu && topMenu.parentElement !== document.body) {
+    document.body.appendChild(topMenu);
+  }
 }
 
 if (document.readyState === 'loading') {

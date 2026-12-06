@@ -1559,6 +1559,24 @@ function setArchiveViewMode(mode) {
   renderSearchArchiveResults();
 }
 
+function updateArchiveDatePickerUI() {
+  const pickerBtn = document.getElementById('archiveDatePickerBtn');
+  const pickerLabel = document.getElementById('archiveDatePickerLabel');
+  const isExact = archiveDatePreset === 'exact' && Boolean(archiveExactDate);
+  if (pickerBtn) pickerBtn.classList.toggle('active', isExact);
+  if (pickerLabel) {
+    if (isExact) {
+      const [y, m, d] = archiveExactDate.split('-').map(Number);
+      const dt = new Date(y, (m || 1) - 1, d || 1);
+      pickerLabel.textContent = Number.isNaN(dt.getTime())
+        ? archiveExactDate
+        : dt.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+    } else {
+      pickerLabel.textContent = 'Дата';
+    }
+  }
+}
+
 function setArchiveDatePreset(preset) {
   archiveDatePreset = preset || 'all';
   if (archiveDatePreset !== 'exact') {
@@ -1569,6 +1587,7 @@ function setArchiveDatePreset(preset) {
   document.querySelectorAll('#archiveDateBar .req-chip').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.preset === archiveDatePreset);
   });
+  updateArchiveDatePickerUI();
   renderSearchArchiveResults();
 }
 
@@ -1578,6 +1597,7 @@ function setArchiveExactDate(val) {
   document.querySelectorAll('#archiveDateBar .req-chip').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.preset === archiveDatePreset);
   });
+  updateArchiveDatePickerUI();
   renderSearchArchiveResults();
 }
 
@@ -1697,7 +1717,14 @@ function openSearchArchive() {
           <button type="button" class="req-chip" data-preset="yesterday" onclick="setArchiveDatePreset('yesterday')">Вчера</button>
           <button type="button" class="req-chip" data-preset="week" onclick="setArchiveDatePreset('week')">7 дней</button>
         </div>
-        <label class="archive-date-picker" title="Выбрать конкретную дату">
+        <label id="archiveDatePickerBtn" class="req-chip archive-date-picker" title="Выбрать конкретную дату">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="17" rx="3"></rect>
+            <line x1="16" y1="2" x2="16" y2="6"></line>
+            <line x1="8" y1="2" x2="8" y2="6"></line>
+            <line x1="3" y1="10" x2="21" y2="10"></line>
+          </svg>
+          <span id="archiveDatePickerLabel">Дата</span>
           <input id="archiveDateInput" type="date" value="" onchange="setArchiveExactDate(this.value)" aria-label="Выбрать дату" />
         </label>
       </div>
