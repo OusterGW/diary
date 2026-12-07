@@ -154,7 +154,26 @@ function initDaySwipeGestures() {
       list.style.opacity = '';
     }
     if (renderNow && hadPending) {
-      renderLessons();
+      const canPromotePreview = Boolean(
+        list
+        && previewEl
+        && previewDayId === selectedDay
+        && typeof list.replaceChildren === 'function'
+        && previewEl.childNodes
+        && previewEl.childNodes.length
+      );
+      if (canPromotePreview) {
+        list.replaceChildren(...previewEl.childNodes);
+        list.classList.toggle('inline-photos-mode', inlinePhotosExpanded);
+        list.querySelectorAll?.('.lesson-card[data-has-photos="1"]')?.forEach(card => {
+          card.classList.toggle('photos-open', inlinePhotosExpanded);
+        });
+        if (inlinePhotosExpanded) bindInlinePhotosInContainer(list);
+        if (typeof updateInlinePhotosBar === 'function') updateInlinePhotosBar();
+        lastLiveLessonSig = getTodayLiveSignature(new Date());
+      } else {
+        renderLessons();
+      }
     }
     removePreviewEl();
     unlockWrapHeight();
@@ -667,6 +686,7 @@ function bindInlinePhotosInContainer(rootEl) {
 }
 
 function toggleInlinePhotos() {
+  finalizeDaySwipeRef?.(true);
   inlinePhotosExpanded = !inlinePhotosExpanded;
   try {
     localStorage.setItem(INLINE_PHOTOS_PREF_KEY, inlinePhotosExpanded ? '1' : '0');
@@ -1073,7 +1093,7 @@ function renderLessonsHtmlForDay(dayId, nowDate = new Date(), allowEmptyAction =
           <div class="lesson-inline-photos">
             ${photos.map(url => `
               <div class="lesson-inline-photo-item${loadedInlinePhotoUrls.has(url) ? '' : ' is-loading'}" onclick="event.stopPropagation(); openLightbox('${esc(url)}')">
-                <img ${showPhotosOpen ? `src="${esc(url)}"` : `data-src="${esc(url)}"`} alt="Фото ДЗ" loading="lazy" decoding="async" />
+                <img ${showPhotosOpen ? `src="${esc(url)}"` : `data-src="${esc(url)}"`} alt="Фото ДЗ" ${showPhotosOpen ? 'loading="eager" decoding="sync"' : 'loading="lazy" decoding="async"'} />
               </div>
             `).join('')}
           </div>
