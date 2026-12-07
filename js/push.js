@@ -24,8 +24,24 @@ function supportsWebPush() {
   return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 }
 
+function getOrCreatePushDeviceId() {
+  const key = 'diary_push_device_id';
+  try {
+    let id = localStorage.getItem(key);
+    if (!id) {
+      id = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+      localStorage.setItem(key, id);
+    }
+    return id;
+  } catch (e) {
+    return '';
+  }
+}
+
 function getDeviceUserAgent() {
-  return (navigator.userAgent || '').slice(0, 200);
+  const ua = (navigator.userAgent || '').slice(0, 160);
+  const devId = getOrCreatePushDeviceId();
+  return (devId ? `${ua}|dev:${devId}` : ua).slice(0, 200);
 }
 
 function urlBase64ToUint8Array(base64String) {
@@ -86,7 +102,10 @@ async function ensureServiceWorker() {
         reg.update?.().catch(() => {});
         return navigator.serviceWorker.ready;
       })
-      .catch(() => null);
+      .catch(() => {
+        swRegistrationPromise = null;
+        return null;
+      });
   }
   return swRegistrationPromise;
 }
@@ -138,17 +157,16 @@ async function subscribeDeviceToPush() {
 
   const ua = getDeviceUserAgent();
 
-  // При перезаходе удаляем прежние записи этого аккаунта с текущего устройства
-  try {
-    if (ua) {
+  if (ua.includes('|dev:')) {
+    try {
       await db
         .from('push_subscriptions')
         .delete()
         .eq('user_id', currentUser.id)
         .eq('user_agent', ua)
         .neq('endpoint', endpoint);
-    }
-  } catch (e) {}
+    } catch (e) {}
+  }
 
   const { error } = await db.rpc('upsert_push_subscription', {
     p_endpoint: endpoint,

@@ -39,6 +39,14 @@ function mountFixedLayersToBody() {
   if (topMenu && topMenu.parentElement !== document.body) {
     document.body.appendChild(topMenu);
   }
+  const dayEditBackdrop = document.getElementById('dayEditMenuBackdrop');
+  if (dayEditBackdrop && dayEditBackdrop.parentElement !== document.body) {
+    document.body.appendChild(dayEditBackdrop);
+  }
+  const dayEditMenu = document.getElementById('dayEditMenu');
+  if (dayEditMenu && dayEditMenu.parentElement !== document.body) {
+    document.body.appendChild(dayEditMenu);
+  }
 }
 
 if (document.readyState === 'loading') {
@@ -101,11 +109,12 @@ darkMedia.addEventListener('change', () => {
 });
 applyTheme(localStorage.getItem('diary_theme') || 'auto');
 
-// --- Выпадающее меню слева сверху ---
+// --- Выпадающие меню в шапке ---
 function toggleTopMenu() {
   const menu = document.getElementById('topMenu');
   const backdrop = document.getElementById('topMenuBackdrop');
   if (!menu || !backdrop) return;
+  closeDayEditMenu();
   const willOpen = !menu.classList.contains('open');
   menu.classList.toggle('open', willOpen);
   backdrop.classList.toggle('open', willOpen);
@@ -114,6 +123,38 @@ function toggleTopMenu() {
 function closeTopMenu() {
   document.getElementById('topMenu')?.classList.remove('open');
   document.getElementById('topMenuBackdrop')?.classList.remove('open');
+}
+
+function updateDayEditMenuUI() {
+  const btn = document.getElementById('dayEditMenuBtn');
+  const show = typeof isAdmin === 'function' && isAdmin() && currentPage === 'hw';
+  if (btn) btn.classList.toggle('hidden', !show);
+  if (!show) closeDayEditMenu();
+  const label = document.getElementById('dayEditMenuDayLabel');
+  if (label && typeof DAYS !== 'undefined' && typeof selectedDay !== 'undefined') {
+    const dayObj = DAYS.find(d => d.id === Number(selectedDay));
+    label.textContent = dayObj ? `Основное · ${dayObj.full}` : 'Основное расписание';
+  }
+}
+
+function toggleDayEditMenu() {
+  if (typeof isAdmin !== 'function' || !isAdmin()) return;
+  const menu = document.getElementById('dayEditMenu');
+  const backdrop = document.getElementById('dayEditMenuBackdrop');
+  const btn = document.getElementById('dayEditMenuBtn');
+  if (!menu || !backdrop) return;
+  closeTopMenu();
+  updateDayEditMenuUI();
+  const willOpen = !menu.classList.contains('open');
+  menu.classList.toggle('open', willOpen);
+  backdrop.classList.toggle('open', willOpen);
+  if (btn) btn.classList.toggle('active', willOpen);
+}
+
+function closeDayEditMenu() {
+  document.getElementById('dayEditMenu')?.classList.remove('open');
+  document.getElementById('dayEditMenuBackdrop')?.classList.remove('open');
+  document.getElementById('dayEditMenuBtn')?.classList.remove('active');
 }
 
 function openPageFromMenu(page) {
@@ -198,47 +239,116 @@ function openModal() {
   bindModalPhotoExpand(modal);
 }
 
-function bindModalPhotoExpand(modal) {
-  if (!modal || typeof modal.querySelectorAll !== 'function') return;
-  const imgs = modal.querySelectorAll('.photo-item img');
+function bindSmoothPhotoContainers(rootEl, itemSelector = '.bug-media-item') {
+  if (!rootEl || typeof rootEl.querySelectorAll !== 'function') return;
+  const imgs = rootEl.querySelectorAll(`${itemSelector} img`);
   if (!imgs || !imgs.length) return;
 
   imgs.forEach(img => {
-    const item = typeof img.closest === 'function' ? img.closest('.photo-item') : null;
+    if (img.dataset && img.dataset.smoothBound === '1') return;
+    if (img.dataset) img.dataset.smoothBound = '1';
+
+    const item = typeof img.closest === 'function' ? img.closest(itemSelector) : null;
     if (img.complete && img.naturalWidth > 0) {
       if (item) item.classList.remove('is-loading');
-      img.style.opacity = '1';
       return;
     }
 
     if (item) item.classList.add('is-loading');
-    img.style.position = 'absolute';
-    img.style.opacity = '0';
-    img.style.pointerEvents = 'none';
 
-    const onFinish = (failed = false) => {
-      const backdrop = document.getElementById('modalBackdrop');
-      const isOpen = backdrop?.classList.contains('open');
-      const prevH = isOpen ? (modal.offsetHeight || 0) : 0;
+    const onLoad = () => {
+      if (!item) return;
+      if (document.documentElement.getAttribute('data-anim-master') === 'off') {
+        item.classList.remove('is-loading');
+        return;
+      }
+      const prevH = item.offsetHeight || 160;
+      item.style.height = `${prevH}px`;
+      item.style.overflow = 'hidden';
+      item.classList.remove('is-loading');
+      const targetH = img.offsetHeight || item.scrollHeight || prevH;
+      void item.offsetHeight;
+      item.style.transition = 'height 0.42s cubic-bezier(0.22, 1, 0.36, 1)';
+      item.style.height = `${targetH}px`;
+      setTimeout(() => {
+        item.style.height = '';
+        item.style.transition = '';
+        item.style.overflow = '';
+      }, 440);
+    };
 
+    const onError = () => {
       if (item) {
         item.classList.remove('is-loading');
-        if (failed) item.style.display = 'none';
-      }
-      img.style.position = '';
-      img.style.pointerEvents = '';
-      if (!failed) {
-        img.style.opacity = '1';
-      }
-
-      if (isOpen && prevH > 0) {
-        animateModalHeight(modal, prevH);
+        item.style.display = 'none';
       }
     };
 
-    img.addEventListener('load', () => onFinish(false), { once: true });
-    img.addEventListener('error', () => onFinish(true), { once: true });
+    img.addEventListener('load', onLoad, { once: true });
+    img.addEventListener('error', onError, { once: true });
   });
+}
+
+function bindModalPhotoExpand(modal) {
+  if (!modal || typeof modal.querySelectorAll !== 'function') return;
+  const imgs = modal.querySelectorAll('.photo-item img');
+  const videos = modal.querySelectorAll('.photo-item video');
+
+  if (imgs && imgs.length) {
+    imgs.forEach(img => {
+      if (img.dataset && img.dataset.modalExpandBound === '1') return;
+      if (img.dataset) img.dataset.modalExpandBound = '1';
+
+      const item = typeof img.closest === 'function' ? img.closest('.photo-item') : null;
+      if (img.complete && img.naturalWidth > 0) {
+        if (item) item.classList.remove('is-loading');
+        img.style.opacity = '1';
+        return;
+      }
+
+      if (item) item.classList.add('is-loading');
+      img.style.position = 'absolute';
+      img.style.opacity = '0';
+      img.style.pointerEvents = 'none';
+
+      const onFinish = (failed = false) => {
+        const backdrop = document.getElementById('modalBackdrop');
+        const isOpen = backdrop?.classList.contains('open');
+        const prevH = isOpen ? (modal.offsetHeight || 0) : 0;
+
+        if (item) {
+          item.classList.remove('is-loading');
+          if (failed) item.style.display = 'none';
+        }
+        img.style.position = '';
+        img.style.pointerEvents = '';
+        if (!failed) {
+          img.style.opacity = '1';
+        }
+
+        if (isOpen && prevH > 0) {
+          animateModalHeight(modal, prevH);
+        }
+      };
+
+      img.addEventListener('load', () => onFinish(false), { once: true });
+      img.addEventListener('error', () => onFinish(true), { once: true });
+    });
+  }
+
+  if (videos && videos.length) {
+    videos.forEach(video => {
+      if (video.dataset && video.dataset.modalExpandBound === '1') return;
+      if (video.dataset) video.dataset.modalExpandBound = '1';
+      const prevH = modal.offsetHeight || 0;
+      video.addEventListener('loadedmetadata', () => {
+        const backdrop = document.getElementById('modalBackdrop');
+        if (backdrop?.classList.contains('open') && prevH > 0) {
+          animateModalHeight(modal, prevH);
+        }
+      }, { once: true });
+    });
+  }
 }
 
 function animateModalHeight(modal, prevHeight) {
@@ -312,6 +422,7 @@ function closeModal() {
 
 function openSlideScreen() {
   closeTopMenu();
+  closeDayEditMenu();
   const el = document.getElementById('slideScreen');
   const inner = document.getElementById('slideScreenContent');
   if (inner) inner.scrollTop = 0;
@@ -324,6 +435,10 @@ function openSlideScreen() {
 function closeSlideScreen() {
   const el = document.getElementById('slideScreen');
   if (el) {
+    const active = document.activeElement;
+    if (active && typeof el.contains === 'function' && el.contains(active) && typeof active.blur === 'function') {
+      active.blur();
+    }
     el.classList.remove('open');
     el.setAttribute?.('aria-hidden', 'true');
   }
@@ -745,6 +860,7 @@ function switchPage(page, animate = true) {
     return;
   }
   closeTopMenu();
+  closeDayEditMenu();
   closeSlideScreen();
   currentPage = page;
 
@@ -777,8 +893,8 @@ function switchPage(page, animate = true) {
   document.getElementById('menuItemBugs')?.classList.toggle('active', page === 'bugs');
   document.getElementById('menuItemGrades')?.classList.toggle('active', page === 'grades');
   document.getElementById('menuItemAbout')?.classList.toggle('active', page === 'about');
-  document.getElementById('notifToggleBtn')?.classList.toggle('active', page === 'requests');
   document.getElementById('menuItemSettings')?.classList.toggle('active', page === 'settings');
+  updateDayEditMenuUI();
 
   const activeEl = pageMap[page];
   if (animate && activeEl) playAnim(activeEl, 'tab-enter');
@@ -796,6 +912,7 @@ function switchPage(page, animate = true) {
   } else if (page === 'settings') {
     renderSettingsPage();
   } else if (page === 'grades' && typeof renderGradesPage === 'function') {
+    if (typeof resetGradeBatchCount === 'function') resetGradeBatchCount();
     if (typeof loadGradesFromServer === 'function') loadGradesFromServer(false);
     renderGradesPage();
   }
@@ -853,7 +970,7 @@ async function enterApp(user) {
     const paramDay = Number(urlParams.get('day'));
     if (paramDay >= 1 && paramDay <= 5) selectedDay = paramDay;
     if (paramPage && allowedPages.includes(paramPage)) restoredPage = paramPage;
-    if ((paramPage || urlParams.get('day')) && typeof history !== 'undefined' && history.replaceState) {
+    if ((paramPage || urlParams.get('day') || urlParams.has('code') || (typeof location !== 'undefined' && String(location.hash || '').includes('access_token='))) && typeof history !== 'undefined' && history.replaceState) {
       history.replaceState(null, '', location.pathname);
     }
   } catch (e) { }
@@ -868,9 +985,15 @@ async function enterApp(user) {
     typeof loadGradesFromServer === 'function' ? loadGradesFromServer(true) : Promise.resolve()
   ]);
   updateDaysUI();
+  updateDayEditMenuUI();
   renderLessons();
   renderProfilePage();
-  if (restoredPage === 'bugs') await loadBugs();
+  if (restoredPage === 'bugs' || (currentProfile?.role === 'super_admin' && typeof loadBugs === 'function')) {
+    await loadBugs(restoredPage !== 'bugs');
+  }
+  if (currentProfile?.role === 'super_admin' && typeof startBugsNotifications === 'function') {
+    startBugsNotifications();
+  }
   if (restoredPage === 'requests' && typeof renderRequestsPage === 'function') renderRequestsPage();
   if (typeof startHwRequestsPolling === 'function') startHwRequestsPolling();
   if (typeof syncPushSubscriptionIfEnabled === 'function') {
@@ -900,12 +1023,14 @@ async function enterApp(user) {
 
 function showAuthScreen() {
   closeTopMenu();
+  closeDayEditMenu();
   closeSlideScreen();
   closeModal();
   if (typeof resetHwRequestsState === 'function') resetHwRequestsState();
+  if (typeof resetBugsState === 'function') resetBugsState();
   if (typeof resetPushState === 'function') resetPushState();
   if (typeof resetGradesSessionState === 'function') resetGradesSessionState();
-  document.getElementById('notifToggleBtn')?.classList.add('hidden');
+  document.getElementById('dayEditMenuBtn')?.classList.add('hidden');
   document.getElementById('adminHwBar')?.classList.add('hidden');
   document.getElementById('studentHwBar')?.classList.add('hidden');
   document.getElementById('dayAdminReqBanner')?.classList.add('hidden');
@@ -983,7 +1108,7 @@ function enterAppOffline(user, snap) {
     const admin = isAdmin();
     document.getElementById('adminHwBar')?.classList.toggle('hidden', !admin);
     document.getElementById('studentHwBar')?.classList.toggle('hidden', admin);
-    document.getElementById('notifToggleBtn')?.classList.toggle('hidden', !admin);
+    updateDayEditMenuUI();
     if (admin) document.getElementById('addRequestBtn')?.classList.add('hidden');
     document.getElementById('addBugBtn')?.classList.toggle('hidden', admin);
   }
@@ -1033,7 +1158,7 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
       if (!db && typeof ensureSupabase === 'function') {
         await ensureSupabase();
         db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
-          auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, lock: (n, t, fn) => fn() }
+          auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, lock: (n, t, fn) => fn() }
         });
       }
       if (db) {
@@ -1062,7 +1187,7 @@ async function initApp() {
       auth: {
         persistSession: true,
         autoRefreshToken: true,
-        detectSessionInUrl: false,
+        detectSessionInUrl: true,
         lock: (name, acquireTimeout, fn) => fn()
       }
     });

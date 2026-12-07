@@ -50,10 +50,16 @@ async function handleAuthSubmit(e) {
       const { error } = await db.auth.signInWithPassword({ email, password });
       if (error) msg.textContent = translateAuthError(error.message);
     } else {
+      const emailRedirectTo = typeof window !== 'undefined' && window.location?.href
+        ? new URL('./index.html', window.location.href).href.split('#')[0].split('?')[0]
+        : undefined;
       const { data, error } = await db.auth.signUp({
         email,
         password,
-        options: { data: { full_name: fullName } }
+        options: {
+          data: { full_name: fullName },
+          ...(emailRedirectTo ? { emailRedirectTo } : {})
+        }
       });
       if (error) {
         msg.textContent = translateAuthError(error.message);

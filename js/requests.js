@@ -164,11 +164,18 @@ function shouldShowNotificationBadges() {
 }
 
 function updateNotificationWarningBadges() {
-  const show = shouldShowNotificationBadges();
+  const showWarning = shouldShowNotificationBadges();
+  const hasSuperBugAlert = typeof isSuperAdmin === 'function'
+    && isSuperAdmin()
+    && typeof getPendingBugsCount === 'function'
+    && getPendingBugsCount() > 0;
+  const hasAdminReqAlert = typeof isAdmin === 'function'
+    && isAdmin()
+    && hwRequestsCache.some(r => r.status === 'pending');
   const menuDot = document.getElementById('menuNotifDot');
   const settingsBadge = document.getElementById('menuSettingsBadge');
-  if (menuDot) menuDot.classList.toggle('hidden', !show);
-  if (settingsBadge) settingsBadge.classList.toggle('hidden', !show);
+  if (menuDot) menuDot.classList.toggle('hidden', !showWarning && !hasSuperBugAlert && !hasAdminReqAlert);
+  if (settingsBadge) settingsBadge.classList.toggle('hidden', !showWarning);
 }
 
 async function requestBrowserNotifPermission() {
@@ -390,17 +397,12 @@ function updateRequestsBadges() {
   const pendingCount = hwRequestsCache.filter(r => r.status === 'pending').length;
   const badgeText = pendingCount > 99 ? '99+' : String(pendingCount);
 
-  const notifBadge = document.getElementById('notifBadge');
-  if (notifBadge) {
-    notifBadge.textContent = badgeText;
-    notifBadge.classList.toggle('hidden', !admin || pendingCount === 0);
-  }
-
   const menuBadge = document.getElementById('menuRequestsBadge');
   if (menuBadge) {
     menuBadge.textContent = badgeText;
     menuBadge.classList.toggle('hidden', !admin || pendingCount === 0);
   }
+  updateNotificationWarningBadges();
 
   try {
     if ('setAppBadge' in navigator) {

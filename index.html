@@ -32,7 +32,7 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" href="icon.png" />
   <link rel="stylesheet" href="css/themes.css?v=10" />
-  <link rel="stylesheet" href="css/styles.css?v=44" />
+  <link rel="stylesheet" href="css/styles.css?v=54" />
 </head>
 
 <body>
@@ -111,14 +111,13 @@
           <span>Diary</span>
         </div>
         <div class="topbar-actions">
-          <button id="notifToggleBtn" class="icon-nav-btn notif-btn hidden" onclick="switchPage('requests')"
-            aria-label="Уведомления о запросах ДЗ" title="Уведомления ДЗ">
+          <button id="dayEditMenuBtn" class="icon-nav-btn hidden" onclick="toggleDayEditMenu()"
+            aria-label="Основное расписание дня" title="Основное расписание">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
               stroke-linejoin="round">
-              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
-              <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+              <path d="M12 20h9"></path>
+              <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
             </svg>
-            <span id="notifBadge" class="notif-badge hidden">0</span>
           </button>
           <button id="searchToggleBtn" class="icon-nav-btn" onclick="openSearchArchive()"
             aria-label="Поиск и архив по предметам" title="Поиск и архив">
@@ -177,7 +176,8 @@
           <line x1="3" y1="16" x2="6.3" y2="15"></line>
           <line x1="21" y1="16" x2="17.7" y2="15"></line>
         </svg>
-        <span>Отправить баг</span>
+        <span id="menuItemBugsLabel">Отправить баг</span>
+        <span id="menuBugsBadge" class="menu-badge hidden">0</span>
       </button>
       <div class="top-menu-divider"></div>
       <button id="menuItemGrades" class="top-menu-item" onclick="openPageFromMenu('grades')">
@@ -204,6 +204,39 @@
       </button>
     </div>
 
+    <!-- ВЫПАДАЮЩЕЕ МЕНЮ УПРАВЛЕНИЯ ОСНОВНЫМ РАСПИСАНИЕМ (СПРАВА СВЕРХУ) -->
+    <div id="dayEditMenuBackdrop" class="top-menu-backdrop" onclick="closeDayEditMenu()"></div>
+    <div id="dayEditMenu" class="top-menu top-menu-right" role="menu" aria-label="Основное расписание">
+      <div id="dayEditMenuDayLabel" class="day-edit-menu-head">Основное расписание</div>
+      <button id="menuSaveBaseBtn" class="top-menu-item" onclick="runDayEditAction('save')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"
+          stroke-linejoin="round">
+          <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+          <polyline points="17 21 17 13 7 13 7 21"></polyline>
+          <polyline points="7 3 7 8 15 8"></polyline>
+        </svg>
+        <span>Сделать основным</span>
+      </button>
+      <div class="top-menu-divider"></div>
+      <button id="menuLoadBaseBtn" class="top-menu-item" onclick="runDayEditAction('load')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"
+          stroke-linejoin="round">
+          <polyline points="1 4 1 10 7 10"></polyline>
+          <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+        </svg>
+        <span>Загрузить основное</span>
+      </button>
+      <div class="top-menu-divider"></div>
+      <button id="menuShowBaseBtn" class="top-menu-item" onclick="runDayEditAction('show')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"
+          stroke-linejoin="round">
+          <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7Z"></path>
+          <circle cx="12" cy="12" r="3"></circle>
+        </svg>
+        <span>Показать основное</span>
+      </button>
+    </div>
+
     <main class="container">
       <div id="offlineBanner" class="offline-banner hidden" role="status">
         <span>Офлайн-режим · показаны сохранённые данные</span>
@@ -224,7 +257,7 @@
               </svg>
               <span>Запросить ДЗ</span>
             </button>
-            <button type="button" id="toggleInlinePhotosBtn" class="hw-photos-toggle-btn hidden" onclick="toggleInlinePhotos()" aria-label="Показать или скрыть фото">
+            <button type="button" id="toggleInlinePhotosBtn" class="hw-photos-toggle-btn is-collapsed" disabled aria-hidden="true" tabindex="-1" onclick="toggleInlinePhotos()" aria-label="Показать или скрыть фото">
               <span class="hw-photos-toggle-icon" id="hwPhotosToggleIcon"></span>
               <span id="hwPhotosToggleLabel">Фото</span>
               <span id="hwPhotosCountBadge" class="hw-photos-count">0</span>
@@ -254,25 +287,6 @@
               <span>Удалить всё ДЗ</span>
             </button>
           </div>
-          <div id="adminScheduleBar" class="admin-bar-grid secondary-row">
-            <button id="setBaseBtn" class="btn secondary" onclick="saveCurrentDayAsBase()">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                stroke-linecap="round" stroke-linejoin="round">
-                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
-                <polyline points="17 21 17 13 7 13 7 21" />
-                <polyline points="7 3 7 8 15 8" />
-              </svg>
-              <span>Сделать основным</span>
-            </button>
-            <button id="restoreBaseBtn" class="btn secondary" onclick="restoreDayFromBase()">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="1 4 1 10 7 10" />
-                <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
-              </svg>
-              <span>Вернуть основное</span>
-            </button>
-          </div>
           <div class="hw-action-row">
             <button id="addNoteBtn" class="btn apple-tinted admin-note-add-btn" onclick="openAnnouncementModal(null)">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -282,7 +296,7 @@
               </svg>
               <span>Объявление</span>
             </button>
-            <button type="button" id="adminToggleInlinePhotosBtn" class="hw-photos-toggle-btn hidden" onclick="toggleInlinePhotos()" aria-label="Показать или скрыть фото">
+            <button type="button" id="adminToggleInlinePhotosBtn" class="hw-photos-toggle-btn is-collapsed" disabled aria-hidden="true" tabindex="-1" onclick="toggleInlinePhotos()" aria-label="Показать или скрыть фото">
               <span class="hw-photos-toggle-icon" id="adminHwPhotosToggleIcon"></span>
               <span id="adminHwPhotosToggleLabel">Фото</span>
               <span id="adminHwPhotosCountBadge" class="hw-photos-count">0</span>
@@ -581,17 +595,17 @@
 
   <script src="js/config.js?v=7"></script>
   <script src="js/api.js?v=7"></script>
-  <script src="js/auth.js?v=10"></script>
-  <script src="js/lessons.js?v=28"></script>
-  <script src="js/members.js?v=11"></script>
-  <script src="js/profile.js?v=12"></script>
-  <script src="js/bug.js?v=12"></script>
-  <script src="js/push.js?v=8"></script>
-  <script src="js/requests.js?v=13"></script>
-  <script src="js/settings.js?v=20"></script>
+  <script src="js/auth.js?v=11"></script>
+  <script src="js/lessons.js?v=38"></script>
+  <script src="js/members.js?v=13"></script>
+  <script src="js/profile.js?v=16"></script>
+  <script src="js/bug.js?v=15"></script>
+  <script src="js/push.js?v=9"></script>
+  <script src="js/requests.js?v=15"></script>
+  <script src="js/settings.js?v=22"></script>
   <script src="js/onboarding.js?v=11"></script>
-  <script src="js/tools.js?v=11"></script>
-  <script src="js/main.js?v=24"></script>
+  <script src="js/tools.js?v=12"></script>
+  <script src="js/main.js?v=29"></script>
 </body>
 
 </html>

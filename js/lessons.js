@@ -101,7 +101,14 @@ function initDaySwipeGestures() {
   let swipeBounceTimer = null;
   let pendingSwipeRender = false;
   const SWIPE_PANEL_GAP = 144;
+  const SWIPE_DEPTH_GAP = 52;
   const SWIPE_BADGE_SIZE = 38;
+
+  const isSwipeDepthEnabled = () => (
+    document.documentElement?.getAttribute('data-swipe-depth') === 'on'
+    && document.documentElement?.getAttribute('data-anim-master') !== 'off'
+  );
+  const getSwipeGap = () => (isSwipeDepthEnabled() ? SWIPE_DEPTH_GAP : SWIPE_PANEL_GAP);
 
   const unlockWrapHeight = () => {
     const wrap = document.getElementById('lessonsSwipeWrap');
@@ -143,6 +150,7 @@ function initDaySwipeGestures() {
       list.classList.remove('swipe-active');
       list.style.removeProperty('transition');
       list.style.transform = '';
+      list.style.filter = '';
       list.style.opacity = '';
     }
     if (renderNow && hadPending) {
@@ -183,9 +191,16 @@ function initDaySwipeGestures() {
     previewEl.innerHTML = renderLessonsHtmlForDay(previewDayId, new Date(), true);
     if (inlinePhotosExpanded) bindInlinePhotosInContainer(previewEl);
 
-    const baseOff = dir > 0 ? (wrapW + SWIPE_PANEL_GAP) : -(wrapW + SWIPE_PANEL_GAP);
+    const gap = getSwipeGap();
+    const baseOff = dir > 0 ? (wrapW + gap) : -(wrapW + gap);
     previewEl.style.transition = 'none';
-    previewEl.style.transform = `translate3d(${baseOff + dragX}px, 0, 0)`;
+    if (isSwipeDepthEnabled()) {
+      previewEl.style.transform = `translate3d(${baseOff + dragX}px, 0, 0) scale(0.86)`;
+      previewEl.style.filter = 'blur(8px)';
+      previewEl.style.opacity = '0.55';
+    } else {
+      previewEl.style.transform = `translate3d(${baseOff + dragX}px, 0, 0)`;
+    }
     wrap.appendChild(previewEl);
 
     const topOff = computePreviewTopOffset(list, previewEl);
@@ -215,9 +230,10 @@ function initDaySwipeGestures() {
 
   const positionSwipeBadge = (dragX, wrapW, dir, animateEase = '', targetScale = null, targetOpacity = null) => {
     if (!swipeBadgeEl) return;
+    const gap = getSwipeGap();
     const gapCenterX = dir > 0
-      ? (wrapW + dragX + SWIPE_PANEL_GAP / 2)
-      : (dragX - SWIPE_PANEL_GAP / 2);
+      ? (wrapW + dragX + gap / 2)
+      : (dragX - gap / 2);
     const leftX = gapCenterX - SWIPE_BADGE_SIZE / 2;
     const rawProg = Math.min(1, Math.abs(dragX) / 96);
     const scale = targetScale !== null ? targetScale : (0.34 + rawProg * 0.78);
@@ -239,18 +255,30 @@ function initDaySwipeGestures() {
     }
     const wrap = document.getElementById('lessonsSwipeWrap');
     const wrapW = Math.max(260, wrap?.getBoundingClientRect?.().width || window.innerWidth || 360);
+    const gap = getSwipeGap();
+    const depthOn = isSwipeDepthEnabled();
     if (animateBack) {
-      const ease = 'transform 0.56s cubic-bezier(0.22, 1, 0.36, 1)';
+      const baseEase = 'transform 0.56s cubic-bezier(0.22, 1, 0.36, 1)';
+      const ease = depthOn
+        ? `${baseEase}, filter 0.56s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.48s ease`
+        : baseEase;
       list.classList.add('swipe-active');
       list.style.transition = ease;
       list.style.transform = '';
+      list.style.filter = '';
       list.style.opacity = '';
       if (previewEl) {
         previewEl.style.transition = ease;
-        const offX = previewDir > 0 ? (wrapW + SWIPE_PANEL_GAP) : -(wrapW + SWIPE_PANEL_GAP);
-        previewEl.style.transform = `translate3d(${offX}px, 0, 0)`;
+        const offX = previewDir > 0 ? (wrapW + gap) : -(wrapW + gap);
+        if (depthOn) {
+          previewEl.style.transform = `translate3d(${offX}px, 0, 0) scale(0.86)`;
+          previewEl.style.filter = 'blur(8px)';
+          previewEl.style.opacity = '0.55';
+        } else {
+          previewEl.style.transform = `translate3d(${offX}px, 0, 0)`;
+        }
       }
-      positionSwipeBadge(0, wrapW, previewDir || 1, `${ease}, opacity 0.48s ease`, 0.3, 0);
+      positionSwipeBadge(0, wrapW, previewDir || 1, `${baseEase}, opacity 0.48s ease`, 0.3, 0);
       swipeBounceTimer = setTimeout(() => {
         swipeBounceTimer = null;
         if (!tracking) {
@@ -264,6 +292,7 @@ function initDaySwipeGestures() {
       list.classList.remove('swipe-active');
       list.style.removeProperty('transition');
       list.style.transform = '';
+      list.style.filter = '';
       list.style.opacity = '';
       removePreviewEl();
       unlockWrapHeight();
@@ -322,6 +351,8 @@ function initDaySwipeGestures() {
       const wrapW = Math.max(260, wrap?.getBoundingClientRect?.().width || window.innerWidth || 360);
       const dragX = Math.max(-wrapW, Math.min(wrapW, dx));
       const dir = dx < 0 ? 1 : -1;
+      const depthOn = isSwipeDepthEnabled();
+      const gap = getSwipeGap();
 
       if (wrap && (previewDir !== dir || !previewEl)) {
         createPreviewForDir(dir, wrap, list, dragX, wrapW);
@@ -329,11 +360,35 @@ function initDaySwipeGestures() {
 
       list.classList.add('swipe-active');
       list.style.transition = 'none';
-      list.style.transform = `translate3d(${dragX}px, 0, 0)`;
-      if (previewEl) {
-        const baseOff = dir > 0 ? (wrapW + SWIPE_PANEL_GAP) : -(wrapW + SWIPE_PANEL_GAP);
-        previewEl.style.transition = 'none';
-        previewEl.style.transform = `translate3d(${baseOff + dragX}px, 0, 0)`;
+      if (depthOn) {
+        const p = Math.min(1, Math.abs(dragX) / Math.max(180, wrapW * 0.85));
+        const outScale = 1 - p * 0.11;
+        const outBlur = p * 7.5;
+        const outOpacity = 1 - p * 0.38;
+        list.style.transform = `translate3d(${dragX}px, 0, 0) scale(${outScale.toFixed(3)})`;
+        list.style.filter = outBlur > 0.05 ? `blur(${outBlur.toFixed(2)}px)` : '';
+        list.style.opacity = outOpacity.toFixed(3);
+        if (previewEl) {
+          const baseOff = dir > 0 ? (wrapW + gap) : -(wrapW + gap);
+          const inScale = 0.86 + p * 0.14;
+          const inBlur = (1 - p) * 8;
+          const inOpacity = 0.55 + p * 0.45;
+          previewEl.style.transition = 'none';
+          previewEl.style.transform = `translate3d(${baseOff + dragX}px, 0, 0) scale(${inScale.toFixed(3)})`;
+          previewEl.style.filter = inBlur > 0.05 ? `blur(${inBlur.toFixed(2)}px)` : '';
+          previewEl.style.opacity = inOpacity.toFixed(3);
+        }
+      } else {
+        list.style.transform = `translate3d(${dragX}px, 0, 0)`;
+        list.style.filter = '';
+        list.style.opacity = '';
+        if (previewEl) {
+          const baseOff = dir > 0 ? (wrapW + gap) : -(wrapW + gap);
+          previewEl.style.transition = 'none';
+          previewEl.style.transform = `translate3d(${baseOff + dragX}px, 0, 0)`;
+          previewEl.style.filter = '';
+          previewEl.style.opacity = '';
+        }
       }
       positionSwipeBadge(dragX, wrapW, dir);
     }
@@ -365,8 +420,13 @@ function initDaySwipeGestures() {
         createPreviewForDir(dir, wrap, list, dragX, wrapW);
       }
       if (previewEl && previewDayId) {
-        const outX = dir > 0 ? -(wrapW + SWIPE_PANEL_GAP) : (wrapW + SWIPE_PANEL_GAP);
-        const ease = 'transform 0.62s cubic-bezier(0.22, 1, 0.36, 1)';
+        const depthOn = isSwipeDepthEnabled();
+        const gap = getSwipeGap();
+        const outX = dir > 0 ? -(wrapW + gap) : (wrapW + gap);
+        const baseEase = 'transform 0.62s cubic-bezier(0.22, 1, 0.36, 1)';
+        const ease = depthOn
+          ? `${baseEase}, filter 0.62s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.54s ease`
+          : baseEase;
         void previewEl.offsetWidth;
 
         // Если после перехода день короче текущего scrollY, плавно подтягиваем скролл вверх сразу
@@ -389,10 +449,22 @@ function initDaySwipeGestures() {
         if (list) {
           list.classList.add('swipe-active');
           list.style.transition = ease;
-          list.style.transform = `translate3d(${outX}px, 0, 0)`;
+          if (depthOn) {
+            list.style.transform = `translate3d(${outX}px, 0, 0) scale(0.86)`;
+            list.style.filter = 'blur(8px)';
+            list.style.opacity = '0.42';
+          } else {
+            list.style.transform = `translate3d(${outX}px, 0, 0)`;
+          }
         }
-        previewEl.style.transform = 'translate3d(0, 0, 0)';
-        positionSwipeBadge(outX, wrapW, dir, `${ease}, opacity 0.54s ease`, 1.18, 0.9);
+        if (depthOn) {
+          previewEl.style.transform = 'translate3d(0, 0, 0) scale(1)';
+          previewEl.style.filter = 'blur(0px)';
+          previewEl.style.opacity = '1';
+        } else {
+          previewEl.style.transform = 'translate3d(0, 0, 0)';
+        }
+        positionSwipeBadge(outX, wrapW, dir, `${baseEase}, opacity 0.54s ease`, 1.18, 0.9);
         const nextId = previewDayId;
         selectedDay = nextId;
         pendingSwipeRender = true;
@@ -415,14 +487,69 @@ function initDaySwipeGestures() {
   pageHw.addEventListener('touchcancel', () => finishSwipe(true), { passive: true });
 }
 
+let lastRenderedDayIdx = null;
+let daySliderWrapTimer = null;
+
+function clearDaySliderWrapClasses(el) {
+  if (!el) return;
+  el.classList.remove('is-teleporting', 'is-wrapping-out', 'is-wrapping-in');
+  el.style.removeProperty('transition');
+  el.style.opacity = '';
+}
+
 function updateDaysUI() {
-  const idx = DAYS.findIndex(d => d.id === selectedDay);
-  document.getElementById('daySlider').style.setProperty('--idx', Math.max(0, idx));
+  const nextIdx = Math.max(0, DAYS.findIndex(d => d.id === selectedDay));
+  const lastIdx = DAYS.length - 1;
+  const slider = document.getElementById('daySlider');
+  const isMonToFri = lastRenderedDayIdx === 0 && nextIdx === lastIdx;
+  const isFriToMon = lastRenderedDayIdx === lastIdx && nextIdx === 0;
+  const animOn = document.documentElement?.getAttribute('data-anim-master') !== 'off';
+
+  if (!(lastRenderedDayIdx === nextIdx && daySliderWrapTimer)) {
+    clearTimeout(daySliderWrapTimer);
+    daySliderWrapTimer = null;
+    clearDaySliderWrapClasses(slider);
+
+    if (slider && animOn && (isMonToFri || isFriToMon)) {
+      const exitIdx = isMonToFri ? -1.15 : (DAYS.length + 0.15);
+      const enterFromIdx = isMonToFri ? (DAYS.length + 0.15) : -1.15;
+      slider.classList.add('is-wrapping-out');
+      slider.style.setProperty('--idx', exitIdx);
+
+      daySliderWrapTimer = setTimeout(() => {
+        const curSlider = document.getElementById('daySlider');
+        if (!curSlider) {
+          daySliderWrapTimer = null;
+          return;
+        }
+        curSlider.classList.remove('is-wrapping-out');
+        curSlider.classList.add('is-teleporting');
+        curSlider.style.setProperty('--idx', enterFromIdx);
+        void curSlider.offsetWidth;
+
+        requestAnimationFrame(() => {
+          curSlider.classList.remove('is-teleporting');
+          curSlider.classList.add('is-wrapping-in');
+          curSlider.style.setProperty('--idx', nextIdx);
+          daySliderWrapTimer = setTimeout(() => {
+            daySliderWrapTimer = null;
+            clearDaySliderWrapClasses(curSlider);
+          }, 320);
+        });
+      }, 205);
+    } else if (slider) {
+      slider.style.setProperty('--idx', nextIdx);
+    }
+  }
+
+  lastRenderedDayIdx = nextIdx;
   document.querySelectorAll('#daysBar .day-btn').forEach(btn => {
     btn.classList.toggle('active', Number(btn.dataset.day) === selectedDay);
   });
   if (typeof renderDayIndicators === 'function') renderDayIndicators();
   if (typeof renderDayAnnouncements === 'function') renderDayAnnouncements();
+  if (typeof updateInlinePhotosBar === 'function') updateInlinePhotosBar();
+  if (typeof updateDayEditMenuUI === 'function') updateDayEditMenuUI();
 }
 
 function selectDay(dayId, dirOverride = null) {
@@ -461,6 +588,7 @@ function getDayPhotosCount(dayId = selectedDay) {
 
 function updateInlinePhotosBar() {
   const totalPhotos = getDayPhotosCount(selectedDay);
+  const collapsed = !totalPhotos;
   const pairs = [
     ['toggleInlinePhotosBtn', 'hwPhotosToggleIcon', 'hwPhotosToggleLabel', 'hwPhotosCountBadge'],
     ['adminToggleInlinePhotosBtn', 'adminHwPhotosToggleIcon', 'adminHwPhotosToggleLabel', 'adminHwPhotosCountBadge']
@@ -468,15 +596,19 @@ function updateInlinePhotosBar() {
   for (const [btnId, iconId, labelId, countId] of pairs) {
     const btn = document.getElementById(btnId);
     if (!btn) continue;
-    btn.classList.toggle('hidden', !totalPhotos);
-    btn.classList.toggle('active', inlinePhotosExpanded);
-    btn.setAttribute('aria-pressed', inlinePhotosExpanded ? 'true' : 'false');
+    btn.classList.remove('hidden');
+    btn.classList.toggle('is-collapsed', collapsed);
+    btn.disabled = collapsed;
+    btn.tabIndex = collapsed ? -1 : 0;
+    btn.setAttribute('aria-hidden', collapsed ? 'true' : 'false');
+    btn.classList.toggle('active', inlinePhotosExpanded && !collapsed);
+    btn.setAttribute('aria-pressed', (inlinePhotosExpanded && !collapsed) ? 'true' : 'false');
     const iconEl = document.getElementById(iconId);
     const labelEl = document.getElementById(labelId);
     const countEl = document.getElementById(countId);
-    if (iconEl) iconEl.innerHTML = ICON.photoSm || ICON.photo || '';
+    if (iconEl) iconEl.innerHTML = ICON.photo || ICON.photoSm || '';
     if (labelEl) labelEl.textContent = 'Фото';
-    if (countEl) countEl.textContent = String(totalPhotos);
+    if (countEl && totalPhotos > 0) countEl.textContent = String(totalPhotos);
   }
 }
 
@@ -533,6 +665,7 @@ function toggleInlinePhotos() {
 
   const list = document.getElementById('lessonsList');
   if (!list) return;
+  list.classList.toggle('inline-photos-mode', inlinePhotosExpanded);
   const photoCards = list.querySelectorAll('.lesson-card[data-has-photos="1"]');
   if (inlinePhotosExpanded) {
     bindInlinePhotosInContainer(list);
@@ -583,19 +716,31 @@ function getNextLessonBreakInfo(dayLessons = [], nowDate = new Date()) {
   if (dayLessons.some(l => getCurrentLessonLiveInfo(l, nowDate))) return null;
 
   const nowSec = nowDate.getHours() * 3600 + nowDate.getMinutes() * 60 + nowDate.getSeconds();
-  let hasFinishedLesson = false;
+  let hasFinishedSlot = false;
+  let prevEndSec = 0;
+  let activeWindow = null;
   let nextCandidate = null;
 
   for (const l of dayLessons) {
-    if (!l || l.is_cancelled || isWindowLesson(l)) continue;
+    if (!l || l.is_cancelled) continue;
     const range = parseLessonTimeRange(l.lesson_time);
     if (!range) continue;
     const startSec = range.startMin * 60;
     const endSec = range.endMin * 60;
+
     if (endSec <= nowSec) {
-      hasFinishedLesson = true;
+      hasFinishedSlot = true;
+      if (endSec > prevEndSec) prevEndSec = endSec;
       continue;
     }
+
+    if (isWindowLesson(l)) {
+      if (startSec <= nowSec && nowSec < endSec) {
+        activeWindow = { lesson: l, startSec, endSec };
+      }
+      continue;
+    }
+
     if (startSec > nowSec && (!nextCandidate || startSec < nextCandidate.startSec)) {
       nextCandidate = { lesson: l, startSec };
     }
@@ -603,18 +748,30 @@ function getNextLessonBreakInfo(dayLessons = [], nowDate = new Date()) {
 
   if (!nextCandidate) return null;
   const minutesLeft = Math.max(1, Math.ceil((nextCandidate.startSec - nowSec) / 60));
-  if (!hasFinishedLesson && minutesLeft > 60) return null;
+  if (!hasFinishedSlot && !activeWindow && minutesLeft > 60) return null;
 
-  const label = hasFinishedLesson && minutesLeft <= 35
-    ? `Перемена · ${minutesLeft} мин`
-    : `До урока ${minutesLeft} мин`;
+  const isRealBreak = !activeWindow && hasFinishedSlot && minutesLeft <= 35;
+  const breakWindowMin = prevEndSec && !activeWindow
+    ? Math.max(5, Math.round((nextCandidate.startSec - prevEndSec) / 60))
+    : 15;
+  const urgency = activeWindow
+    ? 0.16
+    : Number(Math.max(0.18, Math.min(1, 1 - (minutesLeft - 1) / Math.max(1, breakWindowMin - 1) * 0.82)).toFixed(2));
+  const isSoon = !activeWindow && minutesLeft <= 3;
+
+  const label = activeWindow
+    ? `Окно · до урока ${minutesLeft} мин`
+    : (isRealBreak ? `Перемена · ${minutesLeft} мин` : `До урока ${minutesLeft} мин`);
 
   return {
     lessonId: nextCandidate.lesson.id,
     minutesLeft,
-    isBreak: hasFinishedLesson && minutesLeft <= 35,
+    isBreak: isRealBreak,
+    isWindowActive: Boolean(activeWindow),
+    urgency,
+    isSoon,
     label,
-    signature: `brk:${nextCandidate.lesson.id}:${minutesLeft}`
+    signature: `brk:${nextCandidate.lesson.id}:${minutesLeft}:${activeWindow ? 'w' : 'b'}`
   };
 }
 
@@ -632,6 +789,83 @@ function getTodayLiveSignature(nowDate = new Date()) {
   return brk ? brk.signature : '';
 }
 
+function updateLiveLessonTimersInPlace(nowDate = new Date()) {
+  const list = document.getElementById('lessonsList');
+  if (!list || selectedDay !== nowDate.getDay()) return;
+
+  const cards = [...(list.querySelectorAll?.('.lesson-card[data-lesson-id]') || [])];
+  if (!cards.length) {
+    renderLessons();
+    return;
+  }
+
+  lastLiveLessonSig = getTodayLiveSignature(nowDate);
+  const dayLessons = lessonsCache
+    .filter(l => l.day_of_week === selectedDay)
+    .sort((a, b) => a.lesson_number - b.lesson_number || a.id - b.id);
+  const breakInfo = getNextLessonBreakInfo(dayLessons, nowDate);
+  const byId = new Map(dayLessons.map(l => [Number(l.id), l]));
+
+  for (const card of cards) {
+    const lessonId = Number(card.dataset?.lessonId);
+    const lesson = byId.get(lessonId);
+    if (!lesson || isWindowLesson(lesson)) continue;
+
+    const liveInfo = getCurrentLessonLiveInfo(lesson, nowDate);
+    const isNextTarget = !liveInfo && Boolean(breakInfo && breakInfo.lessonId === lesson.id);
+
+    card.classList.toggle('is-current-lesson', Boolean(liveInfo));
+    card.classList.toggle('is-next-lesson', isNextTarget);
+    card.classList.toggle('is-soon', Boolean(isNextTarget && breakInfo.isSoon));
+    if (isNextTarget) {
+      card.style?.setProperty('--break-urgency', breakInfo.urgency.toFixed(2));
+    } else {
+      card.style?.removeProperty('--break-urgency');
+    }
+
+    const infoEl = card.querySelector?.('.lesson-info');
+    if (!infoEl || typeof document.createElement !== 'function') continue;
+
+    let row = infoEl.querySelector?.('.lesson-badges-row') || null;
+    let nowPill = row?.querySelector?.('.now-countdown-pill') || null;
+    let brkPill = row?.querySelector?.('.break-countdown-pill') || null;
+
+    if (liveInfo || isNextTarget) {
+      if (!row) {
+        row = document.createElement('div');
+        row.className = 'lesson-badges-row';
+        infoEl.appendChild(row);
+      }
+      if (liveInfo) {
+        if (!nowPill) {
+          nowPill = document.createElement('span');
+          nowPill.className = 'now-countdown-pill';
+          if (typeof row.insertBefore === 'function') row.insertBefore(nowPill, row.firstChild || null);
+          else row.appendChild(nowPill);
+        }
+        nowPill.textContent = `До конца ${liveInfo.remainingMin} мин`;
+        brkPill?.remove?.();
+      } else {
+        nowPill?.remove?.();
+        if (!brkPill) {
+          brkPill = document.createElement('span');
+          if (typeof row.insertBefore === 'function') row.insertBefore(brkPill, row.firstChild || null);
+          else row.appendChild(brkPill);
+        }
+        brkPill.className = `break-countdown-pill${breakInfo.isSoon ? ' is-soon' : ''}`;
+        brkPill.style?.setProperty('--break-urgency', breakInfo.urgency.toFixed(2));
+        brkPill.textContent = breakInfo.label;
+      }
+    } else {
+      nowPill?.remove?.();
+      brkPill?.remove?.();
+      if (row && row.children && row.children.length === 0) {
+        row.remove?.();
+      }
+    }
+  }
+}
+
 function startLiveLessonClock() {
   if (liveLessonClockTimer) return;
   liveLessonClockTimer = setInterval(() => {
@@ -641,7 +875,7 @@ function startLiveLessonClock() {
     if (selectedDay !== now.getDay()) return;
     const sig = getTodayLiveSignature(now);
     if (sig !== lastLiveLessonSig) {
-      renderLessons();
+      updateLiveLessonTimersInPlace(now);
     }
   }, 15000);
 }
@@ -760,7 +994,7 @@ function renderLessonsHtmlForDay(dayId, nowDate = new Date(), allowEmptyAction =
       return `
         <div class="lesson-card window ${canOpen ? '' : 'static-card'}"
              data-lesson-id="${l.id}"
-             ${canOpen ? `onclick="if(!suppressNextClick) openLessonModal(${l.id})"` : ''}>
+             ${canOpen ? `onclick="if(!suppressNextClick && !inlinePhotosExpanded) openLessonModal(${l.id})"` : ''}>
           <div class="lesson-card-main">
             <div class="window-mark">${ICON.dash}</div>
             <div class="lesson-num">${l.lesson_number}</div>
@@ -800,8 +1034,8 @@ function renderLessonsHtmlForDay(dayId, nowDate = new Date(), allowEmptyAction =
     ` : '';
 
     return `
-      <div class="lesson-card ${l.is_cancelled ? 'cancelled' : ''} ${done ? 'done' : ''} ${liveInfo ? 'is-current-lesson' : ''} ${isNextTarget ? 'is-next-lesson' : ''} ${showPhotosOpen ? 'photos-open' : ''}"
-           data-lesson-id="${l.id}" ${photosCount ? 'data-has-photos="1"' : ''} onclick="if(!suppressNextClick) openLessonModal(${l.id})">
+      <div class="lesson-card ${l.is_cancelled ? 'cancelled' : ''} ${done ? 'done' : ''} ${liveInfo ? 'is-current-lesson' : ''} ${isNextTarget ? `is-next-lesson${breakInfo.isSoon ? ' is-soon' : ''}` : ''} ${showPhotosOpen ? 'photos-open' : ''}"
+           data-lesson-id="${l.id}" ${photosCount ? 'data-has-photos="1"' : ''} ${isNextTarget ? `style="--break-urgency:${breakInfo.urgency.toFixed(2)}"` : ''} onclick="if(!suppressNextClick && !inlinePhotosExpanded) openLessonModal(${l.id})">
         <div class="lesson-card-main">
           <button class="check-btn ${done ? 'checked' : ''}" onclick="event.stopPropagation(); toggleDone(${l.id})">
             ${done ? ICON.check : ''}
@@ -818,7 +1052,7 @@ function renderLessonsHtmlForDay(dayId, nowDate = new Date(), allowEmptyAction =
             ${hasBadges ? `
               <div class="lesson-badges-row">
                 ${liveInfo ? `<span class="now-countdown-pill">До конца ${liveInfo.remainingMin} мин</span>` : ''}
-                ${isNextTarget ? `<span class="break-countdown-pill">${esc(breakInfo.label)}</span>` : ''}
+                ${isNextTarget ? `<span class="break-countdown-pill${breakInfo.isSoon ? ' is-soon' : ''}" style="--break-urgency:${breakInfo.urgency.toFixed(2)}">${esc(breakInfo.label)}</span>` : ''}
                 ${l.is_cancelled ? '<span class="badge red">Отменён</span>' : ''}
                 ${photosCount ? `<span class="lesson-count-chip lesson-photo-chip">${ICON.photoSm} ${photosCount}</span>` : ''}
                 ${filesCount ? `<span class="lesson-count-chip">📎 ${filesCount}</span>` : ''}
@@ -838,6 +1072,7 @@ function renderLessons() {
   updateInlinePhotosBar();
   const list = document.getElementById('lessonsList');
   if (!list) return;
+  list.classList.toggle('inline-photos-mode', inlinePhotosExpanded);
   const nowDate = new Date();
   lastLiveLessonSig = getTodayLiveSignature(nowDate);
   list.innerHTML = renderLessonsHtmlForDay(selectedDay, nowDate, true);
@@ -1096,8 +1331,8 @@ async function saveCurrentDayAsBase() {
   });
   if (!ok) return;
 
-  const btn = document.getElementById('setBaseBtn');
-  btn.disabled = true;
+  const btn = document.getElementById('menuSaveBaseBtn');
+  if (btn) btn.disabled = true;
 
   try {
     const { error: delErr } = await db.from('base_lessons').delete().eq('day_of_week', selectedDay);
@@ -1118,37 +1353,40 @@ async function saveCurrentDayAsBase() {
   } catch (err) {
     await showIosAlert('Ошибка сохранения основного расписания: ' + err.message, 'Ошибка');
   } finally {
-    btn.disabled = false;
+    if (btn) btn.disabled = false;
   }
+}
+
+async function fetchBaseScheduleForDay(dayId = selectedDay) {
+  try {
+    const { data, error } = await db
+      .from('base_lessons')
+      .select('*')
+      .eq('day_of_week', dayId)
+      .order('lesson_number', { ascending: true });
+    if (!error && Array.isArray(data) && data.length) {
+      return { rows: data, fromDb: true };
+    }
+  } catch (e) {}
+  return {
+    rows: (DEFAULT_BASE_SCHEDULE[dayId] || []).map(item => ({ ...item, day_of_week: dayId })),
+    fromDb: false
+  };
 }
 
 async function restoreDayFromBase() {
   const dayName = DAYS.find(d => d.id === selectedDay)?.full || 'этот день';
-  const ok = await showIosConfirm(`Вернуть основное расписание на ${dayName}? Текущие уроки и ДЗ за этот день будут заменены.`, {
-    title: 'Восстановление расписания',
+  const ok = await showIosConfirm(`Загрузить основное расписание на ${dayName}? Текущие уроки и ДЗ за этот день будут заменены.`, {
+    title: 'Загрузка расписания',
     danger: true
   });
   if (!ok) return;
 
-  const btn = document.getElementById('restoreBaseBtn');
-  btn.disabled = true;
+  const btn = document.getElementById('menuLoadBaseBtn');
+  if (btn) btn.disabled = true;
 
   try {
-    let baseRows = [];
-    const { data, error } = await db
-      .from('base_lessons')
-      .select('*')
-      .eq('day_of_week', selectedDay)
-      .order('lesson_number', { ascending: true });
-
-    if (!error && data && data.length) {
-      baseRows = data;
-    } else {
-      baseRows = (DEFAULT_BASE_SCHEDULE[selectedDay] || []).map(item => ({
-        ...item,
-        day_of_week: selectedDay
-      }));
-    }
+    const { rows: baseRows } = await fetchBaseScheduleForDay(selectedDay);
 
     const { error: delErr } = await db.from('lessons').delete().eq('day_of_week', selectedDay);
     if (delErr) throw delErr;
@@ -1170,12 +1408,67 @@ async function restoreDayFromBase() {
     }
 
     await loadHwData();
-    showToast(`Расписание (${dayName}) восстановлено`);
+    showToast(`Основное расписание (${dayName}) загружено`);
   } catch (err) {
-    await showIosAlert('Ошибка восстановления: ' + err.message, 'Ошибка');
+    await showIosAlert('Ошибка загрузки: ' + err.message, 'Ошибка');
   } finally {
-    btn.disabled = false;
+    if (btn) btn.disabled = false;
   }
+}
+
+async function showBaseScheduleModal() {
+  const dayId = selectedDay;
+  const dayName = DAYS.find(d => d.id === dayId)?.full || 'День';
+  const modal = document.getElementById('modalContent');
+  if (!modal) return;
+
+  modal.innerHTML = `
+    <div class="modal-head">
+      <h3>Основное · ${esc(dayName)}</h3>
+      <button type="button" class="close-x" onclick="closeModal()">${ICON.close}</button>
+    </div>
+    <div class="empty">Загрузка основного расписания...</div>
+  `;
+  openModal();
+
+  const { rows, fromDb } = await fetchBaseScheduleForDay(dayId);
+  const bodyHtml = rows.length ? `
+    <div class="base-preview-list">
+      ${rows.map(r => {
+        const win = isWindowLesson(r);
+        const timeStr = r.lesson_time || LESSON_TIMES[r.lesson_number] || '';
+        return `
+          <div class="base-preview-row ${win ? 'is-window' : ''}">
+            <span class="base-preview-num">${esc(r.lesson_number)}</span>
+            <span class="base-preview-subj">${esc(win ? 'Нет урока' : r.subject)}</span>
+            ${timeStr ? `<span class="base-preview-time">${esc(timeStr)}</span>` : ''}
+          </div>
+        `;
+      }).join('')}
+    </div>
+  ` : '<div class="empty">Основное расписание для этого дня пустое</div>';
+
+  modal.innerHTML = `
+    <div class="modal-head">
+      <h3>Основное · ${esc(dayName)}</h3>
+      <button type="button" class="close-x" onclick="closeModal()">${ICON.close}</button>
+    </div>
+    <div class="stack">
+      <div style="font-size:12px; color:var(--muted);">${fromDb ? 'Сохранённый шаблон класса' : 'Стандартное расписание по умолчанию'}</div>
+      ${bodyHtml}
+      <div class="row" style="justify-content:flex-end; gap:8px; margin-top:4px;">
+        <button type="button" class="btn secondary sm" onclick="closeModal()">Закрыть</button>
+        ${rows.length ? `<button type="button" class="btn sm" onclick="closeModal(); restoreDayFromBase();">Загрузить на ${esc(dayName)}</button>` : ''}
+      </div>
+    </div>
+  `;
+}
+
+function runDayEditAction(action) {
+  if (typeof closeDayEditMenu === 'function') closeDayEditMenu();
+  if (action === 'save') saveCurrentDayAsBase();
+  else if (action === 'load') restoreDayFromBase();
+  else if (action === 'show') showBaseScheduleModal();
 }
 
 // --- Вложения (файлы к ДЗ) ---
@@ -1343,19 +1636,55 @@ function getDayTitleById(dayId) {
   return found ? found.full : '';
 }
 
+function getShareDateForLesson(lesson, now = new Date()) {
+  if (lesson?.archived_at) {
+    const dt = new Date(lesson.archived_at);
+    if (!Number.isNaN(dt.getTime())) return dt;
+  }
+  const ref = (now instanceof Date && !Number.isNaN(now.getTime())) ? new Date(now.getTime()) : new Date();
+  ref.setHours(12, 0, 0, 0);
+  const dow = ref.getDay(); // 0=Sun..6=Sat
+  const monday = new Date(ref);
+  if (dow === 6) monday.setDate(ref.getDate() + 2);
+  else if (dow === 0) monday.setDate(ref.getDate() + 1);
+  else monday.setDate(ref.getDate() - (dow - 1));
+  const targetDow = Math.min(6, Math.max(1, Number(lesson?.day_of_week) || (dow === 0 ? 1 : dow)));
+  monday.setDate(monday.getDate() + (targetDow - 1));
+  return monday;
+}
+
+function formatShareDateRu(date) {
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '';
+  try {
+    return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
+  } catch (e) {
+    return '';
+  }
+}
+
 function buildHomeworkShareText(lesson, opts) {
   if (!lesson) return '';
   const options = opts || {};
   const includePhotoCount = options.includePhotoCount !== false;
+  const includePhotoUrls = Boolean(options.includePhotoUrls);
   const dayTitle = getDayTitleById(lesson.day_of_week);
+  const shareDate = formatShareDateRu(getShareDateForLesson(lesson, options.now));
+  const dateLine = [dayTitle, shareDate].filter(Boolean).join(', ');
   const subject = lesson.subject || 'Урок';
-  let text = `📚 ${subject}${dayTitle ? ` (${dayTitle})` : ''}`;
+
+  let text = `📚 ${subject}`;
+  if (dateLine) text += `\n📅 ${dateLine}`;
   if (lesson.is_cancelled) text += '\n⚠️ Урок отменён';
   const hw = String(lesson.homework || '').trim();
   text += hw ? `\nДЗ: ${hw}` : '\nДЗ: не задано';
-  const photos = Array.isArray(lesson.photo_urls) ? lesson.photo_urls.length : 0;
+
+  const photoUrls = Array.isArray(lesson.photo_urls) ? lesson.photo_urls.filter(Boolean) : [];
   const attach = Array.isArray(lesson.attachments) ? lesson.attachments : [];
-  if (includePhotoCount && photos) text += `\n🖼 Фото: ${photos} шт.`;
+  if (includePhotoUrls && photoUrls.length > 1) {
+    text += `\n🖼 Ещё фото:\n${photoUrls.slice(1).join('\n')}`;
+  } else if (includePhotoCount && !includePhotoUrls && photoUrls.length) {
+    text += `\n🖼 Фото: ${photoUrls.length} шт.`;
+  }
   if (attach.length) text += `\n📎 Материалы: ${attach.map(a => a.name).join(', ')}`;
   return text;
 }
@@ -1408,12 +1737,26 @@ async function openTelegramShareForLesson(lesson) {
     }
   }
 
-  const tgUrl = `https://t.me/share/url?text=${encodeURIComponent(fallbackText)}`;
+  const tgUrl = photoUrls.length
+    ? `https://t.me/share/url?url=${encodeURIComponent(photoUrls[0])}&text=${encodeURIComponent(buildHomeworkShareText(lesson, { includePhotoCount: false, includePhotoUrls: true }))}`
+    : `https://t.me/share/url?url=%20&text=${encodeURIComponent(fallbackText)}`;
   try {
-    const win = window.open(tgUrl, '_blank', 'noopener,noreferrer');
-    if (!win) window.location.href = tgUrl;
-  } catch (e) {
-    if (typeof window !== 'undefined' && window.location) window.location.href = tgUrl;
+    const win = window.open(tgUrl, '_blank');
+    if (win) {
+      try { win.opener = null; } catch (e) {}
+      return;
+    }
+  } catch (e) {}
+
+  if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+    const a = document.createElement('a');
+    a.href = tgUrl;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.style.display = 'none';
+    document.body?.appendChild?.(a);
+    a.click?.();
+    a.remove?.();
   }
 }
 
@@ -1585,6 +1928,11 @@ function handleNewPhotos(fileList) {
 function renderEditingPhotos() {
   const grid = document.getElementById('edPhotoGrid');
   if (!grid) return;
+  const backdrop = document.getElementById('modalBackdrop');
+  const modal = document.getElementById('modalContent');
+  const isOpen = Boolean(backdrop?.classList.contains('open') && modal);
+  const prevH = isOpen ? (modal.offsetHeight || 0) : 0;
+
   const savedHtml = editingPhotos.map((url, idx) => `
     <div class="photo-item">
       <img src="${esc(url)}" onclick="openLightbox('${esc(url)}')" />
@@ -1594,11 +1942,18 @@ function renderEditingPhotos() {
   const pendingHtml = pendingFiles.map((item, idx) => `
     <div class="photo-item">
       <img src="${item.preview}" onclick="openLightbox('${item.preview}')" />
-      <button type="button" class="photo-del" style="right:32px; width:auto; padding:0 8px; font-size:11px; font-weight:600;" onclick="cropPendingHwPhoto(${idx})">Обрезать</button>
+      <button type="button" class="photo-crop-btn" onclick="cropPendingHwPhoto(${idx})">Обрезать</button>
       <button type="button" class="photo-del" onclick="pendingFiles.splice(${idx},1); renderEditingPhotos();">${ICON.close}</button>
     </div>
   `).join('');
   grid.innerHTML = savedHtml + pendingHtml;
+
+  if (modal && typeof bindModalPhotoExpand === 'function') {
+    bindModalPhotoExpand(modal);
+  }
+  if (isOpen && prevH > 0 && typeof animateModalHeight === 'function') {
+    animateModalHeight(modal, prevH);
+  }
 }
 
 async function cropPendingHwPhoto(idx) {
@@ -1881,10 +2236,38 @@ function setArchiveExactDate(val) {
   renderSearchArchiveResults();
 }
 
+let archiveSubjectMenuOpen = false;
+
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener('click', (e) => {
+    if (archiveSubjectMenuOpen && !e.target?.closest?.('#archiveSubjectDropdown')) {
+      archiveSubjectMenuOpen = false;
+      document.getElementById('archiveSubjectDropdown')?.classList.remove('open');
+      document.getElementById('archiveSubjectBtn')?.setAttribute?.('aria-expanded', 'false');
+    }
+  });
+}
+
+function toggleArchiveSubjectMenu() {
+  archiveSubjectMenuOpen = !archiveSubjectMenuOpen;
+  document.getElementById('archiveSubjectDropdown')?.classList.toggle('open', archiveSubjectMenuOpen);
+  document.getElementById('archiveSubjectBtn')?.setAttribute?.('aria-expanded', archiveSubjectMenuOpen ? 'true' : 'false');
+}
+
 function setArchiveSubject(subj) {
   archiveSelectedSubject = subj || 'ALL';
-  document.querySelectorAll('#archiveSubjectChips .req-chip').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.subject === archiveSelectedSubject);
+  archiveSubjectMenuOpen = false;
+  const dd = document.getElementById('archiveSubjectDropdown');
+  if (dd) dd.classList.remove('open');
+  const btn = document.getElementById('archiveSubjectBtn');
+  if (btn) btn.setAttribute?.('aria-expanded', 'false');
+  const valEl = document.getElementById('archiveSubjectBtnVal');
+  if (valEl) valEl.textContent = archiveSelectedSubject === 'ALL' ? 'Все предметы' : archiveSelectedSubject;
+  document.querySelectorAll('#archiveSubjectDropdown .calc-dropdown-item').forEach(item => {
+    const active = item.dataset.subject === archiveSelectedSubject;
+    item.classList.toggle('active', active);
+    const chk = item.querySelector?.('.calc-dropdown-check');
+    if (chk) chk.classList.toggle('hidden', !active);
   });
   renderSearchArchiveResults();
 }
@@ -1954,6 +2337,7 @@ function openSearchArchive() {
   if (!container) return;
   archiveSearchQuery = '';
   archiveSelectedSubject = 'ALL';
+  archiveSubjectMenuOpen = false;
   archiveDatePreset = 'all';
   archiveExactDate = '';
 
@@ -1961,7 +2345,10 @@ function openSearchArchive() {
   container.innerHTML = `
     <div class="slide-topbar">
       <div class="slide-topbar-inner">
-        <button type="button" class="slide-back-btn" onclick="closeSlideScreen()">‹ Назад</button>
+        <button type="button" class="slide-back-btn" onclick="closeSlideScreen()">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+          <span>Назад</span>
+        </button>
         <div class="slide-title">Поиск и архив</div>
         <span></span>
       </div>
@@ -1977,11 +2364,31 @@ function openSearchArchive() {
         <button type="button" id="archiveSearchClearBtn" class="search-clear-btn hidden" onclick="clearArchiveSearchQuery()" aria-label="Очистить">×</button>
       </div>
 
-      <div id="archiveSubjectChips" class="archive-chips">
-        <button type="button" class="req-chip active" data-subject="ALL" onclick="setArchiveSubject('ALL')">Все предметы</button>
-        ${subjects.map(s => `
-          <button type="button" class="req-chip" data-subject="${esc(s)}" onclick="setArchiveSubject(this.dataset.subject)">${esc(s)}</button>
-        `).join('')}
+      <div id="archiveSubjectDropdown" class="calc-dropdown">
+        <button type="button" id="archiveSubjectBtn" class="calc-dropdown-btn" onclick="toggleArchiveSubjectMenu()" aria-expanded="false">
+          <span class="calc-dropdown-kicker">Предмет</span>
+          <span class="calc-dropdown-val">
+            <span id="archiveSubjectBtnVal">Все предметы</span>
+            <span class="calc-dropdown-chev" aria-hidden="true">⌄</span>
+          </span>
+        </button>
+        <div class="calc-dropdown-menu" role="listbox" aria-label="Выбор предмета для поиска">
+          <button type="button" class="calc-dropdown-item active" data-subject="ALL" onclick="setArchiveSubject('ALL')">
+            <span class="calc-dropdown-item-name">Все предметы</span>
+            <span class="calc-dropdown-item-right">
+              <span class="calc-dropdown-check">✓</span>
+            </span>
+          </button>
+          ${subjects.length ? '<div class="calc-dropdown-divider"></div>' : ''}
+          ${subjects.map(s => `
+            <button type="button" class="calc-dropdown-item" data-subject="${esc(s)}" onclick="setArchiveSubject(this.dataset.subject)">
+              <span class="calc-dropdown-item-name">${esc(s)}</span>
+              <span class="calc-dropdown-item-right">
+                <span class="calc-dropdown-check hidden">✓</span>
+              </span>
+            </button>
+          `).join('')}
+        </div>
       </div>
 
       <div class="segmented" style="--cols:2;">
@@ -2186,10 +2593,11 @@ async function loadAnnouncements(silent = false) {
       if (newlyAdded.length) {
         newlyAdded.forEach(a => notifiedAnnouncementIds.add(a.id));
         const first = newlyAdded[0];
-        const title = first.subject ? `Объявление · ${first.subject}` : 'Новое объявление';
-        showToast(`${title}: ${String(first.body || '').slice(0, 60)}`);
+        const title = first.subject ? first.subject : 'Новое объявление';
+        const shortBody = String(first.body || '').slice(0, 60);
+        showToast(`${title}: ${shortBody}`);
         if (typeof fireBrowserNotification === 'function') {
-          fireBrowserNotification(title, first.body, 'hw', `diary-ann-${first.id}`);
+          fireBrowserNotification(title, first.subject ? `Объявление: ${first.body || ''}` : (first.body || ''), 'hw', `diary-ann-${first.id}`);
         }
       }
     }

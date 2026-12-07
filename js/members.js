@@ -39,8 +39,7 @@ function renderMembers() {
   const list = document.getElementById('membersList');
   const labels = {
     super_admin: '<span class="badge orange">Главный админ</span>',
-    admin: '<span class="badge blue">Админ</span>',
-    user: '<span class="badge gray">Ученик</span>'
+    admin: '<span class="badge blue">Админ</span>'
   };
 
   const crownIcon = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 4 3 12h14l3-12-6 7-4-7-4 7-6-7zm3 16h14"/></svg>`;
@@ -50,9 +49,13 @@ function renderMembers() {
     const canManage = isSuperAdmin() && u.role !== 'super_admin' && !isMe;
     const isUserAdmin = u.role === 'admin';
     const name = safeFullName(u);
+    const accentColor = typeof getProfileAvatarColor === 'function' ? getProfileAvatarColor(u) : '';
+    const accentStyle = !u.avatar_url && accentColor && typeof buildAvatarAccentStyle === 'function'
+      ? buildAvatarAccentStyle(accentColor, false)
+      : '';
     const photoHtml = u.avatar_url
       ? `<img src="${esc(u.avatar_url)}" alt="${esc(name)}" loading="lazy" decoding="async" onclick="openLightbox('${esc(u.avatar_url)}')" />`
-      : `<div class="member-photo-fallback">${esc(name[0].toUpperCase())}</div>`;
+      : `<div class="member-photo-fallback"${accentStyle ? ` style="${accentStyle}"` : ''}>${esc(name[0].toUpperCase())}</div>`;
 
     return `
       <div class="member-card">
@@ -70,7 +73,7 @@ function renderMembers() {
         </div>
         <div class="member-body">
           <div class="member-name">${esc(name)}</div>
-          ${labels[u.role] || labels.user}
+          ${labels[u.role] || ''}
         </div>
       </div>
     `;

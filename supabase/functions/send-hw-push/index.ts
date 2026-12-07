@@ -216,7 +216,7 @@ Deno.serve(async req => {
     const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
     const vapidPublicKey = (Deno.env.get('VAPID_PUBLIC_KEY') || '').trim();
     const vapidPrivateKey = (Deno.env.get('VAPID_PRIVATE_KEY') || '').trim();
-    const vapidSubject = (Deno.env.get('VAPID_SUBJECT') || 'mailto:admin@example.com').trim();
+    const vapidSubject = (Deno.env.get('VAPID_SUBJECT') || 'https://oustergw.github.io/diary/').trim();
     const webhookSecret = Deno.env.get('PUSH_WEBHOOK_SECRET') || '';
 
     if (!supabaseUrl || !serviceRoleKey) {
@@ -247,7 +247,8 @@ Deno.serve(async req => {
         if (seenEndpoint.has(sub.endpoint)) continue;
         seenEndpoint.add(sub.endpoint);
 
-        const deviceKey = sub.user_agent ? `${sub.user_id}:${sub.user_agent}` : `${sub.user_id}:${sub.endpoint}`;
+        const hasDevId = Boolean(sub.user_agent && sub.user_agent.includes('|dev:'));
+        const deviceKey = hasDevId ? `${sub.user_id}:${sub.user_agent}` : `${sub.user_id}:${sub.endpoint}`;
         if (seenDevice.has(deviceKey)) {
           duplicateIds.push(sub.id);
           continue;
@@ -259,6 +260,7 @@ Deno.serve(async req => {
       const signingKey = await signingKeyPromise;
       const payloadStr = JSON.stringify(pushPayload);
       const staleEndpoints: string[] = [];
+      const failedStatuses: number[] = [];
       let sent = 0;
 
       const results = await Promise.allSettled(
@@ -268,9 +270,16 @@ Deno.serve(async req => {
       results.forEach((res, idx) => {
         if (res.status === 'fulfilled') {
           if (res.value.ok) sent++;
-          else if (res.value.gone) staleEndpoints.push(uniqueSubs[idx].endpoint);
+          else {
+            failedStatuses.push(res.value.status);
+            if (res.value.gone) staleEndpoints.push(uniqueSubs[idx].endpoint);
+          }
         }
       });
+
+      if (failedStatuses.length) {
+        console.error('Push delivery errors:', failedStatuses);
+      }
 
       if (staleEndpoints.length) {
         await adminClient.from('push_subscriptions').delete().in('endpoint', staleEndpoints);
@@ -279,7 +288,7 @@ Deno.serve(async req => {
         await adminClient.from('push_subscriptions').delete().in('id', duplicateIds);
       }
 
-      return { sent, total: uniqueSubs.length, cleaned: staleEndpoints.length + duplicateIds.length };
+      return { sent, total: uniqueSubs.length, cleaned: staleEndpoints.length + duplicateIds.length, failed: failedStatuses.length };
     }
 
     // Режим 3: уведомление всем пользователям о добавленном или обновлённом ДЗ по предмету
@@ -327,9 +336,7 @@ Deno.serve(async req => {
 
       const dayName = DAY_NAMES[lesson.day_of_week] || 'День';
       const isUpdate = Boolean(body?.isUpdate);
-      const title = isUpdate
-        ? `Обновлено ДЗ по предмету «${lesson.subject}»`
-        : `Новое ДЗ по предмету «${lesson.subject}»`;
+      const title = String(lesson.subject || '').trim() || 'Домашнее задание';
 
       let preview = hwText.replace(/\s+/g, ' ');
       if (preview.length > 90) preview = preview.slice(0, 87) + '...';
@@ -337,9 +344,8 @@ Deno.serve(async req => {
       if (photosCount && attachCount) extraDesc = `добавлены фото (${photosCount}) и файлы (${attachCount})`;
       else if (photosCount) extraDesc = `добавлены фото (${photosCount})`;
       else if (attachCount) extraDesc = `добавлены материалы (${attachCount})`;
-      const bodyText = preview
-        ? `${dayName}: ${preview}`
-        : `${dayName}: ${extraDesc}`;
+      const statusLabel = isUpdate ? 'Обновлено ДЗ' : 'Новое ДЗ';
+      const bodyText = `${statusLabel} · ${dayName}: ${preview || extraDesc}`;
 
       const { data: subs, error: subsErr } = await adminClient
         .from('push_subscriptions')
@@ -396,12 +402,12 @@ Deno.serve(async req => {
 
       const dayName = ann.day_of_week ? (DAY_NAMES[ann.day_of_week] || '') : '';
       const subj = String(ann.subject || '').trim();
-      const title = subj
-        ? `Объявление · ${subj}`
-        : (dayName ? `Объявление · ${dayName}` : 'Важное объявление');
+      const title = subj || (dayName ? `Объявление · ${dayName}` : 'Важное объявление');
       let preview = String(ann.body || '').trim().replace(/\s+/g, ' ');
       if (preview.length > 100) preview = preview.slice(0, 97) + '...';
-      const bodyText = subj && dayName ? `${dayName}: ${preview}` : preview;
+      const bodyText = subj
+        ? `Объявление${dayName ? ` · ${dayName}` : ''}: ${preview}`
+        : preview;
 
       const { data: subs, error: subsErr } = await adminClient
         .from('push_subscriptions')
@@ -457,12 +463,10 @@ Deno.serve(async req => {
       }
 
       const dayName = DAY_NAMES[lesson.day_of_week] || 'День';
-      const title = lesson.is_cancelled
-        ? `Урок отменён · ${lesson.subject}`
-        : `Урок снова в расписании · ${lesson.subject}`;
+      const title = String(lesson.subject || '').trim() || 'Расписание';
       const bodyText = lesson.is_cancelled
-        ? `${dayName}: урока не будет`
-        : `${dayName}: отмена урока снята`;
+        ? `Урок отменён · ${dayName}`
+        : `Урок снова в расписании · ${dayName}`;
 
       const { data: subs, error: subsErr } = await adminClient
         .from('push_subscriptions')
@@ -533,8 +537,10 @@ Deno.serve(async req => {
 
         const statusMap: Record<string, string> = {
           pending: 'На проверке',
-          in_progress: 'В работе',
-          done: 'Исправлено'
+          in_progress: 'Решается',
+          resolved: 'Решено',
+          done: 'Решено',
+          cancelled: 'Отменён'
         };
         const { data: subs } = await adminClient
           .from('push_subscriptions')

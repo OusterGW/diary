@@ -101,8 +101,7 @@ function normalizeGradeCalcPayload(parsed) {
     bySubject[activeSubject] = [];
   }
 
-  const batchCandidate = Number(parsed.batchCount);
-  const batchCount = [1, 2, 3, 4, 5].includes(batchCandidate) ? batchCandidate : 1;
+  const batchCount = 1;
   const allSort = ALL_SORT_OPTIONS.some(o => o.id === parsed.allSort) ? parsed.allSort : 'default';
   const updatedAt = Number(parsed.updatedAt) || 0;
   return { activeSubject, batchCount, threshold: GRADE_FIVE_THRESHOLD, allSort, updatedAt, bySubject };
@@ -136,7 +135,8 @@ function saveGradeCalcStateLocal(touchTimestamp = true) {
     gradeCalcState.updatedAt = Date.now();
   }
   try {
-    localStorage.setItem(getGradeStorageKey(), JSON.stringify(gradeCalcState));
+    const toSave = { ...gradeCalcState, batchCount: 1 };
+    localStorage.setItem(getGradeStorageKey(), JSON.stringify(toSave));
   } catch (e) { }
 }
 
@@ -178,7 +178,7 @@ async function syncGradesToServerNow() {
   try {
     const payload = {
       user_id: currentUser.id,
-      data: gradeCalcState
+      data: { ...gradeCalcState, batchCount: 1 }
     };
     const { error } = await db.from('user_grades').upsert(payload, { onConflict: 'user_id' });
     if (error) {
@@ -390,8 +390,21 @@ function setGradeSubject(subj) {
 function setGradeBatchCount(count) {
   const c = Math.min(5, Math.max(1, Number(count) || 1));
   gradeCalcState.batchCount = c;
-  saveGradeCalcStateLocal(false);
   renderGradesPage();
+}
+
+function resetGradeBatchCount() {
+  if (gradeCalcState && gradeCalcState.batchCount !== 1) {
+    gradeCalcState.batchCount = 1;
+  }
+}
+
+function renderGradesPageWithCardAnim(prevCardH) {
+  renderGradesPage();
+  if (prevCardH > 0 && typeof document !== 'undefined' && typeof animateContainerHeight === 'function') {
+    const card = document.querySelector('#gradesContent .calc-pad-card');
+    if (card) animateContainerHeight(card, prevCardH, 320);
+  }
 }
 
 function setGradeAllSort(sortId) {
@@ -405,6 +418,9 @@ function setGradeAllSort(sortId) {
 function addGradeMark(mark) {
   const g = Number(mark);
   if (![2, 3, 4, 5].includes(g)) return;
+  const prevCardH = typeof document !== 'undefined'
+    ? (document.querySelector('#gradesContent .calc-pad-card')?.offsetHeight || 0)
+    : 0;
   const subj = gradeCalcState.activeSubject === ALL_SUBJECTS_MODE
     ? QUICK_CALC_MODE
     : (gradeCalcState.activeSubject || QUICK_CALC_MODE);
@@ -418,19 +434,25 @@ function addGradeMark(mark) {
     gradeCalcState.bySubject[subj].push({ id, grade: g, weight: 1 });
   }
   saveGradeCalcState();
-  renderGradesPage();
+  renderGradesPageWithCardAnim(prevCardH);
 }
 
 function removeGradeMarkAt(idx, subjOverride = null) {
+  const prevCardH = typeof document !== 'undefined'
+    ? (document.querySelector('#gradesContent .calc-pad-card')?.offsetHeight || 0)
+    : 0;
   const subj = subjOverride || gradeCalcState.activeSubject || QUICK_CALC_MODE;
   const list = gradeCalcState.bySubject[subj];
   if (!Array.isArray(list) || idx < 0 || idx >= list.length) return;
   list.splice(idx, 1);
   saveGradeCalcState();
-  renderGradesPage();
+  renderGradesPageWithCardAnim(prevCardH);
 }
 
 function clearSubjectGrades() {
+  const prevCardH = typeof document !== 'undefined'
+    ? (document.querySelector('#gradesContent .calc-pad-card')?.offsetHeight || 0)
+    : 0;
   const subj = gradeCalcState.activeSubject || QUICK_CALC_MODE;
   if (subj === ALL_SUBJECTS_MODE) {
     for (const s of getGradeCalculatorSubjectNames()) {
@@ -441,7 +463,7 @@ function clearSubjectGrades() {
     gradeCalcState.bySubject[subj] = [];
   }
   saveGradeCalcState();
-  renderGradesPage();
+  renderGradesPageWithCardAnim(prevCardH);
 }
 
 async function requestClearSubjectGrades() {

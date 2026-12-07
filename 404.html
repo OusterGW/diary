@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <title>Diary — Перенаправление...</title>
+  <script>
+    (function () {
+      var base = '/diary/index.html';
+      var q = window.location.search || '';
+      var h = window.location.hash || '';
+      window.location.replace(base + q + h);
+    })();
+  </script>
+</head>
+<body></body>
+</html>

@@ -87,6 +87,30 @@ function applyDockGlassPref(mode = getDockGlassPref()) {
 
 applyDockGlassPref();
 
+function getSwipeDepthPref() {
+  try {
+    return localStorage.getItem('diary_swipe_depth_anim') === 'true';
+  } catch (e) {
+    return false;
+  }
+}
+
+function applySwipeDepthPref(enabled = getSwipeDepthPref()) {
+  document.documentElement.setAttribute('data-swipe-depth', enabled ? 'on' : 'off');
+}
+
+applySwipeDepthPref();
+
+function toggleSwipeDepthAnim(enabled) {
+  const on = !!enabled;
+  try {
+    localStorage.setItem('diary_swipe_depth_anim', on ? 'true' : 'false');
+  } catch (e) {}
+  applySwipeDepthPref(on);
+  renderSettingsPage();
+  showToast(on ? 'Эффект глубины при листании включён' : 'Эффект глубины при листании выключен');
+}
+
 function setDockGlassMode(mode) {
   const val = ['clear', 'balanced', 'tinted'].includes(mode) ? mode : 'clear';
   try {
@@ -396,6 +420,7 @@ function renderSettingsPage() {
     ? `Как на устройстве (сейчас ${darkNow ? 'тёмная' : 'светлая'})`
     : (themeMode === 'dark' ? 'Всегда тёмная тема' : 'Всегда светлая тема');
   const showTabbarLabels = getTabbarLabelsPref();
+  const swipeDepthOn = getSwipeDepthPref();
   const dockGlass = getDockGlassPref();
   const dockGlassIdx = dockGlass === 'balanced' ? 1 : (dockGlass === 'tinted' ? 2 : 0);
   const dockGlassSub = dockGlass === 'clear'
@@ -444,6 +469,18 @@ function renderSettingsPage() {
         </div>
         <label class="ios-switch" aria-label="Подписи в таббаре">
           <input type="checkbox" id="settingsTabbarLabelsToggle" ${showTabbarLabels ? 'checked' : ''} onchange="toggleTabbarLabels(this.checked)" />
+          <span class="ios-switch-slider"></span>
+        </label>
+      </div>
+
+      <div class="settings-divider"></div>
+      <div class="settings-row">
+        <div class="settings-row-body">
+          <div class="settings-row-title">Глубина при листании дней</div>
+          <div class="settings-row-sub">Плавное отдаление и размытие расписания при свайпе и смене дня</div>
+        </div>
+        <label class="ios-switch" aria-label="Глубина при листании дней">
+          <input type="checkbox" id="settingsSwipeDepthToggle" ${swipeDepthOn ? 'checked' : ''} onchange="toggleSwipeDepthAnim(this.checked)" />
           <span class="ios-switch-slider"></span>
         </label>
       </div>

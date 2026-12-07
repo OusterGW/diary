@@ -1,5 +1,5 @@
-// Diary Service Worker v5 (Push + Offline Cache)
-const SHELL_CACHE = 'diary-shell-v5';
+// Diary Service Worker v6 (Push + Offline Cache)
+const SHELL_CACHE = 'diary-shell-v6';
 const MEDIA_CACHE = 'diary-media-v3';
 const MAX_MEDIA_CACHE_ENTRIES = 80;
 
@@ -166,6 +166,7 @@ self.addEventListener('push', event => {
     icon: './icon.png',
     badge: './icon.png',
     tag: payload.tag || 'diary-hw-request',
+    renotify: true,
     data: {
       url: targetUrl,
       page,

@@ -1,6 +1,14 @@
 let bugsCache = [];
 let bugsLoadedOnce = false;
 let pendingBugMedia = [];
+let bugsPollTimer = null;
+let bugsChannel = null;
+let bugsRealtimeTimer = null;
+let bugsInFlight = 0;
+let lastBugsPollAt = 0;
+let bugCommentsByBugId = {};
+let bugCommentsSchemaMissing = false;
+const notifiedBugIds = new Set();
 
 
 const BUG_STATUSES = {
@@ -9,6 +17,89 @@ const BUG_STATUSES = {
   resolved: { label: 'Решено', badgeClass: 'green' },
   cancelled: { label: 'Отменён', badgeClass: 'gray' }
 };
+
+function getPendingBugsCount() {
+  return bugsCache.filter(b => b && b.status === 'pending').length;
+}
+
+function updateBugsBadges() {
+  const owner = typeof isSuperAdmin === 'function' && isSuperAdmin();
+  const pendingCount = owner ? getPendingBugsCount() : 0;
+  const badgeEl = document.getElementById('menuBugsBadge');
+  if (badgeEl) {
+    badgeEl.textContent = pendingCount > 99 ? '99+' : String(pendingCount);
+    badgeEl.classList.toggle('hidden', !owner || pendingCount === 0);
+  }
+  if (typeof updateNotificationWarningBadges === 'function') {
+    updateNotificationWarningBadges();
+  }
+}
+
+function scheduleBugsRefresh() {
+  clearTimeout(bugsRealtimeTimer);
+  bugsRealtimeTimer = setTimeout(() => {
+    if (!db || !currentUser || currentProfile?.role !== 'super_admin') return;
+    loadBugs(true);
+  }, 200);
+}
+
+function startBugsNotifications() {
+  stopBugsNotifications();
+  if (!db || !currentUser || currentProfile?.role !== 'super_admin') return;
+  if (typeof db.channel === 'function') {
+    try {
+      bugsChannel = db
+        .channel('bugs-live')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'bug_reports' }, () => scheduleBugsRefresh())
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'bug_comments' }, () => scheduleBugsRefresh())
+        .subscribe();
+    } catch (e) {
+      bugsChannel = null;
+    }
+  }
+  bugsPollTimer = setInterval(() => {
+    if (!db || !currentUser || currentProfile?.role !== 'super_admin' || bugsInFlight > 0) return;
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+    loadBugs(true);
+  }, 60000);
+}
+
+function stopBugsNotifications() {
+  clearTimeout(bugsRealtimeTimer);
+  bugsRealtimeTimer = null;
+  if (bugsChannel) {
+    try { db?.removeChannel?.(bugsChannel); } catch (e) {}
+    bugsChannel = null;
+  }
+  if (bugsPollTimer) {
+    clearInterval(bugsPollTimer);
+    bugsPollTimer = null;
+  }
+}
+
+function resetBugsState() {
+  stopBugsNotifications();
+  bugsCache = [];
+  bugsLoadedOnce = false;
+  bugCommentsByBugId = {};
+  bugCommentsSchemaMissing = false;
+  notifiedBugIds.clear();
+  updateBugsBadges();
+}
+
+function handleBugsResume() {
+  if (!db || !currentUser || !appReady || currentProfile?.role !== 'super_admin' || bugsInFlight > 0) return;
+  if (typeof document !== 'undefined' && document.visibilityState && document.visibilityState !== 'visible') return;
+  if (Date.now() - lastBugsPollAt < 5000) return;
+  loadBugs(true);
+}
+
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener('visibilitychange', handleBugsResume);
+}
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('focus', handleBugsResume);
+}
 
 function formatBugTime(iso) {
   if (!iso) return '';
@@ -36,29 +127,100 @@ function normalizeBugMedia(rawList) {
   }).filter(x => x.url);
 }
 
+async function loadBugComments(bugIds) {
+  if (!db || !currentUser || !Array.isArray(bugIds) || !bugIds.length) {
+    bugCommentsByBugId = {};
+    return;
+  }
+  try {
+    let q = db.from('bug_comments').select('*, profiles(full_name, avatar_url, role)');
+    if (typeof q.in === 'function') q = q.in('bug_id', bugIds);
+    const { data, error } = await q.order('created_at', { ascending: true });
+    if (error) {
+      if (/bug_comments|does not exist|42P01|PGRST205/i.test(error.message || '')) {
+        bugCommentsSchemaMissing = true;
+      }
+      return;
+    }
+    bugCommentsSchemaMissing = false;
+    const grouped = {};
+    for (const c of (data || [])) {
+      if (!c || c.bug_id == null) continue;
+      if (!grouped[c.bug_id]) grouped[c.bug_id] = [];
+      grouped[c.bug_id].push(c);
+    }
+    bugCommentsByBugId = grouped;
+  } catch (e) {}
+}
+
 async function loadBugs(silent = false) {
+  if (!db || !currentUser) return;
   const list = document.getElementById('bugsList');
-  const { data, error } = await db
-    .from('bug_reports')
-    .select('*, profiles(full_name, avatar_url)')
-    .order('created_at', { ascending: false });
+  bugsInFlight++;
+  lastBugsPollAt = Date.now();
+  try {
+    const { data, error } = await db
+      .from('bug_reports')
+      .select('*, profiles(full_name, avatar_url)')
+      .order('created_at', { ascending: false });
 
-  if (error) {
-    if (!silent && list) list.innerHTML = `<div class="empty">${esc(error.message)}</div>`;
-    return;
-  }
+    if (error) {
+      if (!silent && list) list.innerHTML = `<div class="empty">${esc(error.message)}</div>`;
+      return;
+    }
 
-  const rows = data || [];
-  if (silent && bugsLoadedOnce && JSON.stringify(rows) === JSON.stringify(bugsCache)) {
-    if (list && !list.innerHTML.trim()) renderBugs();
-    return;
+    const rows = data || [];
+    const prevCommentsSig = JSON.stringify(bugCommentsByBugId);
+    await loadBugComments(rows.map(b => b.id));
+    const commentsChanged = JSON.stringify(bugCommentsByBugId) !== prevCommentsSig;
+    const changed = commentsChanged || !bugsLoadedOnce || !silent || JSON.stringify(rows) !== JSON.stringify(bugsCache);
+
+    if (bugsLoadedOnce && typeof isSuperAdmin === 'function' && isSuperAdmin()) {
+      const prevIds = new Set(bugsCache.map(b => b.id));
+      const newPending = rows.filter(b =>
+        !prevIds.has(b.id)
+        && b.status === 'pending'
+        && b.user_id !== currentUser?.id
+        && !notifiedBugIds.has(b.id)
+      );
+      if (newPending.length) {
+        newPending.forEach(b => notifiedBugIds.add(b.id));
+        const first = newPending[0];
+        const authorName = (first.profiles?.full_name || 'Пользователь').trim();
+        const toastMsg = newPending.length === 1
+          ? `Новый баг от ${authorName}: ${first.title}`
+          : `Новых багов и отзывов: ${newPending.length}`;
+        showToast(toastMsg);
+        if (typeof fireBrowserNotification === 'function') {
+          const notifBody = newPending.length === 1
+            ? `${authorName}: ${first.title}`
+            : `Поступило новых отчётов: ${newPending.length}`;
+          fireBrowserNotification('Новый баг или отзыв', notifBody, 'bugs', `diary-bug-live-${first.id}`);
+        }
+      }
+    }
+
+    if (!changed) {
+      updateBugsBadges();
+      if (list && !list.innerHTML.trim() && (typeof currentPage === 'undefined' || currentPage === 'bugs' || !silent)) {
+        renderBugs();
+      }
+      return;
+    }
+
+    bugsLoadedOnce = true;
+    bugsCache = rows;
+    updateBugsBadges();
+    if (typeof currentPage === 'undefined' || currentPage === 'bugs' || !silent) {
+      renderBugs();
+    }
+  } finally {
+    bugsInFlight = Math.max(0, bugsInFlight - 1);
   }
-  bugsLoadedOnce = true;
-  bugsCache = rows;
-  renderBugs();
 }
 
 function renderBugs() {
+  updateBugsBadges();
   const list = document.getElementById('bugsList');
   if (!list) return;
 
@@ -88,10 +250,48 @@ function renderBugs() {
       <div class="bug-media-grid">
         ${media.map(m => m.type === 'video'
       ? `<div class="bug-media-item video"><video src="${esc(m.url)}" controls playsinline preload="metadata"></video></div>`
-      : `<div class="bug-media-item"><img src="${esc(m.url)}" alt="Фото бага" loading="lazy" decoding="async" onclick="openLightbox('${esc(m.url)}')" /></div>`
+      : `<div class="bug-media-item is-loading"><img src="${esc(m.url)}" alt="Фото бага" loading="lazy" decoding="async" onclick="openLightbox('${esc(m.url)}')" /></div>`
     ).join('')}
       </div>
     ` : '';
+
+    const comments = bugCommentsByBugId[b.id] || [];
+    const commentsListHtml = comments.length ? `
+      <div class="bug-comments-list">
+        ${comments.map(c => {
+          const cAuthor = (c.profiles?.full_name || 'Пользователь').trim();
+          const cRole = c.profiles?.role === 'super_admin'
+            ? '<span class="bug-comment-role">Главный админ</span>'
+            : '';
+          const canDel = ownerView || c.user_id === currentUser.id;
+          return `
+            <div class="bug-comment-item">
+              <div class="bug-comment-head">
+                <div class="bug-comment-meta">
+                  <span class="bug-comment-author">${esc(cAuthor)}</span>
+                  ${cRole}
+                  <span class="bug-comment-time">${esc(formatBugTime(c.created_at))}</span>
+                </div>
+                ${canDel ? `<button type="button" class="bug-comment-del" onclick="deleteBugComment(${b.id}, ${c.id})" aria-label="Удалить комментарий">&times;</button>` : ''}
+              </div>
+              <div class="bug-comment-body">${linkifyText(c.body)}</div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    ` : '';
+
+    const commentsSectionHtml = `
+      <div class="bug-comments-section">
+        ${commentsListHtml}
+        ${b.status !== 'cancelled' ? `
+          <div class="bug-comment-form">
+            <input type="text" id="bugCommentInput_${b.id}" class="bug-comment-input" placeholder="Добавить комментарий..." onkeydown="if(event.key==='Enter'){event.preventDefault();submitBugComment(${b.id});}" />
+            <button type="button" id="bugCommentSend_${b.id}" class="btn sm bug-comment-send" onclick="submitBugComment(${b.id})">Отправить</button>
+          </div>
+        ` : ''}
+      </div>
+    `;
 
     return `
       <article class="bug-card ${b.status === 'cancelled' ? 'is-cancelled' : ''}">
@@ -123,6 +323,8 @@ function renderBugs() {
 
         ${mediaHtml}
 
+        ${commentsSectionHtml}
+
         ${ownerView ? `
           <div class="bug-admin-bar">
             <div class="segmented bug-status-seg" style="--cols:3;">
@@ -146,6 +348,10 @@ function renderBugs() {
       </article>
     `;
   }).join('');
+
+  if (typeof bindSmoothPhotoContainers === 'function') {
+    bindSmoothPhotoContainers(list, '.bug-media-item');
+  }
 }
 
 function openBugModal() {
@@ -215,6 +421,10 @@ function handleBugMediaSelect(fileList) {
 function renderBugMediaPreview() {
   const grid = document.getElementById('bugMediaPreview');
   if (!grid) return;
+  const backdrop = document.getElementById('modalBackdrop');
+  const modal = document.getElementById('modalContent');
+  const isOpen = Boolean(backdrop?.classList.contains('open') && modal);
+  const prevH = isOpen ? (modal.offsetHeight || 0) : 0;
 
   grid.innerHTML = pendingBugMedia.map((item, idx) => `
     <div class="photo-item">
@@ -225,6 +435,13 @@ function renderBugMediaPreview() {
       <button type="button" class="photo-del" onclick="removePendingBugMedia(${idx})">${ICON.close}</button>
     </div>
   `).join('');
+
+  if (modal && typeof bindModalPhotoExpand === 'function') {
+    bindModalPhotoExpand(modal);
+  }
+  if (isOpen && prevH > 0 && typeof animateModalHeight === 'function') {
+    animateModalHeight(modal, prevH);
+  }
 }
 
 function removePendingBugMedia(idx) {
@@ -359,4 +576,79 @@ async function deleteBug(bugId) {
   }
   await loadBugs();
   showToast('Отчёт удалён');
+}
+
+async function submitBugComment(bugId) {
+  const input = document.getElementById(`bugCommentInput_${bugId}`);
+  const btn = document.getElementById(`bugCommentSend_${bugId}`);
+  const body = (input?.value || '').trim();
+  if (!body || !db || !currentUser) return;
+
+  if (input) input.disabled = true;
+  if (btn) btn.disabled = true;
+
+  try {
+    const { data, error } = await db
+      .from('bug_comments')
+      .insert([{ bug_id: bugId, user_id: currentUser.id, body }])
+      .select('*, profiles(full_name, avatar_url, role)')
+      .single();
+
+    if (error) {
+      const missing = /bug_comments|does not exist|42P01|PGRST205/i.test(error.message || '');
+      if (missing) bugCommentsSchemaMissing = true;
+      await showIosAlert(
+        missing
+          ? 'Для комментариев нужно выполнить SQL из sql/bug_comments.sql в Supabase.'
+          : ('Ошибка: ' + error.message),
+        missing ? 'Обновите базу данных' : 'Ошибка'
+      );
+      if (input) input.disabled = false;
+      if (btn) btn.disabled = false;
+      return;
+    }
+
+    const row = data || {
+      id: Date.now(),
+      bug_id: bugId,
+      user_id: currentUser.id,
+      body,
+      created_at: new Date().toISOString(),
+      profiles: {
+        full_name: currentProfile?.full_name || 'Пользователь',
+        avatar_url: currentProfile?.avatar_url || null,
+        role: currentProfile?.role || 'user'
+      }
+    };
+    if (!bugCommentsByBugId[bugId]) bugCommentsByBugId[bugId] = [];
+    bugCommentsByBugId[bugId].push(row);
+    if (input) input.value = '';
+    renderBugs();
+    showToast('Комментарий добавлен');
+  } catch (err) {
+    await showIosAlert('Ошибка: ' + (err?.message || 'не удалось отправить комментарий'), 'Ошибка');
+    if (input) input.disabled = false;
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function deleteBugComment(bugId, commentId) {
+  const ok = await showIosConfirm('Удалить комментарий?', {
+    title: 'Удалить комментарий',
+    okText: 'Удалить',
+    danger: true
+  });
+  if (!ok || !db) return;
+
+  const { error } = await db.from('bug_comments').delete().eq('id', commentId);
+  if (error) {
+    await showIosAlert('Ошибка: ' + error.message, 'Ошибка');
+    return;
+  }
+
+  if (Array.isArray(bugCommentsByBugId[bugId])) {
+    bugCommentsByBugId[bugId] = bugCommentsByBugId[bugId].filter(c => c.id !== commentId);
+  }
+  renderBugs();
+  showToast('Комментарий удалён');
 }

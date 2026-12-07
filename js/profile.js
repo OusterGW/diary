@@ -1,6 +1,60 @@
 let currentUser = null;
 let currentProfile = null;
 const STUDENT_VIEW_STORAGE_KEY = 'diary_student_preview';
+let avatarUploading = false;
+let avatarPreviewUrl = null;
+let draftAvatarColor = '';
+const AVATAR_ACCENT_PRESETS = ['#0a84ff', '#af52de', '#ff2d55', '#ff9500', '#30d158', '#32ade6', '#5856d6'];
+
+function normalizeAvatarColor(val) {
+  const s = String(val || '').trim();
+  return /^#[0-9a-f]{6}$/i.test(s) ? s.toLowerCase() : '';
+}
+
+function getLocalAvatarColor(uid) {
+  if (!uid) return '';
+  try {
+    return normalizeAvatarColor(localStorage.getItem(`diary_avatar_color_${uid}`));
+  } catch (e) {
+    return '';
+  }
+}
+
+function setLocalAvatarColor(uid, color) {
+  if (!uid) return;
+  const clean = normalizeAvatarColor(color);
+  try {
+    if (clean) localStorage.setItem(`diary_avatar_color_${uid}`, clean);
+    else localStorage.removeItem(`diary_avatar_color_${uid}`);
+  } catch (e) {}
+}
+
+function getProfileAvatarColor(profile) {
+  if (!profile) return '';
+  const fromRow = normalizeAvatarColor(profile.avatar_color);
+  if (fromRow) return fromRow;
+  if (typeof currentUser !== 'undefined' && currentUser?.id && profile.id === currentUser.id) {
+    return getLocalAvatarColor(profile.id);
+  }
+  return '';
+}
+
+function buildAvatarAccentStyle(color, withRing = false) {
+  const c = normalizeAvatarColor(color);
+  if (!c) return '';
+  const r = parseInt(c.slice(1, 3), 16);
+  const g = parseInt(c.slice(3, 5), 16);
+  const b = parseInt(c.slice(5, 7), 16);
+  if (withRing) {
+    return `background: rgba(${r}, ${g}, ${b}, 0.16); color: ${c}; box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px ${c}, 0 0 18px 2px rgba(${r}, ${g}, ${b}, 0.22);`;
+  }
+  return `background: rgba(${r}, ${g}, ${b}, 0.16); color: ${c};`;
+}
+
+function syncProfileSaveBtnState() {
+  const btn = document.getElementById('saveProfBtn');
+  if (btn) btn.disabled = avatarUploading;
+}
 
 function isRealAdmin() {
   return Boolean(currentProfile && (currentProfile.role === 'admin' || currentProfile.role === 'super_admin'));
@@ -28,15 +82,19 @@ function applyRoleUI(opts = {}) {
   const superAdmin = isSuperAdmin();
   document.getElementById('adminHwBar')?.classList.toggle('hidden', !admin);
   document.getElementById('studentHwBar')?.classList.toggle('hidden', admin);
-  document.getElementById('notifToggleBtn')?.classList.toggle('hidden', !admin);
+  if (typeof updateDayEditMenuUI === 'function') updateDayEditMenuUI();
   if (admin) document.getElementById('addRequestBtn')?.classList.add('hidden');
   document.getElementById('addBugBtn')?.classList.toggle('hidden', admin);
 
   const reqLabel = document.getElementById('menuItemRequestsLabel');
   if (reqLabel) reqLabel.textContent = admin ? 'Уведомления ДЗ' : 'Запросы ДЗ';
 
+  const bugsLabel = document.getElementById('menuItemBugsLabel');
+  if (bugsLabel) bugsLabel.textContent = superAdmin ? 'Баги и отзывы' : 'Отправить баг';
+
   const bugsTitle = document.getElementById('bugsPageTitle');
   if (bugsTitle) bugsTitle.textContent = superAdmin ? 'Все баги и отзывы' : 'Отправить баг';
+  if (typeof updateBugsBadges === 'function') updateBugsBadges();
 
   if (opts.skipRerender) return;
   if (typeof updateRequestsBadges === 'function') updateRequestsBadges();
@@ -81,6 +139,10 @@ async function loadMyProfile() {
     const snap = typeof loadOfflineSnapshot === 'function' ? loadOfflineSnapshot(currentUser.id) : null;
     currentProfile = snap?.profile || { id: currentUser.id, email: currentUser.email, full_name: currentUser.email, role: 'user' };
   }
+  if (currentProfile && !normalizeAvatarColor(currentProfile.avatar_color)) {
+    const localColor = getLocalAvatarColor(currentProfile.id);
+    if (localColor) currentProfile.avatar_color = localColor;
+  }
   applyRoleUI({ skipRerender: true });
   if (typeof updateRequestsBadges === 'function') updateRequestsBadges();
   if (typeof renderDayIndicators === 'function') renderDayIndicators();
@@ -95,6 +157,8 @@ function renderProfilePage() {
   const roleCls = 'badge ' + (currentProfile.role === 'super_admin' ? 'orange' : currentProfile.role === 'admin' ? 'blue' : 'gray');
   const realAdmin = isRealAdmin();
   const studentView = isStudentViewMode();
+  const avatarAccent = !currentProfile.avatar_url ? getProfileAvatarColor(currentProfile) : '';
+  const avatarStyle = avatarAccent ? buildAvatarAccentStyle(avatarAccent, true) : '';
   const avatarHtml = currentProfile.avatar_url
     ? `<img src="${esc(currentProfile.avatar_url)}" alt="${esc(name)}" decoding="async" onclick="openLightbox('${esc(currentProfile.avatar_url)}')" />`
     : esc(name[0].toUpperCase());
@@ -103,7 +167,7 @@ function renderProfilePage() {
 
   container.innerHTML = `
     <div class="profile-hero">
-      <div class="profile-hero-avatar">${avatarHtml}</div>
+      <div class="profile-hero-avatar"${avatarStyle ? ` style="${avatarStyle}"` : ''}>${avatarHtml}</div>
       <div class="profile-hero-name">${esc(name)}</div>
       <div class="profile-badges-row">
         <span class="${roleCls}">${roleLabels[currentProfile.role] || 'Ученик'}</span>
@@ -144,26 +208,67 @@ function renderProfilePage() {
 function renderProfilePhotoRow() {
   const slot = document.getElementById('photoRowSlot');
   if (!slot || !currentProfile) return;
-  const hasPhoto = Boolean(currentProfile.avatar_url);
+  const displayUrl = avatarPreviewUrl || currentProfile.avatar_url || '';
+  const hasDisplayPhoto = Boolean(displayUrl);
+  const hasSavedPhoto = Boolean(currentProfile.avatar_url);
 
   slot.innerHTML = `
-    <label class="photo-input-trigger">
-      ${hasPhoto ? `<img class="photo-input-thumb" src="${esc(currentProfile.avatar_url)}" alt="" />` : ICON.photo}
-      <span>${hasPhoto ? 'Изменить фото' : 'Выбрать фото'}</span>
-      <input type="file" accept="image/*" class="hidden" onchange="uploadAvatar(this.files[0]); this.value='';" />
+    <label class="photo-input-trigger${avatarUploading ? ' is-uploading' : ''}">
+      <span class="photo-input-avatar-wrap${avatarUploading ? ' is-uploading' : ''}">
+        ${hasDisplayPhoto ? `<img class="photo-input-thumb" src="${esc(displayUrl)}" alt="" />` : ICON.photo}
+      </span>
+      <span>${hasDisplayPhoto ? 'Изменить фото' : 'Выбрать фото'}</span>
+      <input type="file" accept="image/*" class="hidden" ${avatarUploading ? 'disabled' : ''} onchange="uploadAvatar(this.files[0]); this.value='';" />
     </label>
-    ${hasPhoto ? `
-      <button type="button" id="delAvatarBtn" class="photo-input-del" onclick="deleteAvatar()">
+    ${hasSavedPhoto ? `
+      <button type="button" id="delAvatarBtn" class="photo-input-del" ${avatarUploading ? 'disabled' : ''} onclick="deleteAvatar()">
         ${ICON.trash}
         <span>Удалить</span>
       </button>
     ` : ''}
   `;
+  syncProfileSaveBtnState();
+  const colorWrap = document.getElementById('avatarColorFieldWrap');
+  if (colorWrap) colorWrap.classList.toggle('hidden', hasDisplayPhoto);
+}
+
+function renderAvatarColorPicker() {
+  const slot = document.getElementById('avatarColorPickerSlot');
+  if (!slot || !currentProfile) return;
+  const active = normalizeAvatarColor(draftAvatarColor);
+  const isCustom = Boolean(active && !AVATAR_ACCENT_PRESETS.includes(active));
+  const letter = esc(safeFullName(currentProfile)[0].toUpperCase());
+  const previewStyle = active ? buildAvatarAccentStyle(active, false) : '';
+
+  slot.innerHTML = `
+    <div class="avatar-color-picker">
+      <div id="profAvatarColorPreview" class="avatar-color-preview"${previewStyle ? ` style="${previewStyle}"` : ''}>${letter}</div>
+      <div class="avatar-color-swatches">
+        ${AVATAR_ACCENT_PRESETS.map(c => `
+          <button type="button" class="avatar-color-swatch ${active === c ? 'active' : ''}"
+                  style="background:${c};" onclick="selectAvatarAccentColor('${c}')"
+                  aria-label="Цвет ${c}"></button>
+        `).join('')}
+        <label class="avatar-color-swatch avatar-color-custom ${isCustom ? 'active' : ''}"
+               style="${isCustom ? `box-shadow:0 0 0 2px var(--surface-solid),0 0 0 4px ${active};` : ''}"
+               title="Выбрать любой цвет">
+          <input type="color" id="profAvatarColorInput" value="${active || '#0a84ff'}" oninput="selectAvatarAccentColor(this.value)" />
+        </label>
+      </div>
+      ${active ? `<button type="button" class="avatar-color-reset" onclick="selectAvatarAccentColor('')">Сброс</button>` : ''}
+    </div>
+  `;
+}
+
+function selectAvatarAccentColor(color) {
+  draftAvatarColor = normalizeAvatarColor(color);
+  renderAvatarColorPicker();
 }
 
 function openProfileEditModal() {
   if (!currentProfile) return;
   const name = safeFullName(currentProfile);
+  draftAvatarColor = getProfileAvatarColor(currentProfile);
   const modal = document.getElementById('modalContent');
   const backdrop = document.getElementById('modalBackdrop');
   const prevHeight = backdrop?.classList.contains('open') ? (modal?.offsetHeight || 0) : 0;
@@ -177,6 +282,11 @@ function openProfileEditModal() {
       <div class="field">
         <label>Фото</label>
         <div id="photoRowSlot" class="photo-input-row"></div>
+      </div>
+
+      <div id="avatarColorFieldWrap" class="field ${currentProfile.avatar_url ? 'hidden' : ''}">
+        <label>Цвет аватарки</label>
+        <div id="avatarColorPickerSlot"></div>
       </div>
 
       <div class="field">
@@ -193,29 +303,46 @@ function openProfileEditModal() {
     </div>
   `;
   renderProfilePhotoRow();
+  renderAvatarColorPicker();
   openModal();
+  syncProfileSaveBtnState();
   if (typeof animateModalHeight === 'function') animateModalHeight(modal, prevHeight);
 }
 
 async function uploadAvatar(file) {
-  if (!file) return;
+  if (!file || avatarUploading) return;
   const draftName = document.getElementById('profNameInput')?.value;
 
   const croppedBlob = await openImageCropper(file, { circle: true, aspect: 1, maxSize: 500 });
 
-  // Возвращаем шторку редактирования профиля и восстанавливаем введённое имя
+  if (!croppedBlob) {
+    openProfileEditModal();
+    if (typeof draftName === 'string') {
+      const input = document.getElementById('profNameInput');
+      if (input) input.value = draftName;
+    }
+    return;
+  }
+
+  avatarUploading = true;
+  if (avatarPreviewUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+    URL.revokeObjectURL(avatarPreviewUrl);
+  }
+  avatarPreviewUrl = (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function')
+    ? URL.createObjectURL(croppedBlob)
+    : null;
+
+  // Возвращаем шторку редактирования профиля, восстанавливаем имя и включаем спиннер вокруг фото
   openProfileEditModal();
   if (typeof draftName === 'string') {
     const input = document.getElementById('profNameInput');
     if (input) input.value = draftName;
   }
 
-  if (!croppedBlob) return;
-
   const msg = document.getElementById('profMsg');
   if (msg) {
     msg.className = 'msg';
-    msg.textContent = 'Загрузка фото...';
+    msg.textContent = '';
   }
 
   try {
@@ -233,15 +360,33 @@ async function uploadAvatar(file) {
 
     await loadMyProfile();
     renderProfilePage();
-    renderProfilePhotoRow();
     loadMembers(true);
 
-    if (msg) {
-      msg.className = 'msg ok';
-      msg.textContent = 'Фото обновлено';
+    avatarUploading = false;
+    if (avatarPreviewUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      URL.revokeObjectURL(avatarPreviewUrl);
+    }
+    avatarPreviewUrl = null;
+    renderProfilePhotoRow();
+
+    const okMsg = document.getElementById('profMsg');
+    if (okMsg) {
+      okMsg.className = 'msg';
+      okMsg.textContent = '';
+    }
+    if (typeof showToast === 'function') {
+      showToast('Фотография загружена');
     }
   } catch (err) {
-    if (msg) msg.textContent = 'Ошибка: ' + err.message;
+    avatarUploading = false;
+    if (avatarPreviewUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      URL.revokeObjectURL(avatarPreviewUrl);
+    }
+    avatarPreviewUrl = null;
+    renderProfilePhotoRow();
+
+    const errMsg = document.getElementById('profMsg');
+    if (errMsg) errMsg.textContent = 'Ошибка: ' + err.message;
   }
 }
 
@@ -274,6 +419,7 @@ async function deleteAvatar() {
 }
 
 async function saveProfileName() {
+  if (avatarUploading) return;
   const msg = document.getElementById('profMsg');
   const btn = document.getElementById('saveProfBtn');
   if (msg) {
@@ -289,14 +435,21 @@ async function saveProfileName() {
 
   if (btn) { btn.disabled = true; btn.textContent = 'Сохранение...'; }
 
-  const { error } = await db.from('profiles').update({ full_name: newName }).eq('id', currentUser.id);
+  const nextColor = normalizeAvatarColor(draftAvatarColor) || null;
+  let { error } = await db.from('profiles').update({ full_name: newName, avatar_color: nextColor }).eq('id', currentUser.id);
+  if (error && /avatar_color|column .* does not exist/i.test(error.message || '')) {
+    const fallbackRes = await db.from('profiles').update({ full_name: newName }).eq('id', currentUser.id);
+    error = fallbackRes.error;
+  }
   if (error) {
     if (msg) msg.textContent = error.message;
     if (btn) { btn.disabled = false; btn.textContent = 'Сохранить'; }
     return;
   }
 
+  setLocalAvatarColor(currentUser.id, nextColor || '');
   await loadMyProfile();
+  if (currentProfile) currentProfile.avatar_color = nextColor;
   renderProfilePage();
   loadMembers(true);
   closeModal();
