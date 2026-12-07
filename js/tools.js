@@ -35,6 +35,23 @@ let gradesServerLoadedUserId = null;
 let gradesSchemaMissing = false;
 let gradesSyncStatus = 'idle'; // idle | loading | saving | synced | offline | no_table | error
 let gradesSyncTimer = null;
+let prevRenderedAvgStr = '';
+
+function renderOdometerValueHtml(avgStr, prevStr) {
+  const str = String(avgStr || '0.00');
+  const prev = String(prevStr || '');
+  const canAnim = prev.length > 0 && (typeof document === 'undefined' || document.documentElement?.getAttribute('data-anim-master') !== 'off');
+  const digits = '0123456789'.split('').map(d => `<span>${d}</span>`).join('');
+  return Array.from(str).map((ch, idx) => {
+    if (!/[0-9]/.test(ch)) {
+      return `<span class="calc-odometer-sep">${esc(ch)}</span>`;
+    }
+    const prevIdx = idx - (str.length - prev.length);
+    const prevCh = canAnim && prevIdx >= 0 && /[0-9]/.test(prev[prevIdx]) ? prev[prevIdx] : ch;
+    const startPct = Number(prevCh) * 10;
+    return `<span class="calc-odometer-digit"><span class="calc-odometer-track" data-target="${ch}" style="transform:translate3d(0,-${startPct}%,0)">${digits}</span></span>`;
+  }).join('');
+}
 
 if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
   document.addEventListener('click', (e) => {
@@ -572,7 +589,10 @@ function renderGradesPage() {
   // Кнопка очистки в правом верхнем углу заголовка #pageGrades (далеко от оценок, всегда на месте)
   const headerClearBtn = document.getElementById('clearGradesHeaderBtn');
   if (headerClearBtn) {
-    headerClearBtn.classList.toggle('hidden', entries.length === 0);
+    const empty = entries.length === 0;
+    headerClearBtn.classList.toggle('is-hidden', empty);
+    headerClearBtn.setAttribute?.('aria-hidden', empty ? 'true' : 'false');
+    headerClearBtn.disabled = empty;
   }
 
   const activeCount = isAllMode
@@ -580,23 +600,31 @@ function renderGradesPage() {
     : (gradeCalcState.bySubject[activeSubj] || []).length;
 
   const forecastRows = [];
-  if (stats.totalWeight > 0) {
-    if (stats.rounded === 5) {
-      forecastRows.push({ target: '5', text: 'Пятёрка уже выходит', ok: true });
-    } else if (stats.neededFor5 !== null) {
-      forecastRows.push({ target: '5', text: `Нужно ещё ${pluralMarks(stats.neededFor5, ['пятёрку', 'пятёрки', 'пятёрок'])}` });
-    }
-    if (stats.rounded >= 4) {
-      forecastRows.push({ target: '4', text: 'Четвёрка уже обеспечена', ok: true });
-    } else if (stats.neededFor4With4 !== null || stats.neededFor4With5 !== null) {
-      const parts = [];
-      if (stats.neededFor4With5 !== null) parts.push(pluralMarks(stats.neededFor4With5, ['пятёрку', 'пятёрки', 'пятёрок']));
-      if (stats.neededFor4With4 !== null) parts.push(pluralMarks(stats.neededFor4With4, ['четвёрку', 'четвёрки', 'четвёрок']));
-      forecastRows.push({ target: '4', text: `Нужно ещё ${parts.join(' или ')}` });
-    }
-    if (stats.rounded <= 2 && stats.neededFor3With4 !== null) {
-      forecastRows.push({ target: '3', text: `До тройки нужно ${pluralMarks(stats.neededFor3With4, ['четвёрку', 'четвёрки', 'четвёрок'])}` });
-    }
+  if (stats.totalWeight === 0) {
+    forecastRows.push({ target: '5', text: 'До 5 осталось —', muted: true });
+  } else if (stats.rounded === 5) {
+    forecastRows.push({ target: '5', text: 'До 5 осталось 0', ok: true });
+  } else if (stats.rounded === 4) {
+    forecastRows.push(
+      stats.neededFor5 !== null
+        ? { target: '5', text: `До 5 осталось ${pluralMarks(stats.neededFor5, ['пятёрка', 'пятёрки', 'пятёрок'])}` }
+        : { target: '5', text: 'До 5 осталось —', muted: true }
+    );
+  } else if (stats.rounded === 3) {
+    const parts = [];
+    if (stats.neededFor4With5 !== null) parts.push(pluralMarks(stats.neededFor4With5, ['пятёрка', 'пятёрки', 'пятёрок']));
+    if (stats.neededFor4With4 !== null) parts.push(pluralMarks(stats.neededFor4With4, ['четвёрка', 'четвёрки', 'четвёрок']));
+    forecastRows.push(
+      parts.length
+        ? { target: '4', text: `До 4 осталось ${parts.join(' или ')}` }
+        : { target: '4', text: 'До 4 осталось —', muted: true }
+    );
+  } else {
+    forecastRows.push(
+      stats.neededFor3With4 !== null
+        ? { target: '3', text: `До 3 осталось ${pluralMarks(stats.neededFor3With4, ['четвёрка', 'четвёрки', 'четвёрок'])}` }
+        : { target: '3', text: 'До 3 осталось —', muted: true }
+    );
   }
 
   const rawPerSubjectSummary = isAllMode
@@ -659,7 +687,7 @@ function renderGradesPage() {
             <span class="calc-summary-label">${isAllMode ? 'Общий средний балл · Все предметы' : `Средний балл · ${esc(activeSubj)}`}</span>
             ${syncInfo.text ? `<span id="calcSyncBadge" class="calc-sync-pill ${syncInfo.cls}">${esc(syncInfo.text)}</span>` : ''}
           </div>
-          <div class="calc-summary-value ${tone}">${avgStr}</div>
+          <div class="calc-summary-value ${tone}">${renderOdometerValueHtml(avgStr, prevRenderedAvgStr)}</div>
         </div>
         <div class="calc-round-box">
           <span class="calc-round-kicker">Итог</span>
@@ -670,8 +698,7 @@ function renderGradesPage() {
       ${forecastRows.length ? `
         <div class="calc-forecast-list">
           ${forecastRows.map(r => `
-            <div class="calc-forecast-item ${r.ok ? 'is-ok' : ''}">
-              <span class="calc-forecast-badge">${r.target}</span>
+            <div class="calc-forecast-item ${r.ok ? 'is-ok' : ''} ${r.muted ? 'is-muted' : ''}">
               <span>${esc(r.text)}</span>
             </div>
           `).join('')}
@@ -773,5 +800,16 @@ function renderGradesPage() {
       </div>
     `}
   `;
+  if (typeof requestAnimationFrame === 'function') {
+    const tracks = box.querySelectorAll?.('.calc-odometer-track[data-target]');
+    if (tracks && tracks.length) {
+      requestAnimationFrame(() => {
+        tracks.forEach(tr => {
+          tr.style.transform = `translate3d(0, -${Number(tr.dataset.target) * 10}%, 0)`;
+        });
+      });
+    }
+  }
+  prevRenderedAvgStr = avgStr;
   lastAddedChipIds.clear();
 }

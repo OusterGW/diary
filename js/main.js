@@ -951,6 +951,166 @@ function hideSplash() {
   setTimeout(() => splash.classList.add('hidden'), 280);
 }
 
+let ptrInitialized = false;
+let ptrRefreshing = false;
+
+async function refreshCurrentPageData() {
+  const page = typeof currentPage !== 'undefined' ? currentPage : 'hw';
+  try {
+    if (page === 'hw') {
+      if (typeof loadHwData === 'function') await loadHwData(false);
+    } else if (page === 'members') {
+      if (typeof loadMembers === 'function') await loadMembers(false);
+    } else if (page === 'profile') {
+      if (typeof loadMyProfile === 'function') await loadMyProfile();
+      if (typeof renderProfilePage === 'function') renderProfilePage();
+    } else if (page === 'bugs') {
+      if (typeof loadBugs === 'function') await loadBugs(false);
+    } else if (page === 'requests') {
+      if (typeof loadHwRequests === 'function') await loadHwRequests(false);
+    } else if (page === 'grades') {
+      if (typeof loadGradesFromServer === 'function') await loadGradesFromServer(true);
+      if (typeof renderGradesPage === 'function') renderGradesPage();
+    } else if (typeof loadHwData === 'function') {
+      await loadHwData(true);
+    }
+  } catch (e) {}
+}
+
+function initPullToRefresh() {
+  if (ptrInitialized || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
+  ptrInitialized = true;
+
+  let indicator = document.getElementById('pullRefreshIndicator');
+  if (!indicator && typeof document.createElement === 'function') {
+    indicator = document.createElement('div');
+    indicator.id = 'pullRefreshIndicator';
+    indicator.className = 'pull-refresh-indicator';
+    indicator.setAttribute('aria-hidden', 'true');
+    indicator.innerHTML = `<div class="ptr-ios-spinner">${Array.from({ length: 8 }, (_, i) => `<span class="ptr-petal" style="--p:${i}"></span>`).join('')}</div>`;
+    document.body?.appendChild?.(indicator);
+  }
+
+  let pulling = false;
+  let startY = 0;
+  let startX = 0;
+  let pullDist = 0;
+  const PTR_THRESHOLD = 105;
+
+  let ptrResetTimer = null;
+
+  const setIndicatorState = (dist, refreshing = false) => {
+    if (!indicator) return;
+    const appEl = document.getElementById('appView');
+    const petals = indicator.querySelectorAll?.('.ptr-petal') || [];
+    clearTimeout(ptrResetTimer);
+    ptrResetTimer = null;
+
+    if (refreshing) {
+      indicator.classList.add('visible', 'refreshing');
+      indicator.classList.remove('ready');
+      indicator.style.transform = 'translate3d(-50%, 14px, 0) scale(1)';
+      indicator.style.opacity = '1';
+      petals.forEach(p => p.classList.add('lit'));
+      if (appEl) {
+        appEl.style.transition = 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
+        appEl.style.transform = 'translate3d(0, 54px, 0)';
+      }
+      return;
+    }
+    indicator.classList.remove('refreshing');
+    if (dist <= 16) {
+      indicator.classList.remove('visible', 'ready');
+      indicator.style.transform = 'translate3d(-50%, -18px, 0) scale(0.75)';
+      indicator.style.opacity = '0';
+      petals.forEach(p => p.classList.remove('lit'));
+      if (appEl) {
+        appEl.style.transition = 'transform 0.32s cubic-bezier(0.22, 1, 0.36, 1)';
+        appEl.style.transform = '';
+        ptrResetTimer = setTimeout(() => {
+          ptrResetTimer = null;
+          appEl.style.removeProperty('transition');
+        }, 340);
+      }
+      return;
+    }
+    const ready = dist >= PTR_THRESHOLD;
+    const clamped = Math.min(PTR_THRESHOLD + 24, dist);
+    const prog = Math.min(1, (clamped - 16) / (PTR_THRESHOLD - 16));
+    const shiftY = Math.min(72, Math.round((dist - 16) * 0.55));
+    const yOffset = Math.max(-6, (shiftY - 26) / 2);
+    const scale = 0.78 + prog * 0.22;
+    const litCount = Math.ceil(prog * 8);
+    if (appEl) {
+      appEl.style.transition = 'none';
+      appEl.style.transform = `translate3d(0, ${shiftY}px, 0)`;
+    }
+    indicator.classList.add('visible');
+    indicator.classList.toggle('ready', ready);
+    indicator.style.transform = `translate3d(-50%, ${yOffset.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
+    indicator.style.opacity = prog.toFixed(2);
+    petals.forEach((p, idx) => p.classList.toggle('lit', idx < litCount));
+  };
+
+  document.addEventListener('touchstart', (e) => {
+    if (!appReady || ptrRefreshing || e.touches.length !== 1) return;
+    if ((typeof window !== 'undefined' ? (window.scrollY || 0) : 0) > 2) return;
+    if (document.querySelector?.('.modal-backdrop.open, .slide-screen.open, .lightbox.open, .top-menu.open, .lesson-card.dragging')) return;
+    if (e.target?.closest?.('.days-bar, .drag-handle, input, textarea, select')) return;
+    pulling = true;
+    startY = e.touches[0].clientY;
+    startX = e.touches[0].clientX;
+    pullDist = 0;
+  }, { passive: true });
+
+  document.addEventListener('touchmove', (e) => {
+    if (!pulling || ptrRefreshing || e.touches.length !== 1) return;
+    if ((typeof window !== 'undefined' ? (window.scrollY || 0) : 0) > 2) {
+      pulling = false;
+      pullDist = 0;
+      setIndicatorState(0, false);
+      return;
+    }
+    const dy = e.touches[0].clientY - startY;
+    const dx = Math.abs(e.touches[0].clientX - startX);
+    if (dy < 0 || (dy > 14 && dx * 1.4 > dy)) {
+      pulling = false;
+      pullDist = 0;
+      setIndicatorState(0, false);
+      return;
+    }
+    pullDist = dy;
+    setIndicatorState(dy, false);
+  }, { passive: true });
+
+  const finishPull = async () => {
+    if (!pulling) return;
+    pulling = false;
+    const dist = pullDist;
+    pullDist = 0;
+    if (dist >= PTR_THRESHOLD && !ptrRefreshing) {
+      ptrRefreshing = true;
+      setIndicatorState(PTR_THRESHOLD, true);
+      await Promise.all([
+        refreshCurrentPageData(),
+        new Promise(r => setTimeout(r, 380))
+      ]);
+      ptrRefreshing = false;
+      setIndicatorState(0, false);
+      if (typeof showToast === 'function') showToast('Обновлено');
+    } else {
+      setIndicatorState(0, false);
+    }
+  };
+
+  document.addEventListener('touchend', finishPull, { passive: true });
+  document.addEventListener('touchcancel', () => {
+    pulling = false;
+    pullDist = 0;
+    if (!ptrRefreshing) setIndicatorState(0, false);
+  }, { passive: true });
+}
+
 async function enterApp(user) {
   currentUser = user;
   selectedDay = typeof getSmartDefaultDay === 'function' ? getSmartDefaultDay() : 1;
@@ -976,6 +1136,7 @@ async function enterApp(user) {
   } catch (e) { }
 
   initDaysBar();
+  initPullToRefresh();
   await Promise.all([
     loadMyProfile(),
     loadHwData(true),

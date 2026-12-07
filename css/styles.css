@@ -188,6 +188,61 @@ svg {
   opacity: 1;
 }
 
+/* Pull-to-refresh (iOS Safari 8-petal activity indicator) */
+.pull-refresh-indicator {
+  position: fixed;
+  top: calc(56px + var(--safe-top, 0px));
+  left: 50%;
+  z-index: 46;
+  transform: translate3d(-50%, -18px, 0) scale(0.75);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+}
+
+.ptr-ios-spinner {
+  position: relative;
+  width: 26px;
+  height: 26px;
+}
+
+.ptr-petal {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 2.5px;
+  height: 7px;
+  margin-left: -1.25px;
+  margin-top: -12px;
+  border-radius: 2px;
+  background: var(--muted);
+  transform-origin: center 12px;
+  transform: rotate(calc(var(--p) * 45deg));
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+.ptr-petal.lit {
+  opacity: 0.72;
+}
+
+.pull-refresh-indicator.ready .ptr-petal.lit {
+  opacity: 0.92;
+}
+
+.pull-refresh-indicator.refreshing .ptr-ios-spinner {
+  animation: ptrIosSpin 0.85s steps(8) infinite;
+}
+
+.pull-refresh-indicator.refreshing .ptr-petal {
+  opacity: calc(0.25 + var(--p) * 0.09);
+}
+
+@keyframes ptrIosSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
 /* Авторизация */
 .auth-wrap {
   min-height: 100vh;
@@ -1711,6 +1766,106 @@ textarea {
   font-weight: 600;
   cursor: pointer;
   flex-shrink: 0;
+}
+
+.avatar-palette-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--subtle-bg);
+  border: 1px solid var(--border);
+}
+
+.avatar-sv-pad {
+  position: relative;
+  width: 100%;
+  height: 136px;
+  border-radius: 11px;
+  overflow: hidden;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.avatar-sv-pad::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #ffffff, rgba(255, 255, 255, 0));
+  pointer-events: none;
+}
+
+.avatar-sv-pad::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0), #000000);
+  pointer-events: none;
+}
+
+.avatar-sv-thumb {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.avatar-hue-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 14px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000);
+  outline: none;
+  cursor: pointer;
+}
+
+.avatar-hue-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.avatar-hue-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.avatar-palette-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.avatar-hex-input {
+  width: 96px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--input-bg);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
 }
 
 .profile-hero-name {
@@ -5429,6 +5584,53 @@ body:has(.onboarding-overlay.open) .bottom-nav-wrap {
   line-height: 1.05;
   margin-top: 4px;
   font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: baseline;
+}
+
+.calc-odometer-digit {
+  display: inline-block;
+  height: 1.1em;
+  line-height: 1.1em;
+  overflow: hidden;
+  vertical-align: top;
+}
+
+.calc-odometer-track {
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.calc-odometer-track span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 1.1em;
+  line-height: 1.1em;
+  flex-shrink: 0;
+}
+
+.calc-odometer-sep {
+  display: inline-flex;
+  align-items: center;
+  height: 1.1em;
+  line-height: 1.1em;
+}
+
+.calc-clear-header-btn {
+  transition: opacity 0.24s ease, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.calc-clear-header-btn.is-hidden {
+  opacity: 0;
+  transform: scale(0.86);
+  pointer-events: none;
+}
+
+.calc-forecast-item.is-muted {
+  opacity: 0.72;
 }
 
 .calc-summary-value.green,

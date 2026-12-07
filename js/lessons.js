@@ -612,10 +612,13 @@ function updateInlinePhotosBar() {
   }
 }
 
+const loadedInlinePhotoUrls = new Set();
+
 function bindInlinePhotosInContainer(rootEl) {
   if (!rootEl || typeof rootEl.querySelectorAll !== 'function') return;
   rootEl.querySelectorAll('.lesson-inline-photo-item img').forEach(img => {
     const item = img.closest?.('.lesson-inline-photo-item');
+    const urlKey = img.dataset?.src || img.getAttribute?.('src') || img.src || '';
     if (img.dataset?.src && !img.getAttribute('src')) {
       img.src = img.dataset.src;
       delete img.dataset.src;
@@ -623,7 +626,13 @@ function bindInlinePhotosInContainer(rootEl) {
     if (!item || img.dataset.inlineBound === '1') return;
     img.dataset.inlineBound = '1';
 
+    if (urlKey && loadedInlinePhotoUrls.has(urlKey)) {
+      item.classList.remove('is-loading');
+      return;
+    }
+
     const finishLoad = () => {
+      if (urlKey) loadedInlinePhotoUrls.add(urlKey);
       if (!item.classList.contains('is-loading')) return;
       const startH = item.offsetHeight || 150;
       const w = item.clientWidth || item.offsetWidth || 0;
@@ -648,6 +657,7 @@ function bindInlinePhotosInContainer(rootEl) {
     };
 
     if (img.complete && img.naturalWidth > 0) {
+      if (urlKey) loadedInlinePhotoUrls.add(urlKey);
       item.classList.remove('is-loading');
     } else {
       img.addEventListener?.('load', finishLoad, { once: true });
@@ -1024,7 +1034,7 @@ function renderLessonsHtmlForDay(dayId, nowDate = new Date(), allowEmptyAction =
         <div class="lesson-inline-photos-inner">
           <div class="lesson-inline-photos">
             ${photos.map(url => `
-              <div class="lesson-inline-photo-item is-loading" onclick="event.stopPropagation(); openLightbox('${esc(url)}')">
+              <div class="lesson-inline-photo-item${loadedInlinePhotoUrls.has(url) ? '' : ' is-loading'}" onclick="event.stopPropagation(); openLightbox('${esc(url)}')">
                 <img ${showPhotosOpen ? `src="${esc(url)}"` : `data-src="${esc(url)}"`} alt="Фото ДЗ" loading="lazy" decoding="async" />
               </div>
             `).join('')}

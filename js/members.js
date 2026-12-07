@@ -18,7 +18,20 @@ async function loadMembers(silent = false) {
     const order = { super_admin: 0, admin: 1, user: 2 };
     data.sort((a, b) => (order[a.role] ?? 2) - (order[b.role] ?? 2));
 
-    if (silent && JSON.stringify(data) === JSON.stringify(membersCache)) return;
+    if (typeof currentUser !== 'undefined' && currentUser?.id && typeof getLocalAvatarColor === 'function') {
+      const localCol = getLocalAvatarColor(currentUser.id);
+      if (localCol) {
+        const me = data.find(m => m && m.id === currentUser.id);
+        if (me && !me.avatar_color) me.avatar_color = localCol;
+      }
+    }
+
+    if (silent && JSON.stringify(data) === JSON.stringify(membersCache)) {
+      if (list && (!list.innerHTML.trim() || (typeof currentPage !== 'undefined' && currentPage === 'members'))) {
+        renderMembers();
+      }
+      return;
+    }
     if (typeof saveOfflineSnapshot === 'function' && currentUser?.id) {
       saveOfflineSnapshot(currentUser.id, { members: data });
     }

@@ -4,7 +4,45 @@ const STUDENT_VIEW_STORAGE_KEY = 'diary_student_preview';
 let avatarUploading = false;
 let avatarPreviewUrl = null;
 let draftAvatarColor = '';
+let avatarPaletteOpen = false;
+let avatarHsv = { h: 210, s: 0.96, v: 1 };
 const AVATAR_ACCENT_PRESETS = ['#0a84ff', '#af52de', '#ff2d55', '#ff9500', '#30d158', '#32ade6', '#5856d6'];
+
+function hsvToHex(h, s, v) {
+  const hue = ((Number(h) || 0) % 360 + 360) % 360;
+  const sat = Math.max(0, Math.min(1, Number(s) || 0));
+  const val = Math.max(0, Math.min(1, Number(v) || 0));
+  const c = val * sat;
+  const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
+  const m = val - c;
+  let r1 = 0, g1 = 0, b1 = 0;
+  if (hue < 60) [r1, g1, b1] = [c, x, 0];
+  else if (hue < 120) [r1, g1, b1] = [x, c, 0];
+  else if (hue < 180) [r1, g1, b1] = [0, c, x];
+  else if (hue < 240) [r1, g1, b1] = [0, x, c];
+  else if (hue < 300) [r1, g1, b1] = [x, 0, c];
+  else [r1, g1, b1] = [c, 0, x];
+  const toHex = n => Math.round((n + m) * 255).toString(16).padStart(2, '0');
+  return `#${toHex(r1)}${toHex(g1)}${toHex(b1)}`;
+}
+
+function hexToHsv(hex) {
+  const c = normalizeAvatarColor(hex) || '#0a84ff';
+  const r = parseInt(c.slice(1, 3), 16) / 255;
+  const g = parseInt(c.slice(3, 5), 16) / 255;
+  const b = parseInt(c.slice(5, 7), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const d = max - min;
+  let h = 0;
+  if (d > 0) {
+    if (max === r) h = 60 * (((g - b) / d) % 6);
+    else if (max === g) h = 60 * (((b - r) / d) + 2);
+    else h = 60 * (((r - g) / d) + 4);
+  }
+  if (h < 0) h += 360;
+  return { h, s: max === 0 ? 0 : d / max, v: max };
+}
 
 function normalizeAvatarColor(val) {
   const s = String(val || '').trim();
@@ -239,6 +277,7 @@ function renderAvatarColorPicker() {
   const isCustom = Boolean(active && !AVATAR_ACCENT_PRESETS.includes(active));
   const letter = esc(safeFullName(currentProfile)[0].toUpperCase());
   const previewStyle = active ? buildAvatarAccentStyle(active, false) : '';
+  const activeHex = active || '#0a84ff';
 
   slot.innerHTML = `
     <div class="avatar-color-picker">
@@ -249,19 +288,118 @@ function renderAvatarColorPicker() {
                   style="background:${c};" onclick="selectAvatarAccentColor('${c}')"
                   aria-label="Цвет ${c}"></button>
         `).join('')}
-        <label class="avatar-color-swatch avatar-color-custom ${isCustom ? 'active' : ''}"
-               style="${isCustom ? `box-shadow:0 0 0 2px var(--surface-solid),0 0 0 4px ${active};` : ''}"
-               title="Выбрать любой цвет">
-          <input type="color" id="profAvatarColorInput" value="${active || '#0a84ff'}" oninput="selectAvatarAccentColor(this.value)" />
-        </label>
+        <button type="button" id="avatarPaletteToggleBtn" class="avatar-color-swatch avatar-color-custom ${avatarPaletteOpen || isCustom ? 'active' : ''}"
+                style="${isCustom ? `box-shadow:0 0 0 2px var(--surface-solid),0 0 0 4px ${active};` : ''}"
+                onclick="toggleAvatarPalette()" title="Свой цвет" aria-expanded="${avatarPaletteOpen ? 'true' : 'false'}"></button>
       </div>
       ${active ? `<button type="button" class="avatar-color-reset" onclick="selectAvatarAccentColor('')">Сброс</button>` : ''}
     </div>
+    ${avatarPaletteOpen ? `
+      <div class="avatar-palette-panel">
+        <div id="avatarSvPad" class="avatar-sv-pad" style="background-color: hsl(${Math.round(avatarHsv.h)}, 100%, 50%);">
+          <span id="avatarSvThumb" class="avatar-sv-thumb" style="left:${(avatarHsv.s * 100).toFixed(1)}%; top:${((1 - avatarHsv.v) * 100).toFixed(1)}%; background:${activeHex};"></span>
+        </div>
+        <input type="range" id="avatarHueRange" class="avatar-hue-slider" min="0" max="360" value="${Math.round(avatarHsv.h)}" oninput="onAvatarHueInput(this.value)" aria-label="Оттенок" />
+        <div class="avatar-palette-foot">
+          <input type="text" id="avatarHexInput" class="avatar-hex-input" value="${activeHex.toUpperCase()}" maxlength="7" spellcheck="false" oninput="onAvatarHexInput(this.value)" aria-label="HEX код цвета" />
+          <button type="button" class="btn sm secondary" onclick="toggleAvatarPalette(false)">Готово</button>
+        </div>
+      </div>
+    ` : ''}
   `;
+  if (avatarPaletteOpen) bindAvatarSvPad();
+}
+
+function updateAvatarColorInPlace(updateHexInput = true) {
+  const hex = hsvToHex(avatarHsv.h, avatarHsv.s, avatarHsv.v);
+  draftAvatarColor = hex;
+  const preview = document.getElementById('profAvatarColorPreview');
+  if (preview) {
+    preview.setAttribute?.('style', buildAvatarAccentStyle(hex, false));
+  }
+  const pad = document.getElementById('avatarSvPad');
+  if (pad) pad.style.backgroundColor = `hsl(${Math.round(avatarHsv.h)}, 100%, 50%)`;
+  const thumb = document.getElementById('avatarSvThumb');
+  if (thumb) {
+    thumb.style.left = `${(avatarHsv.s * 100).toFixed(1)}%`;
+    thumb.style.top = `${((1 - avatarHsv.v) * 100).toFixed(1)}%`;
+    thumb.style.backgroundColor = hex;
+  }
+  const toggleBtn = document.getElementById('avatarPaletteToggleBtn');
+  if (toggleBtn) {
+    toggleBtn.classList.add('active');
+    toggleBtn.style.boxShadow = `0 0 0 2px var(--surface-solid),0 0 0 4px ${hex}`;
+  }
+  if (updateHexInput) {
+    const hexInp = document.getElementById('avatarHexInput');
+    if (hexInp) hexInp.value = hex.toUpperCase();
+  }
+  document.querySelectorAll?.('.avatar-color-swatch:not(.avatar-color-custom)').forEach(el => {
+    el.classList.remove('active');
+  });
+}
+
+function bindAvatarSvPad() {
+  const pad = document.getElementById('avatarSvPad');
+  if (!pad || typeof pad.addEventListener !== 'function') return;
+  let dragging = false;
+
+  const pickPoint = (clientX, clientY) => {
+    const rect = pad.getBoundingClientRect?.();
+    if (!rect || !rect.width || !rect.height) return;
+    const s = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const v = Math.max(0, Math.min(1, 1 - (clientY - rect.top) / rect.height));
+    avatarHsv.s = s;
+    avatarHsv.v = v;
+    updateAvatarColorInPlace(true);
+  };
+
+  pad.addEventListener('pointerdown', (e) => {
+    dragging = true;
+    pad.setPointerCapture?.(e.pointerId);
+    pickPoint(e.clientX, e.clientY);
+  });
+  pad.addEventListener('pointermove', (e) => {
+    if (dragging) pickPoint(e.clientX, e.clientY);
+  });
+  const stopDrag = () => { dragging = false; };
+  pad.addEventListener('pointerup', stopDrag);
+  pad.addEventListener('pointercancel', stopDrag);
+}
+
+function toggleAvatarPalette(force) {
+  const modal = document.getElementById('modalContent');
+  const backdrop = document.getElementById('modalBackdrop');
+  const prevH = backdrop?.classList.contains('open') ? (modal?.offsetHeight || 0) : 0;
+  avatarPaletteOpen = typeof force === 'boolean' ? force : !avatarPaletteOpen;
+  if (avatarPaletteOpen) {
+    avatarHsv = hexToHsv(draftAvatarColor || '#0a84ff');
+  }
+  renderAvatarColorPicker();
+  if (prevH > 0 && modal && typeof animateModalHeight === 'function') {
+    animateModalHeight(modal, prevH);
+  }
+}
+
+function onAvatarHueInput(h) {
+  avatarHsv.h = ((Number(h) || 0) % 360 + 360) % 360;
+  updateAvatarColorInPlace(true);
+}
+
+function onAvatarHexInput(val) {
+  const raw = String(val || '').trim();
+  const withHash = raw.startsWith('#') ? raw : `#${raw}`;
+  const clean = normalizeAvatarColor(withHash);
+  if (!clean) return;
+  avatarHsv = hexToHsv(clean);
+  updateAvatarColorInPlace(false);
+  const hueInp = document.getElementById('avatarHueRange');
+  if (hueInp) hueInp.value = String(Math.round(avatarHsv.h));
 }
 
 function selectAvatarAccentColor(color) {
   draftAvatarColor = normalizeAvatarColor(color);
+  if (draftAvatarColor) avatarHsv = hexToHsv(draftAvatarColor);
   renderAvatarColorPicker();
 }
 
@@ -269,6 +407,8 @@ function openProfileEditModal() {
   if (!currentProfile) return;
   const name = safeFullName(currentProfile);
   draftAvatarColor = getProfileAvatarColor(currentProfile);
+  avatarPaletteOpen = false;
+  avatarHsv = hexToHsv(draftAvatarColor || '#0a84ff');
   const modal = document.getElementById('modalContent');
   const backdrop = document.getElementById('modalBackdrop');
   const prevHeight = backdrop?.classList.contains('open') ? (modal?.offsetHeight || 0) : 0;
@@ -450,7 +590,15 @@ async function saveProfileName() {
   setLocalAvatarColor(currentUser.id, nextColor || '');
   await loadMyProfile();
   if (currentProfile) currentProfile.avatar_color = nextColor;
+  if (typeof membersCache !== 'undefined' && Array.isArray(membersCache)) {
+    const me = membersCache.find(m => m && m.id === currentUser.id);
+    if (me) {
+      me.full_name = newName;
+      me.avatar_color = nextColor;
+    }
+  }
   renderProfilePage();
+  if (typeof renderMembers === 'function') renderMembers();
   loadMembers(true);
   closeModal();
   showToast('Профиль обновлён');
