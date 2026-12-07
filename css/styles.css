@@ -414,12 +414,6 @@ body:has(.slide-screen.open) .bottom-nav-wrap {
   z-index: 0;
 }
 
-@supports (backdrop-filter: url(#liquid-glass-filter)) {
-  .bottom-nav::before {
-    backdrop-filter: url(#liquid-glass-filter) saturate(145%);
-  }
-}
-
 .nav-slider {
   position: absolute;
   top: 4px;
@@ -630,16 +624,18 @@ body:has(.slide-screen.open) .bottom-nav-wrap {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
+  min-height: 36px;
   gap: 12px;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 
 .section-head h2 {
   grid-column: 2;
   margin: 0;
-  font-size: 20px;
+  font-size: clamp(20px, 5vw, 22px);
   font-weight: 700;
-  letter-spacing: -0.3px;
+  line-height: 1.2;
+  letter-spacing: -0.35px;
   text-align: center;
 }
 
@@ -892,8 +888,9 @@ textarea {
 
 .lesson-card {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
   background: var(--surface-solid);
   border: none;
   border-radius: var(--radius, 18px);
@@ -901,6 +898,141 @@ textarea {
   cursor: pointer;
   user-select: none;
   transition: transform 0.16s var(--ease-ios, ease), opacity 0.2s ease, background-color 0.2s ease;
+}
+
+.lesson-card-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+
+.hw-action-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+}
+
+.hw-action-row > .btn {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  border-radius: 13px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+.hw-photos-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-shrink: 0;
+  min-height: 40px;
+  padding: 0 13px;
+  border-radius: 13px;
+  border: 0.5px solid var(--border);
+  background: var(--surface-solid);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.22s ease, border-color 0.22s ease, color 0.22s ease, transform 0.15s ease;
+}
+
+.hw-photos-toggle-btn:active {
+  transform: scale(0.96);
+}
+
+.hw-photos-toggle-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.hw-photos-toggle-icon {
+  display: inline-flex;
+  align-items: center;
+}
+
+.hw-photos-count {
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--subtle-bg);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.22s ease, color 0.22s ease;
+}
+
+.hw-photos-toggle-btn.active .hw-photos-count {
+  background: rgba(255, 255, 255, 0.24);
+  color: #fff;
+}
+
+.lesson-inline-photos-wrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  margin-top: 0;
+  transition: grid-template-rows 0.44s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease, margin-top 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lesson-card.photos-open .lesson-inline-photos-wrap {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  margin-top: 10px;
+}
+
+.lesson-inline-photos-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.lesson-inline-photos {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.lesson-inline-photo-item {
+  width: 100%;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--subtle-bg);
+  border: 0.5px solid var(--border);
+  cursor: zoom-in;
+}
+
+.lesson-inline-photo-item.is-loading {
+  height: 150px;
+  animation: photoShimmer 1.2s ease-in-out infinite alternate;
+}
+
+.lesson-inline-photo-item img {
+  display: block;
+  width: 100%;
+  height: auto;
+  object-fit: cover;
+  opacity: 1;
+  transition: opacity 0.26s ease;
+}
+
+.lesson-inline-photo-item.is-loading img {
+  opacity: 0;
+  height: 100%;
+}
+
+.lesson-card.photos-open .lesson-photo-chip {
+  opacity: 0.4;
 }
 
 .lesson-card:active {
@@ -920,6 +1052,10 @@ textarea {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
+.lesson-card.is-next-lesson {
+  border: 1px dashed var(--accent);
+}
+
 .now-countdown-pill {
   display: inline-flex;
   align-items: center;
@@ -927,6 +1063,19 @@ textarea {
   border-radius: 999px;
   background: var(--accent);
   color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.break-countdown-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
   font-size: 11px;
   font-weight: 700;
   line-height: 1.25;
@@ -1194,7 +1343,7 @@ textarea {
   position: relative;
   background: var(--surface-solid);
   border: 0.5px solid var(--border);
-  border-radius: 20px;
+  border-radius: 18px;
   padding: 16px 12px 14px;
   display: flex;
   flex-direction: column;
@@ -1300,7 +1449,7 @@ textarea {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  padding: 18px 12px 14px;
+  padding: 8px 12px 12px;
   gap: 12px;
 }
 
@@ -1579,11 +1728,13 @@ textarea {
 
 .empty {
   text-align: center;
-  padding: 36px 16px;
+  padding: 32px 18px;
+  font-size: 14px;
+  line-height: 1.45;
   color: var(--muted);
   background: var(--surface-solid);
   border: 0.5px solid var(--border);
-  border-radius: var(--radius, 18px);
+  border-radius: 18px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1802,7 +1953,7 @@ textarea {
 .bug-card {
   background: var(--surface-solid);
   border: 0.5px solid var(--border);
-  border-radius: 20px;
+  border-radius: 18px;
   padding: 15px;
   display: flex;
   flex-direction: column;
@@ -2129,18 +2280,8 @@ textarea {
   transform: scale(0.95);
 }
 
-/* Страница запросов ДЗ */
-#pageRequests .section-head {
-  gap: 10px;
-  margin-bottom: 14px;
-}
-
-#pageRequests .section-head h2 {
-  font-size: clamp(19px, 5vw, 22px);
-  line-height: 1.2;
-}
-
-#addRequestBtn.req-add-plus {
+/* Кнопки "+" в заголовках экранов */
+.req-add-plus {
   width: 34px;
   height: 34px;
   justify-self: end;
@@ -2211,7 +2352,7 @@ textarea {
 .req-empty-card {
   background: var(--surface-solid);
   border: 0.5px solid var(--border);
-  border-radius: 22px;
+  border-radius: 18px;
   padding: 28px 20px;
   display: flex;
   flex-direction: column;
@@ -2265,7 +2406,7 @@ textarea {
 .request-card {
   background: var(--surface-solid);
   border: 0.5px solid var(--border);
-  border-radius: 20px;
+  border-radius: 18px;
   padding: 15px;
   display: flex;
   flex-direction: column;
@@ -2467,7 +2608,7 @@ textarea {
 .about-group {
   background: var(--surface-solid);
   border: 0.5px solid var(--border);
-  border-radius: 20px;
+  border-radius: 18px;
   overflow: hidden;
 }
 
@@ -2547,7 +2688,7 @@ textarea {
 .about-company-card {
   background: var(--surface-solid);
   border: 0.5px solid var(--border);
-  border-radius: 20px;
+  border-radius: 18px;
   padding: 15px;
   display: flex;
   align-items: center;
@@ -3007,7 +3148,7 @@ a.attach-item:active {
 .settings-card {
   background: var(--surface-solid);
   border: 0.5px solid var(--border);
-  border-radius: 20px;
+  border-radius: 18px;
   padding: 14px 16px;
 }
 

@@ -25,11 +25,14 @@
     })();
   </script>
   <title>Diary — Дневник класса</title>
+  <link rel="preconnect" href="https://cvjobvwcnuiplvwmvewv.supabase.co" crossorigin />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="dns-prefetch" href="https://unpkg.com" />
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" href="icon.png" />
   <link rel="stylesheet" href="css/themes.css?v=10" />
-  <link rel="stylesheet" href="css/styles.css?v=41" />
+  <link rel="stylesheet" href="css/styles.css?v=44" />
 </head>
 
 <body>
@@ -212,14 +215,21 @@
         </div>
 
         <div id="studentHwBar" class="hw-action-bar hidden">
-          <button id="requestHwDayBtn" class="btn apple-tinted" style="width:100%;" onclick="openHwRequestModal()">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-              stroke-linecap="round" stroke-linejoin="round">
-              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-            </svg>
-            <span>Запросить ДЗ</span>
-          </button>
+          <div class="hw-action-row">
+            <button id="requestHwDayBtn" class="btn apple-tinted" onclick="openHwRequestModal()">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+              </svg>
+              <span>Запросить ДЗ</span>
+            </button>
+            <button type="button" id="toggleInlinePhotosBtn" class="hw-photos-toggle-btn hidden" onclick="toggleInlinePhotos()" aria-label="Показать или скрыть фото">
+              <span class="hw-photos-toggle-icon" id="hwPhotosToggleIcon"></span>
+              <span id="hwPhotosToggleLabel">Фото</span>
+              <span id="hwPhotosCountBadge" class="hw-photos-count">0</span>
+            </button>
+          </div>
           <div id="studentDayReqNote" class="day-req-status hidden"></div>
         </div>
 
@@ -263,14 +273,21 @@
               <span>Вернуть основное</span>
             </button>
           </div>
-          <button id="addNoteBtn" class="btn apple-tinted admin-note-add-btn" onclick="openAnnouncementModal(null)">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-              stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 11l18-5v12L3 14v-3z" />
-              <path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" />
-            </svg>
-            <span>Добавить заметку (объявление)</span>
-          </button>
+          <div class="hw-action-row">
+            <button id="addNoteBtn" class="btn apple-tinted admin-note-add-btn" onclick="openAnnouncementModal(null)">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 11l18-5v12L3 14v-3z" />
+                <path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" />
+              </svg>
+              <span>Объявление</span>
+            </button>
+            <button type="button" id="adminToggleInlinePhotosBtn" class="hw-photos-toggle-btn hidden" onclick="toggleInlinePhotos()" aria-label="Показать или скрыть фото">
+              <span class="hw-photos-toggle-icon" id="adminHwPhotosToggleIcon"></span>
+              <span id="adminHwPhotosToggleLabel">Фото</span>
+              <span id="adminHwPhotosCountBadge" class="hw-photos-count">0</span>
+            </button>
+          </div>
         </div>
 
         <div id="dayAdminReqBanner" class="hidden"></div>
@@ -305,8 +322,8 @@
       <section id="pageBugs" class="hidden">
         <div class="section-head">
           <h2 id="bugsPageTitle">Отправить баг</h2>
-          <button id="addBugBtn" class="btn sm" onclick="openBugModal()" aria-label="Добавить отзыв">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+          <button id="addBugBtn" class="icon-nav-btn req-add-plus" onclick="openBugModal()" aria-label="Сообщить о баге" title="Сообщить о баге">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"
               stroke-linecap="round">
               <line x1="12" y1="5" x2="12" y2="19" />
               <line x1="5" y1="12" x2="19" y2="12" />
@@ -565,16 +582,16 @@
   <script src="js/config.js?v=7"></script>
   <script src="js/api.js?v=7"></script>
   <script src="js/auth.js?v=10"></script>
-  <script src="js/lessons.js?v=25"></script>
-  <script src="js/members.js?v=10"></script>
-  <script src="js/profile.js?v=11"></script>
-  <script src="js/bug.js?v=11"></script>
+  <script src="js/lessons.js?v=28"></script>
+  <script src="js/members.js?v=11"></script>
+  <script src="js/profile.js?v=12"></script>
+  <script src="js/bug.js?v=12"></script>
   <script src="js/push.js?v=8"></script>
-  <script src="js/requests.js?v=12"></script>
+  <script src="js/requests.js?v=13"></script>
   <script src="js/settings.js?v=20"></script>
   <script src="js/onboarding.js?v=11"></script>
-  <script src="js/tools.js?v=10"></script>
-  <script src="js/main.js?v=23"></script>
+  <script src="js/tools.js?v=11"></script>
+  <script src="js/main.js?v=24"></script>
 </body>
 
 </html>

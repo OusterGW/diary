@@ -58,6 +58,9 @@ function isCalcSubjectExcluded(subj) {
 }
 
 function structuredCloneSafe(obj) {
+  if (typeof structuredClone === 'function') {
+    try { return structuredClone(obj); } catch (e) {}
+  }
   return JSON.parse(JSON.stringify(obj));
 }
 

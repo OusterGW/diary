@@ -858,16 +858,17 @@ async function enterApp(user) {
     }
   } catch (e) { }
 
-  await loadMyProfile();
   initDaysBar();
-  updateDaysUI();
   await Promise.all([
+    loadMyProfile(),
+    loadHwData(true),
     loadMembers(true),
     typeof loadHwRequests === 'function' ? loadHwRequests(true) : Promise.resolve(),
     typeof loadAnnouncements === 'function' ? loadAnnouncements(true) : Promise.resolve(),
     typeof loadGradesFromServer === 'function' ? loadGradesFromServer(true) : Promise.resolve()
   ]);
-  await loadHwData();
+  updateDaysUI();
+  renderLessons();
   renderProfilePage();
   if (restoredPage === 'bugs') await loadBugs();
   if (restoredPage === 'requests' && typeof renderRequestsPage === 'function') renderRequestsPage();
@@ -920,22 +921,33 @@ function showAuthScreen() {
 
 // --- Офлайн-кэш данных ---
 const OFFLINE_CACHE_PREFIX = 'diary_offline_v1_';
+const offlineSnapshotCache = new Map();
 let isOfflineSession = false;
 
 function saveOfflineSnapshot(userId, patch) {
   if (!userId || !patch) return;
   try {
     const key = OFFLINE_CACHE_PREFIX + userId;
-    const prev = JSON.parse(localStorage.getItem(key) || '{}');
-    localStorage.setItem(key, JSON.stringify({ ...prev, ...patch, updatedAt: Date.now() }));
+    let prev = offlineSnapshotCache.get(userId);
+    if (!prev) {
+      prev = JSON.parse(localStorage.getItem(key) || '{}');
+    }
+    const next = { ...prev, ...patch, updatedAt: Date.now() };
+    offlineSnapshotCache.set(userId, next);
+    localStorage.setItem(key, JSON.stringify(next));
   } catch (e) {}
 }
 
 function loadOfflineSnapshot(userId) {
   if (!userId) return null;
+  if (offlineSnapshotCache.has(userId)) {
+    return offlineSnapshotCache.get(userId);
+  }
   try {
     const raw = localStorage.getItem(OFFLINE_CACHE_PREFIX + userId);
-    return raw ? JSON.parse(raw) : null;
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (parsed) offlineSnapshotCache.set(userId, parsed);
+    return parsed;
   } catch (e) {
     return null;
   }

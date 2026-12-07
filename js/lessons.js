@@ -181,6 +181,7 @@ function initDaySwipeGestures() {
     previewEl.className = 'lesson-list lessons-swipe-preview';
     previewEl.setAttribute('aria-hidden', 'true');
     previewEl.innerHTML = renderLessonsHtmlForDay(previewDayId, new Date(), true);
+    if (inlinePhotosExpanded) bindInlinePhotosInContainer(previewEl);
 
     const baseOff = dir > 0 ? (wrapW + SWIPE_PANEL_GAP) : -(wrapW + SWIPE_PANEL_GAP);
     previewEl.style.transition = 'none';
@@ -435,6 +436,10 @@ function selectDay(dayId, dirOverride = null) {
 }
 
 const HW_ARCHIVE_KEY = 'diary_hw_archive_v1';
+const INLINE_PHOTOS_PREF_KEY = 'diary_inline_photos_v1';
+let inlinePhotosExpanded = (() => {
+  try { return localStorage.getItem(INLINE_PHOTOS_PREF_KEY) === '1'; } catch (e) { return false; }
+})();
 let liveLessonClockTimer = null;
 let lastLiveLessonSig = '';
 let archiveSearchQuery = '';
@@ -444,6 +449,100 @@ let archiveDatePreset = 'all';
 let archiveExactDate = '';
 let announcementsCache = [];
 let announcementsSchemaMissing = false;
+
+function getDayPhotosCount(dayId = selectedDay) {
+  let count = 0;
+  for (const l of lessonsCache) {
+    if (!l || Number(l.day_of_week) !== Number(dayId) || isWindowLesson(l)) continue;
+    if (Array.isArray(l.photo_urls) && l.photo_urls.length) count += l.photo_urls.length;
+  }
+  return count;
+}
+
+function updateInlinePhotosBar() {
+  const totalPhotos = getDayPhotosCount(selectedDay);
+  const pairs = [
+    ['toggleInlinePhotosBtn', 'hwPhotosToggleIcon', 'hwPhotosToggleLabel', 'hwPhotosCountBadge'],
+    ['adminToggleInlinePhotosBtn', 'adminHwPhotosToggleIcon', 'adminHwPhotosToggleLabel', 'adminHwPhotosCountBadge']
+  ];
+  for (const [btnId, iconId, labelId, countId] of pairs) {
+    const btn = document.getElementById(btnId);
+    if (!btn) continue;
+    btn.classList.toggle('hidden', !totalPhotos);
+    btn.classList.toggle('active', inlinePhotosExpanded);
+    btn.setAttribute('aria-pressed', inlinePhotosExpanded ? 'true' : 'false');
+    const iconEl = document.getElementById(iconId);
+    const labelEl = document.getElementById(labelId);
+    const countEl = document.getElementById(countId);
+    if (iconEl) iconEl.innerHTML = ICON.photoSm || ICON.photo || '';
+    if (labelEl) labelEl.textContent = 'Фото';
+    if (countEl) countEl.textContent = String(totalPhotos);
+  }
+}
+
+function bindInlinePhotosInContainer(rootEl) {
+  if (!rootEl || typeof rootEl.querySelectorAll !== 'function') return;
+  rootEl.querySelectorAll('.lesson-inline-photo-item img').forEach(img => {
+    const item = img.closest?.('.lesson-inline-photo-item');
+    if (img.dataset?.src && !img.getAttribute('src')) {
+      img.src = img.dataset.src;
+      delete img.dataset.src;
+    }
+    if (!item || img.dataset.inlineBound === '1') return;
+    img.dataset.inlineBound = '1';
+
+    const finishLoad = () => {
+      if (!item.classList.contains('is-loading')) return;
+      const startH = item.offsetHeight || 150;
+      const w = item.clientWidth || item.offsetWidth || 0;
+      let targetH = 0;
+      if (w > 0 && img.naturalWidth > 0 && img.naturalHeight > 0) {
+        targetH = Math.round(w * (img.naturalHeight / img.naturalWidth));
+      }
+      if (targetH > 0 && Math.abs(targetH - startH) > 4) {
+        item.style.height = `${startH}px`;
+        item.classList.remove('is-loading');
+        void item.offsetHeight;
+        item.style.transition = 'height 0.38s cubic-bezier(0.22, 1, 0.36, 1)';
+        item.style.height = `${targetH}px`;
+        clearTimeout(item._photoHeightTimer);
+        item._photoHeightTimer = setTimeout(() => {
+          item.style.removeProperty('transition');
+          item.style.height = '';
+        }, 400);
+      } else {
+        item.classList.remove('is-loading');
+      }
+    };
+
+    if (img.complete && img.naturalWidth > 0) {
+      item.classList.remove('is-loading');
+    } else {
+      img.addEventListener?.('load', finishLoad, { once: true });
+      img.addEventListener?.('error', () => item.classList.remove('is-loading'), { once: true });
+    }
+  });
+}
+
+function toggleInlinePhotos() {
+  inlinePhotosExpanded = !inlinePhotosExpanded;
+  try {
+    localStorage.setItem(INLINE_PHOTOS_PREF_KEY, inlinePhotosExpanded ? '1' : '0');
+  } catch (e) {}
+  updateInlinePhotosBar();
+
+  const list = document.getElementById('lessonsList');
+  if (!list) return;
+  const photoCards = list.querySelectorAll('.lesson-card[data-has-photos="1"]');
+  if (inlinePhotosExpanded) {
+    bindInlinePhotosInContainer(list);
+    requestAnimationFrame(() => {
+      photoCards.forEach(card => card.classList.add('photos-open'));
+    });
+  } else {
+    photoCards.forEach(card => card.classList.remove('photos-open'));
+  }
+}
 
 function isExcludedFromSearch(item) {
   const s = String(item?.subject ?? item ?? '').trim().toLowerCase().replace(/ё/g, 'е');
@@ -478,14 +577,59 @@ function getCurrentLessonLiveInfo(lesson, nowDate = new Date()) {
   };
 }
 
+function getNextLessonBreakInfo(dayLessons = [], nowDate = new Date()) {
+  const dow = nowDate.getDay();
+  if (dow < 1 || dow > 5) return null;
+  if (dayLessons.some(l => getCurrentLessonLiveInfo(l, nowDate))) return null;
+
+  const nowSec = nowDate.getHours() * 3600 + nowDate.getMinutes() * 60 + nowDate.getSeconds();
+  let hasFinishedLesson = false;
+  let nextCandidate = null;
+
+  for (const l of dayLessons) {
+    if (!l || l.is_cancelled || isWindowLesson(l)) continue;
+    const range = parseLessonTimeRange(l.lesson_time);
+    if (!range) continue;
+    const startSec = range.startMin * 60;
+    const endSec = range.endMin * 60;
+    if (endSec <= nowSec) {
+      hasFinishedLesson = true;
+      continue;
+    }
+    if (startSec > nowSec && (!nextCandidate || startSec < nextCandidate.startSec)) {
+      nextCandidate = { lesson: l, startSec };
+    }
+  }
+
+  if (!nextCandidate) return null;
+  const minutesLeft = Math.max(1, Math.ceil((nextCandidate.startSec - nowSec) / 60));
+  if (!hasFinishedLesson && minutesLeft > 60) return null;
+
+  const label = hasFinishedLesson && minutesLeft <= 35
+    ? `Перемена · ${minutesLeft} мин`
+    : `До урока ${minutesLeft} мин`;
+
+  return {
+    lessonId: nextCandidate.lesson.id,
+    minutesLeft,
+    isBreak: hasFinishedLesson && minutesLeft <= 35,
+    label,
+    signature: `brk:${nextCandidate.lesson.id}:${minutesLeft}`
+  };
+}
+
 function getTodayLiveSignature(nowDate = new Date()) {
   const dow = nowDate.getDay();
   if (dow < 1 || dow > 5) return '';
-  for (const l of lessonsCache) {
+  const todayLessons = lessonsCache
+    .filter(l => l.day_of_week === dow)
+    .sort((a, b) => a.lesson_number - b.lesson_number || a.id - b.id);
+  for (const l of todayLessons) {
     const info = getCurrentLessonLiveInfo(l, nowDate);
-    if (info) return info.signature;
+    if (info) return `cur:${info.signature}`;
   }
-  return '';
+  const brk = getNextLessonBreakInfo(todayLessons, nowDate);
+  return brk ? brk.signature : '';
 }
 
 function startLiveLessonClock() {
@@ -494,11 +638,12 @@ function startLiveLessonClock() {
     if (typeof currentPage !== 'undefined' && currentPage !== 'hw') return;
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     const now = new Date();
+    if (selectedDay !== now.getDay()) return;
     const sig = getTodayLiveSignature(now);
-    if (sig !== lastLiveLessonSig && selectedDay === now.getDay()) {
+    if (sig !== lastLiveLessonSig) {
       renderLessons();
     }
-  }, 20000);
+  }, 15000);
 }
 
 function loadHomeworkArchive() {
@@ -575,12 +720,13 @@ async function loadHwData(silent = false) {
     lessonsCache = newLessons;
     completedSet = new Set(newCompArr);
 
-    if (typeof saveOfflineSnapshot === 'function' && currentUser?.id) {
-      saveOfflineSnapshot(currentUser.id, { lessons: newLessons, completions: newCompArr });
+    if (changed) {
+      if (typeof saveOfflineSnapshot === 'function' && currentUser?.id) {
+        saveOfflineSnapshot(currentUser.id, { lessons: newLessons, completions: newCompArr });
+      }
+      recordHomeworkToArchive(newLessons);
+      renderLessons();
     }
-    recordHomeworkToArchive(newLessons);
-
-    if (changed) renderLessons();
   } catch (e) {
     const snap = typeof loadOfflineSnapshot === 'function' ? loadOfflineSnapshot(currentUser?.id) : null;
     if (Array.isArray(snap?.lessons)) {
@@ -606,6 +752,7 @@ function renderLessonsHtmlForDay(dayId, nowDate = new Date(), allowEmptyAction =
   }
 
   const adminMode = allowEmptyAction && isAdmin();
+  const breakInfo = dayId === nowDate.getDay() ? getNextLessonBreakInfo(dayLessons, nowDate) : null;
 
   return dayLessons.map(l => {
     if (isWindowLesson(l)) {
@@ -614,50 +761,73 @@ function renderLessonsHtmlForDay(dayId, nowDate = new Date(), allowEmptyAction =
         <div class="lesson-card window ${canOpen ? '' : 'static-card'}"
              data-lesson-id="${l.id}"
              ${canOpen ? `onclick="if(!suppressNextClick) openLessonModal(${l.id})"` : ''}>
-          <div class="window-mark">${ICON.dash}</div>
-          <div class="lesson-num">${l.lesson_number}</div>
-          <div class="lesson-info">
-            <div class="lesson-head-row">
-              <div class="lesson-title"><span>Нет урока</span></div>
-              ${l.lesson_time ? `<span class="lesson-time-right">${esc(l.lesson_time)}</span>` : ''}
+          <div class="lesson-card-main">
+            <div class="window-mark">${ICON.dash}</div>
+            <div class="lesson-num">${l.lesson_number}</div>
+            <div class="lesson-info">
+              <div class="lesson-head-row">
+                <div class="lesson-title"><span>Нет урока</span></div>
+                ${l.lesson_time ? `<span class="lesson-time-right">${esc(l.lesson_time)}</span>` : ''}
+              </div>
             </div>
+            ${adminMode ? `<div class="drag-handle" title="Потяните, чтобы поменять номер">${ICON.grip}</div>` : ''}
           </div>
-          ${adminMode ? `<div class="drag-handle" title="Потяните, чтобы поменять номер">${ICON.grip}</div>` : ''}
         </div>
       `;
     }
 
     const done = completedSet.has(l.id);
     const liveInfo = getCurrentLessonLiveInfo(l, nowDate);
-    const photosCount = (l.photo_urls || []).length;
+    const isNextTarget = !liveInfo && Boolean(breakInfo && breakInfo.lessonId === l.id);
+    const photos = Array.isArray(l.photo_urls) ? l.photo_urls : [];
+    const photosCount = photos.length;
     const filesCount = Array.isArray(l.attachments) ? l.attachments.length : 0;
-    const hasBadges = Boolean(liveInfo || l.is_cancelled || photosCount || filesCount);
+    const hasBadges = Boolean(liveInfo || isNextTarget || l.is_cancelled || photosCount || filesCount);
+    const showPhotosOpen = photosCount > 0 && inlinePhotosExpanded;
+
+    const inlinePhotosHtml = photosCount ? `
+      <div class="lesson-inline-photos-wrap">
+        <div class="lesson-inline-photos-inner">
+          <div class="lesson-inline-photos">
+            ${photos.map(url => `
+              <div class="lesson-inline-photo-item is-loading" onclick="event.stopPropagation(); openLightbox('${esc(url)}')">
+                <img ${showPhotosOpen ? `src="${esc(url)}"` : `data-src="${esc(url)}"`} alt="Фото ДЗ" loading="lazy" decoding="async" />
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+    ` : '';
 
     return `
-      <div class="lesson-card ${l.is_cancelled ? 'cancelled' : ''} ${done ? 'done' : ''} ${liveInfo ? 'is-current-lesson' : ''}"
-           data-lesson-id="${l.id}" onclick="if(!suppressNextClick) openLessonModal(${l.id})">
-        <button class="check-btn ${done ? 'checked' : ''}" onclick="event.stopPropagation(); toggleDone(${l.id})">
-          ${done ? ICON.check : ''}
-        </button>
-        <div class="lesson-num">${l.lesson_number}</div>
-        <div class="lesson-info">
-          <div class="lesson-head-row">
-            <div class="lesson-title">
-              <span class="lesson-subject">${esc(l.subject)}</span>
+      <div class="lesson-card ${l.is_cancelled ? 'cancelled' : ''} ${done ? 'done' : ''} ${liveInfo ? 'is-current-lesson' : ''} ${isNextTarget ? 'is-next-lesson' : ''} ${showPhotosOpen ? 'photos-open' : ''}"
+           data-lesson-id="${l.id}" ${photosCount ? 'data-has-photos="1"' : ''} onclick="if(!suppressNextClick) openLessonModal(${l.id})">
+        <div class="lesson-card-main">
+          <button class="check-btn ${done ? 'checked' : ''}" onclick="event.stopPropagation(); toggleDone(${l.id})">
+            ${done ? ICON.check : ''}
+          </button>
+          <div class="lesson-num">${l.lesson_number}</div>
+          <div class="lesson-info">
+            <div class="lesson-head-row">
+              <div class="lesson-title">
+                <span class="lesson-subject">${esc(l.subject)}</span>
+              </div>
+              ${l.lesson_time ? `<span class="lesson-time-right">${esc(l.lesson_time)}</span>` : ''}
             </div>
-            ${l.lesson_time ? `<span class="lesson-time-right">${esc(l.lesson_time)}</span>` : ''}
+            ${l.homework ? `<div class="lesson-preview">${esc(l.homework)}</div>` : ''}
+            ${hasBadges ? `
+              <div class="lesson-badges-row">
+                ${liveInfo ? `<span class="now-countdown-pill">До конца ${liveInfo.remainingMin} мин</span>` : ''}
+                ${isNextTarget ? `<span class="break-countdown-pill">${esc(breakInfo.label)}</span>` : ''}
+                ${l.is_cancelled ? '<span class="badge red">Отменён</span>' : ''}
+                ${photosCount ? `<span class="lesson-count-chip lesson-photo-chip">${ICON.photoSm} ${photosCount}</span>` : ''}
+                ${filesCount ? `<span class="lesson-count-chip">📎 ${filesCount}</span>` : ''}
+              </div>
+            ` : ''}
           </div>
-          ${l.homework ? `<div class="lesson-preview">${esc(l.homework)}</div>` : ''}
-          ${hasBadges ? `
-            <div class="lesson-badges-row">
-              ${liveInfo ? `<span class="now-countdown-pill">До конца ${liveInfo.remainingMin} мин</span>` : ''}
-              ${l.is_cancelled ? '<span class="badge red">Отменён</span>' : ''}
-              ${photosCount ? `<span class="lesson-count-chip">${ICON.photoSm} ${photosCount}</span>` : ''}
-              ${filesCount ? `<span class="lesson-count-chip">📎 ${filesCount}</span>` : ''}
-            </div>
-          ` : ''}
+          ${adminMode ? `<div class="drag-handle" title="Потяните, чтобы поменять номер урока">${ICON.grip}</div>` : ''}
         </div>
-        ${adminMode ? `<div class="drag-handle" title="Потяните, чтобы поменять номер урока">${ICON.grip}</div>` : ''}
+        ${inlinePhotosHtml}
       </div>
     `;
   }).join('');
@@ -665,11 +835,13 @@ function renderLessonsHtmlForDay(dayId, nowDate = new Date(), allowEmptyAction =
 
 function renderLessons() {
   startLiveLessonClock();
+  updateInlinePhotosBar();
   const list = document.getElementById('lessonsList');
   if (!list) return;
   const nowDate = new Date();
   lastLiveLessonSig = getTodayLiveSignature(nowDate);
   list.innerHTML = renderLessonsHtmlForDay(selectedDay, nowDate, true);
+  if (inlinePhotosExpanded) bindInlinePhotosInContainer(list);
   if (isAdmin()) attachDragHandlers();
 }
 
@@ -2022,13 +2194,18 @@ async function loadAnnouncements(silent = false) {
       }
     }
 
+    const changed = !announcementsLoaded
+      || !silent
+      || JSON.stringify(rows) !== JSON.stringify(announcementsCache);
     announcementsCache = rows;
     announcementsLoaded = true;
     startAnnouncementsRealtime();
-    if (typeof saveOfflineSnapshot === 'function' && currentUser?.id) {
-      saveOfflineSnapshot(currentUser.id, { announcements: announcementsCache });
+    if (changed) {
+      if (typeof saveOfflineSnapshot === 'function' && currentUser?.id) {
+        saveOfflineSnapshot(currentUser.id, { announcements: announcementsCache });
+      }
+      renderDayAnnouncements();
     }
-    renderDayAnnouncements();
   } catch (e) {
     const snap = typeof loadOfflineSnapshot === 'function' ? loadOfflineSnapshot(currentUser?.id) : null;
     if (Array.isArray(snap?.announcements)) {

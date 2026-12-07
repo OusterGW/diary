@@ -10,7 +10,7 @@ let hwRequestsSeq = 0;
 let lastHwPollAt = 0;
 const notifiedHwEventKeys = new Set();
 
-const HW_POLL_INTERVAL_MS = 20000;
+const HW_POLL_INTERVAL_MS = 60000;
 const BROWSER_NOTIF_PREF_KEY = 'diary_browser_notif_enabled';
 const PUSH_PREF_KEY = 'diary_push_enabled';
 const NOTIF_PROMPT_SKIP_KEY = 'diary_notif_prompt_skipped';
@@ -554,13 +554,16 @@ async function loadHwRequests(silent = false) {
       }
     }
 
+    const wasLoaded = hwRequestsLoaded;
     hwRequestsCache = rows;
     hwRequestsLoaded = true;
-    if (typeof saveOfflineSnapshot === 'function' && currentUser?.id) {
-      saveOfflineSnapshot(currentUser.id, { requests: rows });
+    if (!wasLoaded || changed) {
+      if (typeof saveOfflineSnapshot === 'function' && currentUser?.id) {
+        saveOfflineSnapshot(currentUser.id, { requests: rows });
+      }
+      updateRequestsBadges();
+      renderDayIndicators();
     }
-    updateRequestsBadges();
-    renderDayIndicators();
 
     if (changed && (currentPage === 'requests' || !silent)) {
       renderRequestsPage();

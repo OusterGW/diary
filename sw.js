@@ -1,6 +1,16 @@
-// Diary Service Worker v4 (Push + Offline Cache)
-const SHELL_CACHE = 'diary-shell-v4';
+// Diary Service Worker v5 (Push + Offline Cache)
+const SHELL_CACHE = 'diary-shell-v5';
 const MEDIA_CACHE = 'diary-media-v3';
+const MAX_MEDIA_CACHE_ENTRIES = 80;
+
+async function trimMediaCache(cache) {
+  try {
+    const keys = await cache.keys();
+    if (keys.length <= MAX_MEDIA_CACHE_ENTRIES) return;
+    const excess = keys.length - MAX_MEDIA_CACHE_ENTRIES;
+    await Promise.all(keys.slice(0, excess).map(k => cache.delete(k)));
+  } catch (e) {}
+}
 const APP_SHELL_URLS = [
   './',
   './index.html',
@@ -66,7 +76,9 @@ self.addEventListener('fetch', event => {
         const cache = await caches.open(MEDIA_CACHE);
         const cached = await cache.match(req);
         const netPromise = fetch(req).then(res => {
-          if (res && res.ok) cache.put(req, res.clone()).catch(() => {});
+          if (res && res.ok) {
+            cache.put(req, res.clone()).then(() => trimMediaCache(cache)).catch(() => {});
+          }
           return res;
         }).catch(() => null);
         return cached || (await netPromise) || new Response('', { status: 504 });
@@ -92,7 +104,25 @@ self.addEventListener('fetch', event => {
 
   if (url.origin !== self.location.origin) return;
 
-  // Локальные ресурсы приложения: Network-First с автоматическим fallback в кеш
+  // Версионированные ассеты (?v=...) неизменны по URL — Cache-First для мгновенного старта
+  const isVersionedAsset = url.searchParams.has('v') && /\.(?:css|js)$/i.test(url.pathname);
+  if (isVersionedAsset) {
+    event.respondWith((async () => {
+      const cache = await caches.open(SHELL_CACHE);
+      const cached = await cache.match(req);
+      if (cached) return cached;
+      try {
+        const res = await fetch(req);
+        if (res && res.ok) cache.put(req, res.clone()).catch(() => {});
+        return res;
+      } catch (e) {
+        return (await cache.match(req, { ignoreSearch: true })) || new Response('', { status: 504 });
+      }
+    })());
+    return;
+  }
+
+  // index.html и неверсионированные ресурсы: Network-First с автоматическим fallback в кеш
   event.respondWith((async () => {
     const cache = await caches.open(SHELL_CACHE);
     try {

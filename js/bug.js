@@ -81,14 +81,14 @@ function renderBugs() {
     const media = normalizeBugMedia(b.media_urls);
     const authorName = (b.profiles?.full_name || 'Пользователь').trim();
     const authorAvatar = b.profiles?.avatar_url
-      ? `<img src="${esc(b.profiles.avatar_url)}" alt="${esc(authorName)}" onclick="openLightbox('${esc(b.profiles.avatar_url)}')" />`
+      ? `<img src="${esc(b.profiles.avatar_url)}" alt="${esc(authorName)}" loading="lazy" decoding="async" onclick="openLightbox('${esc(b.profiles.avatar_url)}')" />`
       : esc(authorName[0].toUpperCase());
 
     const mediaHtml = media.length ? `
       <div class="bug-media-grid">
         ${media.map(m => m.type === 'video'
       ? `<div class="bug-media-item video"><video src="${esc(m.url)}" controls playsinline preload="metadata"></video></div>`
-      : `<div class="bug-media-item"><img src="${esc(m.url)}" alt="Фото бага" onclick="openLightbox('${esc(m.url)}')" /></div>`
+      : `<div class="bug-media-item"><img src="${esc(m.url)}" alt="Фото бага" loading="lazy" decoding="async" onclick="openLightbox('${esc(m.url)}')" /></div>`
     ).join('')}
       </div>
     ` : '';
