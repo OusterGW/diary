@@ -107,7 +107,6 @@ function renderProfilePage() {
       <div class="profile-hero-name">${esc(name)}</div>
       <div class="profile-badges-row">
         <span class="${roleCls}">${roleLabels[currentProfile.role] || 'Ученик'}</span>
-        ${studentView ? '<span class="badge gray">Просмотр: Участник</span>' : ''}
       </div>
     </div>
 
