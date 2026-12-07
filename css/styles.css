@@ -3187,12 +3187,36 @@ body:has(.modal-backdrop.open) {
   overflow: hidden;
 }
 
+.about-hero > * {
+  position: relative;
+  z-index: 1;
+}
+
 .about-hero::before {
   content: '';
   position: absolute;
-  inset: 0;
-  background: radial-gradient(ellipse 75% 60% at 50% 24%, var(--accent-soft), transparent 75%);
+  inset: -18% -12% 0;
+  background: radial-gradient(ellipse 70% 58% at 50% 24%, rgba(10, 132, 255, 0.34), rgba(50, 173, 230, 0.14) 46%, transparent 76%);
+  transform-origin: 50% 28%;
+  animation: aboutGlowPulse 5.2s ease-in-out infinite;
+  will-change: transform, opacity;
   pointer-events: none;
+  z-index: 0;
+}
+
+@keyframes aboutGlowPulse {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(0.94);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translate3d(0, -6px, 0) scale(1.12);
+    opacity: 1;
+  }
+}
+
+:root[data-anim-master="off"] .about-hero::before {
+  animation: none;
 }
 
 .about-app-icon {
