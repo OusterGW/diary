@@ -432,9 +432,18 @@ function setGradeAllSort(sortId) {
   renderGradesPage();
 }
 
-function addGradeMark(mark) {
+let lastGradeMarkTapAt = 0;
+let lastGradeMarkTapVal = null;
+
+function addGradeMark(mark, ev = null) {
   const g = Number(mark);
   if (![2, 3, 4, 5].includes(g)) return;
+  if (ev) {
+    const now = Date.now();
+    if (now - lastGradeMarkTapAt < 120 && lastGradeMarkTapVal === g) return;
+    lastGradeMarkTapAt = now;
+    lastGradeMarkTapVal = g;
+  }
   const prevCardH = typeof document !== 'undefined'
     ? (document.querySelector('#gradesContent .calc-pad-card')?.offsetHeight || 0)
     : 0;
@@ -780,10 +789,10 @@ function renderGradesPage() {
         </div>
 
         <div class="calc-marks-grid">
-          <button type="button" class="calc-mark-btn m5" onclick="addGradeMark(5)">5</button>
-          <button type="button" class="calc-mark-btn m4" onclick="addGradeMark(4)">4</button>
-          <button type="button" class="calc-mark-btn m3" onclick="addGradeMark(3)">3</button>
-          <button type="button" class="calc-mark-btn m2" onclick="addGradeMark(2)">2</button>
+          <button type="button" class="calc-mark-btn m5" onclick="addGradeMark(5, event)">5</button>
+          <button type="button" class="calc-mark-btn m4" onclick="addGradeMark(4, event)">4</button>
+          <button type="button" class="calc-mark-btn m3" onclick="addGradeMark(3, event)">3</button>
+          <button type="button" class="calc-mark-btn m2" onclick="addGradeMark(2, event)">2</button>
         </div>
 
         <div class="calc-marks-list-head">

@@ -8,13 +8,22 @@ let bugsInFlight = 0;
 let lastBugsPollAt = 0;
 let bugCommentsByBugId = {};
 let bugCommentsSchemaMissing = false;
+let activeBugDetailId = null;
 const notifiedBugIds = new Set();
-const expandedResolvedBugIds = new Set();
 
-function toggleResolvedBugCard(bugId) {
-  if (expandedResolvedBugIds.has(bugId)) expandedResolvedBugIds.delete(bugId);
-  else expandedResolvedBugIds.add(bugId);
-  renderBugs();
+function formatFeedbackShortDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const target = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diffDays = Math.round((today - target) / 86400000);
+  if (diffDays === 0) return 'Сегодня';
+  if (diffDays === 1) return 'Вчера';
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  return `${dd}.${mm}.${d.getFullYear()}`;
 }
 
 
@@ -90,8 +99,8 @@ function resetBugsState() {
   bugsLoadedOnce = false;
   bugCommentsByBugId = {};
   bugCommentsSchemaMissing = false;
+  activeBugDetailId = null;
   notifiedBugIds.clear();
-  expandedResolvedBugIds.clear();
   updateBugsBadges();
 }
 
@@ -227,6 +236,171 @@ async function loadBugs(silent = false) {
   }
 }
 
+function buildBugCommentsHtml(b, ownerView) {
+  const comments = bugCommentsByBugId[b.id] || [];
+  const commentsListHtml = comments.length ? `
+    <div class="bug-comments-list">
+      ${comments.map(c => {
+        const cAuthor = (c.profiles?.full_name || 'Пользователь').trim();
+        const cRole = c.profiles?.role === 'super_admin'
+          ? '<span class="bug-comment-role">Главный админ</span>'
+          : '';
+        const canDel = ownerView || c.user_id === currentUser.id;
+        return `
+          <div class="bug-comment-item">
+            <div class="bug-comment-head">
+              <div class="bug-comment-meta">
+                <span class="bug-comment-author">${esc(cAuthor)}</span>
+                ${cRole}
+                <span class="bug-comment-time">${esc(formatBugTime(c.created_at))}</span>
+              </div>
+              ${canDel ? `<button type="button" class="bug-comment-del" onclick="deleteBugComment(${b.id}, ${c.id})" aria-label="Удалить комментарий">&times;</button>` : ''}
+            </div>
+            <div class="bug-comment-body">${linkifyText(c.body)}</div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  ` : '';
+
+  return `
+    <div class="bug-comments-section">
+      ${b.status !== 'cancelled' ? `
+        <div class="bug-comment-form">
+          <input type="text" id="bugCommentInput_${b.id}" class="bug-comment-input" placeholder="Добавить комментарий..." onkeydown="if(event.key==='Enter'){event.preventDefault();submitBugComment(${b.id});}" />
+          <button type="button" id="bugCommentSend_${b.id}" class="btn sm bug-comment-send" onclick="submitBugComment(${b.id})">Отправить</button>
+        </div>
+      ` : ''}
+      ${commentsListHtml}
+    </div>
+  `;
+}
+
+function renderBugDetailScreen(bugId) {
+  const container = document.getElementById('slideScreenContent');
+  if (!container) return;
+  const b = bugsCache.find(item => item && item.id === bugId);
+  if (!b) return;
+
+  const ownerView = isSuperAdmin();
+  const isClosed = b.status === 'resolved' || b.status === 'cancelled';
+  const statusDisplay = b.status === 'resolved'
+    ? 'Закрыт'
+    : (b.status === 'cancelled' ? 'Отменён' : (b.status === 'in_progress' ? 'Решается' : 'Открыто'));
+  const authorProfile = b.profiles || currentProfile || {};
+  const authorName = (authorProfile.full_name || 'Пользователь').trim();
+  const accentColor = typeof getProfileAvatarColor === 'function' ? getProfileAvatarColor(authorProfile) : '';
+  const accentStyle = !authorProfile.avatar_url && accentColor && typeof buildAvatarAccentStyle === 'function'
+    ? buildAvatarAccentStyle(accentColor, false)
+    : '';
+  const authorAvatar = authorProfile.avatar_url
+    ? `<img src="${esc(authorProfile.avatar_url)}" alt="${esc(authorName)}" onclick="openLightbox('${esc(authorProfile.avatar_url)}')" />`
+    : `<span${accentStyle ? ` style="${accentStyle}"` : ''}>${esc((authorName[0] || 'U').toUpperCase())}</span>`;
+
+  const media = normalizeBugMedia(b.media_urls);
+  const mediaHtml = media.length ? `
+    <div class="fb-section-block">
+      <div class="fb-section-label">ВЛОЖЕНИЯ</div>
+      <div class="bug-media-grid">
+        ${media.map(m => m.type === 'video'
+      ? `<div class="bug-media-item video"><video src="${esc(m.url)}" controls playsinline preload="metadata"></video></div>`
+      : `<div class="bug-media-item is-loading"><img src="${esc(m.url)}" alt="Фото бага" loading="lazy" decoding="async" onclick="openLightbox('${esc(m.url)}')" /></div>`
+    ).join('')}
+      </div>
+    </div>
+  ` : '';
+
+  const delAction = ownerView
+    ? `<button type="button" class="fb-top-circle-btn danger" onclick="deleteBug(${b.id})" title="Удалить" aria-label="Удалить">${ICON.trash}</button>`
+    : (b.status !== 'cancelled'
+        ? `<button type="button" class="fb-top-circle-btn danger" onclick="cancelOwnBug(${b.id})" title="Удалить" aria-label="Удалить">${ICON.trash}</button>`
+        : '<span></span>');
+
+  container.innerHTML = `
+    <div class="slide-topbar">
+      <div class="slide-topbar-inner">
+        <button type="button" class="fb-top-circle-btn" onclick="activeBugDetailId = null; closeSlideScreen();" aria-label="Назад">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <div class="slide-title">FB${b.id}</div>
+        ${delAction}
+      </div>
+    </div>
+    <div class="slide-body">
+      ${ownerView ? `
+        <div class="bug-admin-bar" style="margin-bottom: 10px;">
+          <div class="segmented bug-status-seg" style="--cols:3;">
+            <div class="seg-slider" style="--idx:${b.status === 'in_progress' ? 1 : b.status === 'resolved' ? 2 : 0}; opacity:${b.status === 'cancelled' ? 0 : 1};"></div>
+            <button type="button" class="${b.status === 'pending' ? 'active' : ''}" onclick="updateBugStatus(${b.id}, 'pending')">На проверке</button>
+            <button type="button" class="${b.status === 'in_progress' ? 'active' : ''}" onclick="updateBugStatus(${b.id}, 'in_progress')">Решается</button>
+            <button type="button" class="${b.status === 'resolved' ? 'active' : ''}" onclick="updateBugStatus(${b.id}, 'resolved')">Решено</button>
+          </div>
+        </div>
+      ` : ''}
+      <div class="fb-detail-card">
+        <div class="fb-detail-author">
+          <div class="fb-detail-avatar">${authorAvatar}</div>
+          <div>
+            <div class="fb-detail-author-name">${esc(authorName)}</div>
+            <div class="fb-detail-time">${esc(formatBugTime(b.created_at))}</div>
+          </div>
+        </div>
+
+        <h3 class="fb-detail-title">${esc(b.title)}</h3>
+        <div class="fb-detail-status-line">
+          <span class="fb-muted-key">Статус решения:</span>
+          <span class="${isClosed ? 'fb-status-closed' : ''}">${esc(statusDisplay)}</span>
+        </div>
+
+        <div class="fb-section-block">
+          <div class="fb-section-label">ОСНОВНАЯ ИНФОРМАЦИЯ</div>
+          <div class="fb-field">
+            <div class="fb-field-q">Кратко опишите проблему или отзыв:</div>
+            <div class="fb-field-a">${esc(b.title)}</div>
+          </div>
+        </div>
+
+        ${b.description ? `
+          <div class="fb-section-block">
+            <div class="fb-section-label">ОПИСАНИЕ</div>
+            <div class="fb-field">
+              <div class="fb-field-q">Опишите проблему подробнее:</div>
+              <div class="fb-field-a">${linkifyText(b.description)}</div>
+            </div>
+          </div>
+        ` : ''}
+
+        ${b.steps ? `
+          <div class="fb-section-block">
+            <div class="fb-section-label">ПОДРОБНО</div>
+            <div class="fb-field">
+              <div class="fb-field-q">Шаги воспроизведения:</div>
+              <div class="fb-field-a fb-steps-pre">${esc(b.steps)}</div>
+            </div>
+          </div>
+        ` : ''}
+
+        ${mediaHtml}
+
+        <div class="fb-section-block">
+          <div class="fb-section-label">КОММЕНТАРИИ</div>
+          ${buildBugCommentsHtml(b, ownerView)}
+        </div>
+      </div>
+    </div>
+  `;
+
+  if (typeof bindSmoothPhotoContainers === 'function') {
+    bindSmoothPhotoContainers(container, '.bug-media-item');
+  }
+}
+
+function openBugDetailScreen(bugId) {
+  activeBugDetailId = bugId;
+  renderBugDetailScreen(bugId);
+  if (typeof openSlideScreen === 'function') openSlideScreen();
+}
+
 function renderBugs() {
   updateBugsBadges();
   const list = document.getElementById('bugsList');
@@ -248,139 +422,35 @@ function renderBugs() {
     return;
   }
 
-  list.innerHTML = visibleBugs.map(b => {
+  list.innerHTML = `<div class="fb-list">${visibleBugs.map(b => {
     const st = BUG_STATUSES[b.status] || BUG_STATUSES.pending;
-    const media = normalizeBugMedia(b.media_urls);
+    const isClosed = b.status === 'resolved' || b.status === 'cancelled';
+    const isUnread = b.status === 'pending';
     const authorName = (b.profiles?.full_name || 'Пользователь').trim();
-    const authorAvatar = b.profiles?.avatar_url
-      ? `<img src="${esc(b.profiles.avatar_url)}" alt="${esc(authorName)}" loading="lazy" decoding="async" onclick="openLightbox('${esc(b.profiles.avatar_url)}')" />`
-      : esc(authorName[0].toUpperCase());
-
-    const mediaHtml = media.length ? `
-      <div class="bug-media-grid">
-        ${media.map(m => m.type === 'video'
-      ? `<div class="bug-media-item video"><video src="${esc(m.url)}" controls playsinline preload="metadata"></video></div>`
-      : `<div class="bug-media-item is-loading"><img src="${esc(m.url)}" alt="Фото бага" loading="lazy" decoding="async" onclick="openLightbox('${esc(m.url)}')" /></div>`
-    ).join('')}
-      </div>
-    ` : '';
-
-    const comments = bugCommentsByBugId[b.id] || [];
-    const commentsListHtml = comments.length ? `
-      <div class="bug-comments-list">
-        ${comments.map(c => {
-          const cAuthor = (c.profiles?.full_name || 'Пользователь').trim();
-          const cRole = c.profiles?.role === 'super_admin'
-            ? '<span class="bug-comment-role">Главный админ</span>'
-            : '';
-          const canDel = ownerView || c.user_id === currentUser.id;
-          return `
-            <div class="bug-comment-item">
-              <div class="bug-comment-head">
-                <div class="bug-comment-meta">
-                  <span class="bug-comment-author">${esc(cAuthor)}</span>
-                  ${cRole}
-                  <span class="bug-comment-time">${esc(formatBugTime(c.created_at))}</span>
-                </div>
-                ${canDel ? `<button type="button" class="bug-comment-del" onclick="deleteBugComment(${b.id}, ${c.id})" aria-label="Удалить комментарий">&times;</button>` : ''}
-              </div>
-              <div class="bug-comment-body">${linkifyText(c.body)}</div>
-            </div>
-          `;
-        }).join('')}
-      </div>
-    ` : '';
-
-    const commentsSectionHtml = `
-      <div class="bug-comments-section">
-        ${commentsListHtml}
-        ${b.status !== 'cancelled' ? `
-          <div class="bug-comment-form">
-            <input type="text" id="bugCommentInput_${b.id}" class="bug-comment-input" placeholder="Добавить комментарий..." onkeydown="if(event.key==='Enter'){event.preventDefault();submitBugComment(${b.id});}" />
-            <button type="button" id="bugCommentSend_${b.id}" class="btn sm bug-comment-send" onclick="submitBugComment(${b.id})">Отправить</button>
-          </div>
-        ` : ''}
-      </div>
-    `;
-
-    if (b.status === 'resolved' && !expandedResolvedBugIds.has(b.id)) {
-      return `
-        <article class="bug-card is-resolved" onclick="toggleResolvedBugCard(${b.id})" role="button" tabindex="0">
-          <div class="bug-resolved-compact-row">
-            <div class="bug-resolved-main">
-              <div class="bug-resolved-title">${esc(b.title)}</div>
-              <div class="bug-resolved-meta">${ownerView ? `${esc(authorName)} · ` : ''}${esc(formatBugTime(b.created_at))}</div>
-            </div>
-            <div class="bug-resolved-right">
-              <span class="badge ${st.badgeClass}">${st.label}</span>
-              <span class="bug-resolved-chev" aria-hidden="true">⌄</span>
-            </div>
-          </div>
-        </article>
-      `;
-    }
+    const subLeft = `FB${b.id} — ${ownerView ? authorName : st.label}`;
+    const commentsCnt = (bugCommentsByBugId[b.id] || []).length;
+    const subText = commentsCnt ? `${subLeft} · 💬 ${commentsCnt}` : subLeft;
 
     return `
-      <article class="bug-card ${b.status === 'cancelled' ? 'is-cancelled' : ''} ${b.status === 'resolved' ? 'is-resolved is-expanded' : ''}">
-        <div class="bug-card-top">
-          ${ownerView ? `
-            <div class="bug-author">
-              <div class="bug-avatar">${authorAvatar}</div>
-              <div>
-                <div class="bug-author-name">${esc(authorName)}</div>
-                <div class="bug-time">${esc(formatBugTime(b.created_at))}</div>
-              </div>
-            </div>
-          ` : `
-            <div class="bug-time">${esc(formatBugTime(b.created_at))}</div>
-          `}
-          <div class="row" style="gap:6px; align-items:center;">
-            <span class="badge ${st.badgeClass}">${st.label}</span>
-            ${b.status === 'resolved' ? `<button type="button" class="bug-resolved-collapse-btn" onclick="event.stopPropagation(); toggleResolvedBugCard(${b.id})">Свернуть</button>` : ''}
-          </div>
-        </div>
-
-        <div class="bug-title">${esc(b.title)}</div>
-
-        ${b.description ? `<div class="bug-text">${linkifyText(b.description)}</div>` : ''}
-
-        ${b.steps ? `
-          <div class="bug-steps">
-            <div class="bug-steps-label">Путь воспроизведения</div>
-            <div>${esc(b.steps)}</div>
-          </div>
-        ` : ''}
-
-        ${mediaHtml}
-
-        ${commentsSectionHtml}
-
-        ${ownerView ? `
-          <div class="bug-admin-bar">
-            <div class="segmented bug-status-seg" style="--cols:3;">
-              <div class="seg-slider" style="--idx:${b.status === 'in_progress' ? 1 : b.status === 'resolved' ? 2 : 0}; opacity:${b.status === 'cancelled' ? 0 : 1};"></div>
-              <button type="button" class="${b.status === 'pending' ? 'active' : ''}" onclick="updateBugStatus(${b.id}, 'pending')">На проверке</button>
-              <button type="button" class="${b.status === 'in_progress' ? 'active' : ''}" onclick="updateBugStatus(${b.id}, 'in_progress')">Решается</button>
-              <button type="button" class="${b.status === 'resolved' ? 'active' : ''}" onclick="updateBugStatus(${b.id}, 'resolved')">Решено</button>
-            </div>
-            <button type="button" class="btn danger sm bug-del-btn" onclick="deleteBug(${b.id})" title="Удалить">
-              ${ICON.trash}
-            </button>
-          </div>
-        ` : `
-          <div class="bug-user-actions">
-            <button type="button" class="btn danger sm" onclick="cancelOwnBug(${b.id})">
-              ${ICON.trash}
-              <span>Удалить</span>
-            </button>
-          </div>
-        `}
-      </article>
+      <button type="button" class="fb-row ${isClosed ? 'is-closed' : ''}" onclick="openBugDetailScreen(${b.id})">
+        <span class="fb-unread-dot ${isUnread ? 'show' : ''}" aria-hidden="true"></span>
+        <span class="fb-row-main">
+          <span class="fb-row-title">${esc(b.title)}</span>
+          <span class="fb-row-sub">${esc(subText)}</span>
+        </span>
+        <span class="fb-row-right">
+          <span class="fb-row-date-row">
+            <span class="fb-row-date">${esc(formatFeedbackShortDate(b.created_at))}</span>
+            <span class="fb-row-chev" aria-hidden="true">›</span>
+          </span>
+          ${isClosed ? `<span class="fb-row-closed-tag">${b.status === 'cancelled' ? 'ОТМЕНЁН' : 'ЗАКРЫТ'}</span>` : ''}
+        </span>
+      </button>
     `;
-  }).join('');
+  }).join('')}</div>`;
 
-  if (typeof bindSmoothPhotoContainers === 'function') {
-    bindSmoothPhotoContainers(list, '.bug-media-item');
+  if (activeBugDetailId && document.getElementById('slideScreen')?.classList.contains('open')) {
+    renderBugDetailScreen(activeBugDetailId);
   }
 }
 
@@ -531,10 +601,29 @@ async function submitBugReport() {
 
     if (error) throw error;
 
+    const newRow = {
+      id: insertedBug?.id || Date.now(),
+      user_id: currentUser.id,
+      title,
+      description,
+      steps,
+      media_urls: uploadedMedia,
+      status: 'pending',
+      created_at: new Date().toISOString(),
+      profiles: {
+        full_name: currentProfile?.full_name || 'Пользователь',
+        avatar_url: currentProfile?.avatar_url || null,
+        avatar_color: currentProfile?.avatar_color || null
+      }
+    };
+    bugsCache = [newRow, ...bugsCache.filter(b => b && b.id !== newRow.id)];
+    bugsLoadedOnce = true;
+
     pendingBugMedia.forEach(i => i.preview && URL.revokeObjectURL(i.preview));
     pendingBugMedia = [];
     closeModal();
-    await loadBugs();
+    renderBugs();
+    await loadBugs(true);
     showToast('Баг отправлен — статус «На проверке»');
     if (insertedBug?.id && typeof triggerBugReportPush === 'function') {
       triggerBugReportPush(insertedBug.id);
@@ -593,6 +682,10 @@ async function cancelOwnBug(bugId) {
     await showIosAlert(text, 'Ошибка');
     return;
   }
+  if (activeBugDetailId === bugId) {
+    activeBugDetailId = null;
+    if (typeof closeSlideScreen === 'function') closeSlideScreen();
+  }
   showToast('Отчёт удалён');
 }
 
@@ -603,6 +696,10 @@ async function deleteBug(bugId) {
   if (error) {
     await showIosAlert('Ошибка удаления: ' + error.message, 'Ошибка');
     return;
+  }
+  if (activeBugDetailId === bugId) {
+    activeBugDetailId = null;
+    if (typeof closeSlideScreen === 'function') closeSlideScreen();
   }
   await loadBugs();
   showToast('Отчёт удалён');

@@ -141,6 +141,7 @@ function applyRoleUI(opts = {}) {
   if (typeof renderLessons === 'function') renderLessons();
   if (typeof renderRequestsPage === 'function') renderRequestsPage();
   if (typeof renderMembers === 'function') renderMembers();
+  if (typeof renderBugs === 'function') renderBugs();
   if (typeof currentPage !== 'undefined' && currentPage === 'bugs' && typeof loadBugs === 'function') {
     loadBugs(true);
   }

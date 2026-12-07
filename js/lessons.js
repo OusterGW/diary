@@ -170,6 +170,7 @@ function initDaySwipeGestures() {
         });
         if (inlinePhotosExpanded) bindInlinePhotosInContainer(list);
         if (typeof updateInlinePhotosBar === 'function') updateInlinePhotosBar();
+        if (typeof isAdmin === 'function' && isAdmin()) attachDragHandlers();
         lastLiveLessonSig = getTodayLiveSignature(new Date());
       } else {
         renderLessons();
@@ -1151,6 +1152,8 @@ function renderLessons() {
 // --- Перетаскивание уроков ---
 function attachDragHandlers() {
   document.querySelectorAll('#lessonsList .drag-handle').forEach(handle => {
+    if (handle.dataset?.dragBound === '1') return;
+    if (handle.dataset) handle.dataset.dragBound = '1';
     handle.addEventListener('pointerdown', startLessonDrag);
   });
 }

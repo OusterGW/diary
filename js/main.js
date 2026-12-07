@@ -905,6 +905,7 @@ function switchPage(page, animate = true) {
   else if (page === 'bugs') {
     const titleEl = document.getElementById('bugsPageTitle');
     if (titleEl) titleEl.textContent = isSuperAdmin() ? 'Все баги и отзывы' : 'Отправить баг';
+    if (typeof renderBugs === 'function') renderBugs();
     loadBugs(true);
   } else if (page === 'requests') {
     if (typeof renderRequestsPage === 'function') renderRequestsPage();
