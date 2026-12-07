@@ -799,6 +799,37 @@ function getTodayLiveSignature(nowDate = new Date()) {
   return brk ? brk.signature : '';
 }
 
+function animateLessonOutlineGlide(list, fromCard, toCard) {
+  if (!list || !fromCard || !toCard || fromCard === toCard) return;
+  if (document.documentElement?.getAttribute('data-anim-master') === 'off') return;
+  if (typeof document.createElement !== 'function' || typeof requestAnimationFrame !== 'function') return;
+  const fromTop = fromCard.offsetTop || 0;
+  const fromH = fromCard.offsetHeight || 0;
+  const toTop = toCard.offsetTop || 0;
+  const toH = toCard.offsetHeight || 0;
+  if (!fromH || !toH) return;
+
+  list.querySelectorAll?.('.lesson-outline-glide')?.forEach(el => el.remove?.());
+  const glide = document.createElement('div');
+  glide.className = 'lesson-outline-glide';
+  glide.setAttribute?.('aria-hidden', 'true');
+  glide.style.top = '0px';
+  glide.style.height = `${fromH}px`;
+  glide.style.transform = `translate3d(0, ${fromTop}px, 0)`;
+  glide.style.opacity = '1';
+  list.appendChild?.(glide);
+  void glide.offsetHeight;
+
+  requestAnimationFrame(() => {
+    glide.style.transform = `translate3d(0, ${toTop}px, 0)`;
+    glide.style.height = `${toH}px`;
+    setTimeout(() => {
+      glide.style.opacity = '0';
+      setTimeout(() => glide.remove?.(), 280);
+    }, 420);
+  });
+}
+
 function updateLiveLessonTimersInPlace(nowDate = new Date()) {
   const list = document.getElementById('lessonsList');
   if (!list || selectedDay !== nowDate.getDay()) return;
@@ -808,6 +839,8 @@ function updateLiveLessonTimersInPlace(nowDate = new Date()) {
     renderLessons();
     return;
   }
+
+  const prevActiveCard = cards.find(c => c.classList?.contains?.('is-current-lesson') || c.classList?.contains?.('is-next-lesson')) || null;
 
   lastLiveLessonSig = getTodayLiveSignature(nowDate);
   const dayLessons = lessonsCache
@@ -873,6 +906,11 @@ function updateLiveLessonTimersInPlace(nowDate = new Date()) {
         row.remove?.();
       }
     }
+  }
+
+  const nextActiveCard = cards.find(c => c.classList?.contains?.('is-current-lesson') || c.classList?.contains?.('is-next-lesson')) || null;
+  if (prevActiveCard && nextActiveCard && prevActiveCard !== nextActiveCard) {
+    animateLessonOutlineGlide(list, prevActiveCard, nextActiveCard);
   }
 }
 

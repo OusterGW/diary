@@ -9,6 +9,13 @@ let lastBugsPollAt = 0;
 let bugCommentsByBugId = {};
 let bugCommentsSchemaMissing = false;
 const notifiedBugIds = new Set();
+const expandedResolvedBugIds = new Set();
+
+function toggleResolvedBugCard(bugId) {
+  if (expandedResolvedBugIds.has(bugId)) expandedResolvedBugIds.delete(bugId);
+  else expandedResolvedBugIds.add(bugId);
+  renderBugs();
+}
 
 
 const BUG_STATUSES = {
@@ -84,6 +91,7 @@ function resetBugsState() {
   bugCommentsByBugId = {};
   bugCommentsSchemaMissing = false;
   notifiedBugIds.clear();
+  expandedResolvedBugIds.clear();
   updateBugsBadges();
 }
 
@@ -225,9 +233,11 @@ function renderBugs() {
   if (!list) return;
 
   const ownerView = isSuperAdmin();
-  const visibleBugs = ownerView
+  const statusRank = s => (s === 'resolved' ? 1 : (s === 'cancelled' ? 2 : 0));
+  let visibleBugs = ownerView
     ? bugsCache
     : bugsCache.filter(b => b.user_id === currentUser.id && b.status !== 'cancelled');
+  visibleBugs = visibleBugs.slice().sort((a, b) => statusRank(a.status) - statusRank(b.status));
 
   if (!visibleBugs.length) {
     list.innerHTML = `
@@ -293,8 +303,25 @@ function renderBugs() {
       </div>
     `;
 
+    if (b.status === 'resolved' && !expandedResolvedBugIds.has(b.id)) {
+      return `
+        <article class="bug-card is-resolved" onclick="toggleResolvedBugCard(${b.id})" role="button" tabindex="0">
+          <div class="bug-resolved-compact-row">
+            <div class="bug-resolved-main">
+              <div class="bug-resolved-title">${esc(b.title)}</div>
+              <div class="bug-resolved-meta">${ownerView ? `${esc(authorName)} · ` : ''}${esc(formatBugTime(b.created_at))}</div>
+            </div>
+            <div class="bug-resolved-right">
+              <span class="badge ${st.badgeClass}">${st.label}</span>
+              <span class="bug-resolved-chev" aria-hidden="true">⌄</span>
+            </div>
+          </div>
+        </article>
+      `;
+    }
+
     return `
-      <article class="bug-card ${b.status === 'cancelled' ? 'is-cancelled' : ''}">
+      <article class="bug-card ${b.status === 'cancelled' ? 'is-cancelled' : ''} ${b.status === 'resolved' ? 'is-resolved is-expanded' : ''}">
         <div class="bug-card-top">
           ${ownerView ? `
             <div class="bug-author">
@@ -307,7 +334,10 @@ function renderBugs() {
           ` : `
             <div class="bug-time">${esc(formatBugTime(b.created_at))}</div>
           `}
-          <span class="badge ${st.badgeClass}">${st.label}</span>
+          <div class="row" style="gap:6px; align-items:center;">
+            <span class="badge ${st.badgeClass}">${st.label}</span>
+            ${b.status === 'resolved' ? `<button type="button" class="bug-resolved-collapse-btn" onclick="event.stopPropagation(); toggleResolvedBugCard(${b.id})">Свернуть</button>` : ''}
+          </div>
         </div>
 
         <div class="bug-title">${esc(b.title)}</div>

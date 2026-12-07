@@ -1007,7 +1007,7 @@ textarea {
   padding: 13px 14px;
   cursor: pointer;
   user-select: none;
-  transition: transform 0.16s var(--ease-ios, ease), opacity 0.2s ease, background-color 0.2s ease;
+  transition: transform 0.16s var(--ease-ios, ease), opacity 0.2s ease, background-color 0.2s ease, box-shadow 0.55s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .lesson-card-main {
@@ -1201,21 +1201,35 @@ textarea {
 }
 
 .lesson-card.is-current-lesson {
-  border: 1.5px solid var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 3px var(--accent-soft);
 }
 
 .lesson-card.is-next-lesson {
   --break-urgency: 0.35;
-  border: 1.5px solid var(--accent-soft);
-  border: 1.5px solid color-mix(in srgb, var(--accent) calc(18% + var(--break-urgency) * 82%), transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) calc(var(--break-urgency) * 24%), transparent);
-  transition: border-color 0.35s ease, box-shadow 0.35s ease, transform 0.16s var(--ease-ios, ease), opacity 0.2s ease, background-color 0.2s ease;
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--accent) calc(18% + var(--break-urgency) * 82%), transparent),
+    0 0 0 3px color-mix(in srgb, var(--accent) calc(var(--break-urgency) * 24%), transparent);
 }
 
 .lesson-card.is-next-lesson.is-soon {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
+  box-shadow:
+    inset 0 0 0 1.5px var(--accent),
+    0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.lesson-outline-glide {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-radius: var(--radius, 18px);
+  box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 3px var(--accent-soft);
+  pointer-events: none;
+  z-index: 4;
+  transition:
+    transform 0.52s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.52s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.28s ease;
+  will-change: transform, height, opacity;
 }
 
 .now-countdown-pill {
@@ -1900,6 +1914,12 @@ textarea {
   pointer-events: auto;
 }
 
+html:has(.modal-backdrop.open),
+body:has(.modal-backdrop.open) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 .modal {
   position: relative;
   touch-action: pan-y;
@@ -2531,6 +2551,70 @@ textarea {
 
 .bug-card.is-cancelled {
   opacity: 0.72;
+}
+
+.bug-card.is-resolved:not(.is-expanded) {
+  padding: 10px 14px;
+  opacity: 0.76;
+  cursor: pointer;
+  transform: scale(0.975);
+  transform-origin: center top;
+  transition: transform 0.16s var(--ease-ios, ease), opacity 0.18s ease;
+}
+
+.bug-card.is-resolved:not(.is-expanded):active {
+  transform: scale(0.955);
+}
+
+.bug-resolved-compact-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bug-resolved-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.bug-resolved-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bug-resolved-meta {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.bug-resolved-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.bug-resolved-chev {
+  font-size: 14px;
+  color: var(--muted);
+  line-height: 1;
+}
+
+.bug-resolved-collapse-btn {
+  border: none;
+  background: var(--subtle-bg);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .bug-user-actions {

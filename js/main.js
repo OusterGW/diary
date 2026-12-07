@@ -958,7 +958,7 @@ async function refreshCurrentPageData() {
   const page = typeof currentPage !== 'undefined' ? currentPage : 'hw';
   try {
     if (page === 'hw') {
-      if (typeof loadHwData === 'function') await loadHwData(false);
+      if (typeof loadHwData === 'function') await loadHwData(true);
     } else if (page === 'members') {
       if (typeof loadMembers === 'function') await loadMembers(false);
     } else if (page === 'profile') {
@@ -995,7 +995,7 @@ function initPullToRefresh() {
   let startY = 0;
   let startX = 0;
   let pullDist = 0;
-  const PTR_THRESHOLD = 105;
+  const PTR_THRESHOLD = 165;
 
   let ptrResetTimer = null;
 
@@ -1019,7 +1019,7 @@ function initPullToRefresh() {
       return;
     }
     indicator.classList.remove('refreshing');
-    if (dist <= 16) {
+    if (dist <= 28) {
       indicator.classList.remove('visible', 'ready');
       indicator.style.transform = 'translate3d(-50%, -18px, 0) scale(0.75)';
       indicator.style.opacity = '0';
@@ -1036,8 +1036,8 @@ function initPullToRefresh() {
     }
     const ready = dist >= PTR_THRESHOLD;
     const clamped = Math.min(PTR_THRESHOLD + 24, dist);
-    const prog = Math.min(1, (clamped - 16) / (PTR_THRESHOLD - 16));
-    const shiftY = Math.min(72, Math.round((dist - 16) * 0.55));
+    const prog = Math.min(1, (clamped - 28) / (PTR_THRESHOLD - 28));
+    const shiftY = Math.min(76, Math.round((dist - 28) * 0.42));
     const yOffset = Math.max(-6, (shiftY - 26) / 2);
     const scale = 0.78 + prog * 0.22;
     const litCount = Math.ceil(prog * 8);
@@ -1136,6 +1136,7 @@ async function enterApp(user) {
   } catch (e) { }
 
   initDaysBar();
+  if (typeof updateDaysUI === 'function') updateDaysUI();
   initPullToRefresh();
   await Promise.all([
     loadMyProfile(),
@@ -1419,7 +1420,7 @@ async function initApp() {
   };
 
   backdrop.addEventListener('touchstart', e => {
-    if (e.target.closest('#cropViewport, #cropZoom, input[type="range"]')) return;
+    if (e.target.closest('#cropViewport, #cropZoom, input[type="range"], .avatar-palette-panel, .avatar-sv-pad, .avatar-hue-slider')) return;
 
     const modal = e.target.closest('.modal');
     if (!modal || !backdrop.classList.contains('open') || e.touches.length !== 1) return;
