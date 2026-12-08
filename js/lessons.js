@@ -711,6 +711,9 @@ function setInlinePhotosExpanded(enabled) {
   const photoCards = list.querySelectorAll('.lesson-card[data-has-photos="1"]');
   const ribbonWrap = list.querySelector?.('.day-photo-ribbon-wrap');
   if (inlinePhotosExpanded) {
+    if (typeof logAppActivity === 'function') {
+      logAppActivity('toggle_photos', typeof getDayTitleById === 'function' ? getDayTitleById(selectedDay) : '');
+    }
     bindInlinePhotosInContainer(list);
     requestAnimationFrame(() => {
       photoCards.forEach(card => card.classList.add('photos-open'));
@@ -1372,6 +1375,7 @@ async function toggleDone(lessonId) {
   const wasDone = completedSet.has(lessonId);
   const card = document.querySelector(`.lesson-card[data-lesson-id="${lessonId}"]`);
   const checkBtn = card?.querySelector('.check-btn');
+  const lessonObj = lessonsCache.find(x => x && x.id === lessonId);
 
   if (wasDone) {
     completedSet.delete(lessonId);
@@ -1383,6 +1387,9 @@ async function toggleDone(lessonId) {
     card?.classList.add('done');
     if (checkBtn) { checkBtn.classList.add('checked'); checkBtn.innerHTML = ICON.check; }
     await db.from('user_completions').upsert({ user_id: currentUser.id, lesson_id: lessonId, completed: true });
+  }
+  if (typeof logAppActivity === 'function') {
+    logAppActivity('toggle_done', `${wasDone ? 'Снял' : 'Выполнил'}: ${lessonObj?.subject || 'Урок'}`);
   }
 }
 
@@ -1959,6 +1966,7 @@ function openLessonModal(lessonId) {
       ` : ''}
     `;
     openModal();
+    if (typeof logAppActivity === 'function') logAppActivity('view_lesson', l.subject || 'Урок');
     return;
   }
 
@@ -2258,6 +2266,9 @@ async function saveLesson(lessonId) {
 
     closeModal();
     await loadHwData();
+    if (typeof logAppActivity === 'function') {
+      logAppActivity('save_lesson', `${lessonId ? 'Изменил' : 'Добавил'}: ${subject || 'Урок'}`);
+    }
     if (isWindowLesson(payload)) {
       showToast('Окно сохранено');
     } else if (savedLessonId) {
@@ -2287,8 +2298,10 @@ async function saveLesson(lessonId) {
 async function deleteLesson(lessonId) {
   const ok = await showIosConfirm('Удалить эту запись из расписания?', { title: 'Удаление записи', danger: true });
   if (!ok) return;
+  const delObj = lessonsCache.find(x => x && x.id === lessonId);
   const { error } = await db.from('lessons').delete().eq('id', lessonId);
   if (error) { await showIosAlert('Не удалось удалить: ' + error.message, 'Ошибка'); return; }
+  if (typeof logAppActivity === 'function') logAppActivity('delete_lesson', delObj?.subject || `#${lessonId}`);
   closeModal();
   await loadHwData();
 }
@@ -2915,6 +2928,7 @@ async function saveAnnouncement(annId = null) {
     }
     closeModal();
     await loadAnnouncements();
+    if (typeof logAppActivity === 'function') logAppActivity('save_announcement', subject || 'Объявление');
     showToast(silentAnn ? 'Объявление сохранено бесшумно' : (annId ? 'Объявление обновлено' : 'Объявление добавлено'));
     if (!silentAnn && savedAnnId && typeof triggerAnnouncementPush === 'function') {
       triggerAnnouncementPush(savedAnnId);

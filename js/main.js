@@ -1503,7 +1503,12 @@ function switchPage(page, animate = true) {
   updateDayEditMenuUI();
 
   const activeEl = pageMap[page];
-  if (animate && activeEl) playAnim(activeEl, 'tab-enter');
+  if (animate && activeEl) {
+    playAnim(activeEl, 'tab-enter');
+    if (['grades', 'requests', 'bugs', 'profile', 'settings'].includes(page)) {
+      logAppActivity?.('switch_page', page)?.catch?.(() => {});
+    }
+  }
 
   if (page === 'hw') loadHwData(true);
   else if (page === 'members') loadMembers(true);
@@ -1745,6 +1750,38 @@ function detectVisitPlatform() {
   }
 }
 
+let lastActivityLogSig = '';
+let lastActivityLogTs = 0;
+
+async function logAppActivity(action, details = '') {
+  if (!db || !currentUser?.id || isOfflineSession || !action) return false;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+
+  const act = String(action).trim().slice(0, 60);
+  const det = String(details || '').trim().slice(0, 160);
+  if (!act) return false;
+
+  const sig = `${currentUser.id}|${act}|${det}`;
+  const now = Date.now();
+  if (sig === lastActivityLogSig && now - lastActivityLogTs < 3000) return false;
+
+  try {
+    const query = db.from('app_activity_logs');
+    if (!query || typeof query.insert !== 'function') return false;
+    const { error } = await query.insert({
+      user_id: currentUser.id,
+      action: act,
+      details: det
+    });
+    if (error) return false;
+    lastActivityLogSig = sig;
+    lastActivityLogTs = now;
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 async function recordAppVisit(force = false) {
   if (!db || !currentUser?.id || isOfflineSession) return false;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
@@ -1769,6 +1806,7 @@ async function recordAppVisit(force = false) {
     try {
       localStorage.setItem(key, String(now));
     } catch (e) {}
+    logAppActivity('enter', detectVisitPlatform()).catch?.(() => {});
     return true;
   } catch (e) {
     return false;

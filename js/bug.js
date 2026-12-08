@@ -623,6 +623,7 @@ async function submitBugReport() {
     pendingBugMedia = [];
     closeModal();
     renderBugs();
+    if (typeof logAppActivity === 'function') logAppActivity('bug_report', title);
     await loadBugs(true);
     showToast('Баг отправлен — статус «На проверке»');
     if (insertedBug?.id && typeof triggerBugReportPush === 'function') {

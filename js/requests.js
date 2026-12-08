@@ -865,6 +865,10 @@ async function submitHwRequestFromModal() {
 
   try {
     await createHwRequest({ dayOfWeek, comment });
+    if (typeof logAppActivity === 'function') {
+      const dTitle = DAYS.find(d => d.id === dayOfWeek)?.full || '';
+      logAppActivity('hw_request', dTitle);
+    }
     closeModal();
     showToast('Запрос ДЗ отправлен админам');
   } catch (err) {

@@ -3,17 +3,35 @@ let appVisitsCache = [];
 let appVisitsLoaded = false;
 let appVisitsSchemaMissing = false;
 let visitStatsPeriod = 'all';
+let appActivityLogsCache = [];
+let appActivitySchemaMissing = false;
+let visitStatsTab = 'users';
+let visitLogUserFilter = 'ALL';
 
 function resetAppVisitsState() {
   appVisitsCache = [];
   appVisitsLoaded = false;
   appVisitsSchemaMissing = false;
   visitStatsPeriod = 'all';
+  appActivityLogsCache = [];
+  appActivitySchemaMissing = false;
+  visitStatsTab = 'users';
+  visitLogUserFilter = 'ALL';
 }
 
 function isMissingVisitsTableError(err) {
   const txt = `${err?.message || ''} ${err?.details || ''} ${err?.code || ''}`.toLowerCase();
   return txt.includes('app_visits') && (
+    txt.includes('does not exist') ||
+    txt.includes('could not find') ||
+    txt.includes('pgrst205') ||
+    txt.includes('42p01')
+  );
+}
+
+function isMissingActivityTableError(err) {
+  const txt = `${err?.message || ''} ${err?.details || ''} ${err?.code || ''}`.toLowerCase();
+  return txt.includes('app_activity_logs') && (
     txt.includes('does not exist') ||
     txt.includes('could not find') ||
     txt.includes('pgrst205') ||
@@ -58,28 +76,92 @@ function formatRelativeVisitTime(iso, nowDate = new Date()) {
   return dt.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
 }
 
+const ACTIVITY_ACTION_LABELS = {
+  enter: 'Зашёл в приложение',
+  view_lesson: 'Открыл урок',
+  toggle_done: 'Отметил ДЗ',
+  toggle_photos: 'Открыл фото дня',
+  save_lesson: 'Изменил расписание/ДЗ',
+  delete_lesson: 'Удалил урок',
+  save_announcement: 'Опубликовал заметку',
+  hw_request: 'Запросил ДЗ',
+  bug_report: 'Отправил баг',
+  switch_page: 'Открыл раздел'
+};
+
+const ACTIVITY_PAGE_LABELS = {
+  grades: 'Калькулятор оценок',
+  requests: 'Запросы ДЗ',
+  bugs: 'Баги и отзывы',
+  profile: 'Профиль',
+  settings: 'Настройки'
+};
+
+function pluralEvents(n) {
+  const num = Math.abs(Number(n) || 0);
+  const m100 = num % 100;
+  const m10 = num % 10;
+  if (m100 >= 11 && m100 <= 19) return 'действий';
+  if (m10 === 1) return 'действие';
+  if (m10 >= 2 && m10 <= 4) return 'действия';
+  return 'действий';
+}
+
+function formatLogDayHeader(dateKey, nowDate = new Date()) {
+  const [y, m, d] = String(dateKey || '').split('-').map(Number);
+  if (!y || !m || !d) return 'Без даты';
+  const dt = new Date(y, m - 1, d);
+  const pretty = dt.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
+  const todayKey = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${String(nowDate.getDate()).padStart(2, '0')}`;
+  const yestDt = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() - 1);
+  const yestKey = `${yestDt.getFullYear()}-${String(yestDt.getMonth() + 1).padStart(2, '0')}-${String(yestDt.getDate()).padStart(2, '0')}`;
+  if (dateKey === todayKey) return `Сегодня · ${pretty}`;
+  if (dateKey === yestKey) return `Вчера · ${pretty}`;
+  return dt.toLocaleDateString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long' });
+}
+
+function formatActivityDetails(action, details) {
+  if (action === 'enter') return formatVisitPlatformLabel(details);
+  if (action === 'switch_page') return ACTIVITY_PAGE_LABELS[details] || details;
+  return details || '';
+}
+
+function buildStatsAvatarInnerHtml(u) {
+  const name = safeFullName(u);
+  const accentColor = typeof getProfileAvatarColor === 'function' ? getProfileAvatarColor(u) : '';
+  const accentStyle = !u?.avatar_url && accentColor && typeof buildAvatarAccentStyle === 'function'
+    ? buildAvatarAccentStyle(accentColor, false)
+    : '';
+  return u?.avatar_url
+    ? `<img src="${esc(u.avatar_url)}" alt="${esc(name)}" />`
+    : `<span${accentStyle ? ` style="${accentStyle}"` : ''}>${esc((name[0] || 'U').toUpperCase())}</span>`;
+}
+
 async function loadAppVisits(silent = false) {
   if (typeof isSuperAdmin !== 'function' || !isSuperAdmin()) {
     renderMembersVisitSummary();
     return;
   }
   try {
-    const { data, error } = await db
-      .from('app_visits')
-      .select('id, user_id, visited_at, platform')
-      .order('visited_at', { ascending: false })
-      .limit(2000);
+    const [visitsRes, logsRes] = await Promise.all([
+      db.from('app_visits').select('id, user_id, visited_at, platform').order('visited_at', { ascending: false }).limit(2000),
+      db.from('app_activity_logs').select('id, user_id, action, details, created_at').order('created_at', { ascending: false }).limit(500)
+    ]);
 
-    if (error) {
-      if (isMissingVisitsTableError(error)) {
-        appVisitsSchemaMissing = true;
-        renderMembersVisitSummary();
-      }
-      return;
+    if (visitsRes?.error) {
+      if (isMissingVisitsTableError(visitsRes.error)) appVisitsSchemaMissing = true;
+    } else {
+      appVisitsSchemaMissing = false;
+      appVisitsCache = Array.isArray(visitsRes?.data) ? visitsRes.data : [];
     }
 
-    appVisitsSchemaMissing = false;
-    appVisitsCache = Array.isArray(data) ? data : [];
+    if (logsRes?.error) {
+      if (isMissingActivityTableError(logsRes.error)) appActivitySchemaMissing = true;
+    } else {
+      appActivitySchemaMissing = false;
+      appActivityLogsCache = Array.isArray(logsRes?.data) ? logsRes.data : [];
+    }
+
     appVisitsLoaded = true;
     renderMembersVisitSummary();
     if (!silent) renderMembers();
@@ -178,10 +260,99 @@ function setVisitStatsPeriod(period) {
   renderVisitStatsModalBody();
 }
 
+function setVisitStatsTab(tab) {
+  visitStatsTab = tab === 'log' ? 'log' : 'users';
+  renderVisitStatsModalBody();
+}
+
+function setVisitLogUserFilter(userId) {
+  visitLogUserFilter = userId || 'ALL';
+  renderVisitStatsModalBody();
+}
+
+function renderDailyActivityLogHtml() {
+  if (appActivitySchemaMissing) {
+    return `
+      <div class="req-sql-hint">
+        Выполните обновлённый SQL из файла <code>sql/app_visits.sql</code> в Supabase SQL Editor, чтобы включить лог действий по дням.
+      </div>
+    `;
+  }
+
+  const profileById = new Map(membersCache.map(m => [m.id, m]));
+  const filtered = visitLogUserFilter === 'ALL'
+    ? appActivityLogsCache
+    : appActivityLogsCache.filter(row => row?.user_id === visitLogUserFilter);
+
+  const filterHtml = `
+    <select id="visitLogUserSelect" class="visit-log-filter" onchange="setVisitLogUserFilter(this.value)" aria-label="Фильтр по пользователю">
+      <option value="ALL" ${visitLogUserFilter === 'ALL' ? 'selected' : ''}>Все пользователи (${membersCache.length})</option>
+      ${membersCache.map(m => `<option value="${esc(m.id)}" ${visitLogUserFilter === m.id ? 'selected' : ''}>${esc(safeFullName(m))}</option>`).join('')}
+    </select>
+  `;
+
+  if (!filtered.length) {
+    return `${filterHtml}<div class="empty">За выбранный период записей в логе пока нет</div>`;
+  }
+
+  const groups = [];
+  const groupMap = new Map();
+  for (const row of filtered) {
+    if (!row?.created_at) continue;
+    const dt = new Date(row.created_at);
+    if (Number.isNaN(dt.getTime())) continue;
+    const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    let g = groupMap.get(key);
+    if (!g) {
+      g = { key, rows: [], users: new Set() };
+      groupMap.set(key, g);
+      groups.push(g);
+    }
+    g.rows.push({ row, dt });
+    if (row.user_id) g.users.add(row.user_id);
+  }
+
+  const nowDate = new Date();
+  const daysHtml = groups.map(g => {
+    const itemsHtml = g.rows.map(({ row, dt }) => {
+      const u = profileById.get(row.user_id) || { id: row.user_id, full_name: 'Пользователь' };
+      const name = safeFullName(u);
+      const timeStr = dt.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+      const actionText = ACTIVITY_ACTION_LABELS[row.action] || row.action || 'Действие';
+      const detailText = formatActivityDetails(row.action, row.details);
+
+      return `
+        <div class="visit-log-row">
+          <span class="visit-log-time">${esc(timeStr)}</span>
+          <div class="visit-log-avatar">${buildStatsAvatarInnerHtml(u)}</div>
+          <div class="visit-log-body">
+            <span class="visit-log-who">${esc(name)}</span>
+            <span class="visit-log-action"> — ${esc(actionText)}</span>
+            ${detailText ? `<span class="visit-log-details"> · ${esc(detailText)}</span>` : ''}
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div class="visit-log-day">
+        <div class="visit-log-day-head">
+          <span class="visit-log-day-title">${esc(formatLogDayHeader(g.key, nowDate))}</span>
+          <span class="visit-log-day-meta">${g.users.size} чел. · ${g.rows.length} ${pluralEvents(g.rows.length)}</span>
+        </div>
+        <div class="visit-log-items">${itemsHtml}</div>
+      </div>
+    `;
+  }).join('');
+
+  return `${filterHtml}<div class="visit-log-days">${daysHtml}</div>`;
+}
+
 function renderVisitStatsModalBody() {
   const modal = document.getElementById('modalContent');
   if (!modal || (typeof isSuperAdmin === 'function' && !isSuperAdmin())) return;
 
+  const tabIdx = visitStatsTab === 'log' ? 1 : 0;
   const periodIdx = visitStatsPeriod === 'today' ? 0 : (visitStatsPeriod === 'week' ? 1 : 2);
   const { users, totals } = buildUserVisitStats(visitStatsPeriod);
   const maxCount = Math.max(1, ...users.map(u => u.count));
@@ -191,13 +362,6 @@ function renderVisitStatsModalBody() {
       ${users.map(item => {
         const u = item.profile;
         const name = safeFullName(u);
-        const accentColor = typeof getProfileAvatarColor === 'function' ? getProfileAvatarColor(u) : '';
-        const accentStyle = !u.avatar_url && accentColor && typeof buildAvatarAccentStyle === 'function'
-          ? buildAvatarAccentStyle(accentColor, false)
-          : '';
-        const avatarHtml = u.avatar_url
-          ? `<img src="${esc(u.avatar_url)}" alt="${esc(name)}" />`
-          : `<span${accentStyle ? ` style="${accentStyle}"` : ''}>${esc((name[0] || 'U').toUpperCase())}</span>`;
         const plat = formatVisitPlatformLabel(item.lastPlatform);
         const subParts = [formatRelativeVisitTime(item.lastVisitedAt)];
         if (plat) subParts.push(plat);
@@ -205,7 +369,7 @@ function renderVisitStatsModalBody() {
 
         return `
           <div class="visit-stat-row">
-            <div class="visit-stat-avatar">${avatarHtml}</div>
+            <div class="visit-stat-avatar">${buildStatsAvatarInnerHtml(u)}</div>
             <div class="visit-stat-body">
               <div class="visit-stat-top">
                 <span class="visit-stat-name">${esc(name)}</span>
@@ -220,48 +384,55 @@ function renderVisitStatsModalBody() {
     </div>
   ` : '<div class="empty">Нет данных о заходах</div>';
 
+  const usersTabContentHtml = appVisitsSchemaMissing ? `
+    <div class="req-sql-hint">
+      Выполните SQL из файла <code>sql/app_visits.sql</code> в Supabase SQL Editor, чтобы включить сбор статистики.
+    </div>
+  ` : `
+    <div class="visit-summary-grid">
+      <div class="visit-kpi">
+        <div class="visit-kpi-val">${totals.todayUsers}</div>
+        <div class="visit-kpi-label">Сегодня чел.</div>
+        <div class="visit-kpi-sub">${totals.todayVisits} ${pluralVisits(totals.todayVisits)}</div>
+      </div>
+      <div class="visit-kpi">
+        <div class="visit-kpi-val">${totals.weekUsers}</div>
+        <div class="visit-kpi-label">За 7 дней</div>
+        <div class="visit-kpi-sub">${totals.weekVisits} ${pluralVisits(totals.weekVisits)}</div>
+      </div>
+      <div class="visit-kpi">
+        <div class="visit-kpi-val">${totals.totalVisits}</div>
+        <div class="visit-kpi-label">Всего заходов</div>
+        <div class="visit-kpi-sub">${totals.activeUsers} из ${membersCache.length} чел.</div>
+      </div>
+    </div>
+    <div class="segmented" style="--cols:3;">
+      <div class="seg-slider" style="--idx:${periodIdx};"></div>
+      <button type="button" class="${visitStatsPeriod === 'today' ? 'active' : ''}" onclick="setVisitStatsPeriod('today')">Сегодня (${totals.todayUsers})</button>
+      <button type="button" class="${visitStatsPeriod === 'week' ? 'active' : ''}" onclick="setVisitStatsPeriod('week')">7 дней (${totals.weekUsers})</button>
+      <button type="button" class="${visitStatsPeriod === 'all' ? 'active' : ''}" onclick="setVisitStatsPeriod('all')">Всё время (${totals.totalVisits})</button>
+    </div>
+    ${listHtml}
+  `;
+
   modal.innerHTML = `
     <div id="visitStatsModalRoot">
       <div class="modal-head">
         <div class="modal-head-left">
           <button type="button" class="close-x" onclick="closeModal()" aria-label="Закрыть">${ICON.close}</button>
         </div>
-        <h3>Статистика заходов</h3>
+        <h3>Статистика</h3>
         <div class="modal-head-right">
           <button type="button" class="btn sm secondary" style="border-radius:999px;" onclick="loadAppVisits(false)">Обновить</button>
         </div>
       </div>
       <div class="stack" style="gap:12px;">
-        ${appVisitsSchemaMissing ? `
-          <div class="req-sql-hint">
-            Выполните SQL из файла <code>sql/app_visits.sql</code> в Supabase SQL Editor, чтобы включить сбор статистики.
-          </div>
-        ` : `
-          <div class="visit-summary-grid">
-            <div class="visit-kpi">
-              <div class="visit-kpi-val">${totals.todayUsers}</div>
-              <div class="visit-kpi-label">Сегодня чел.</div>
-              <div class="visit-kpi-sub">${totals.todayVisits} ${pluralVisits(totals.todayVisits)}</div>
-            </div>
-            <div class="visit-kpi">
-              <div class="visit-kpi-val">${totals.weekUsers}</div>
-              <div class="visit-kpi-label">За 7 дней</div>
-              <div class="visit-kpi-sub">${totals.weekVisits} ${pluralVisits(totals.weekVisits)}</div>
-            </div>
-            <div class="visit-kpi">
-              <div class="visit-kpi-val">${totals.totalVisits}</div>
-              <div class="visit-kpi-label">Всего заходов</div>
-              <div class="visit-kpi-sub">${totals.activeUsers} из ${membersCache.length} чел.</div>
-            </div>
-          </div>
-          <div class="segmented" style="--cols:3;">
-            <div class="seg-slider" style="--idx:${periodIdx};"></div>
-            <button type="button" class="${visitStatsPeriod === 'today' ? 'active' : ''}" onclick="setVisitStatsPeriod('today')">Сегодня (${totals.todayUsers})</button>
-            <button type="button" class="${visitStatsPeriod === 'week' ? 'active' : ''}" onclick="setVisitStatsPeriod('week')">7 дней (${totals.weekUsers})</button>
-            <button type="button" class="${visitStatsPeriod === 'all' ? 'active' : ''}" onclick="setVisitStatsPeriod('all')">Всё время (${totals.totalVisits})</button>
-          </div>
-          ${listHtml}
-        `}
+        <div class="segmented" style="--cols:2;">
+          <div class="seg-slider" style="--idx:${tabIdx};"></div>
+          <button type="button" id="visitStatsTabUsersBtn" class="${visitStatsTab === 'users' ? 'active' : ''}" onclick="setVisitStatsTab('users')">По пользователям</button>
+          <button type="button" id="visitStatsTabLogBtn" class="${visitStatsTab === 'log' ? 'active' : ''}" onclick="setVisitStatsTab('log')">Лог по дням</button>
+        </div>
+        ${visitStatsTab === 'log' ? renderDailyActivityLogHtml() : usersTabContentHtml}
       </div>
     </div>
   `;
