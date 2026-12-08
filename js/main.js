@@ -1731,7 +1731,7 @@ function initPullToRefresh() {
   }, { passive: true });
 }
 
-const VISIT_LOG_INTERVAL_MS = 10 * 60 * 1000;
+const VISIT_LOG_INTERVAL_MS = 90 * 1000;
 
 function detectVisitPlatform() {
   try {
