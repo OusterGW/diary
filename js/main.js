@@ -1726,6 +1726,55 @@ function initPullToRefresh() {
   }, { passive: true });
 }
 
+const VISIT_LOG_INTERVAL_MS = 10 * 60 * 1000;
+
+function detectVisitPlatform() {
+  try {
+    const ua = navigator?.userAgent || '';
+    const isIos = /iPhone|iPad|iPod/i.test(ua);
+    const isAndroid = /Android/i.test(ua);
+    const standalone = Boolean(
+      navigator?.standalone === true ||
+      window?.matchMedia?.('(display-mode: standalone)')?.matches
+    );
+    if (isIos) return standalone ? 'ios-pwa' : 'ios-web';
+    if (isAndroid) return standalone ? 'android-pwa' : 'android-web';
+    return 'desktop';
+  } catch (e) {
+    return 'unknown';
+  }
+}
+
+async function recordAppVisit(force = false) {
+  if (!db || !currentUser?.id || isOfflineSession) return false;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+
+  const key = `diary_last_visit_log_${currentUser.id}`;
+  const now = Date.now();
+  if (!force) {
+    try {
+      const lastTs = Number(localStorage.getItem(key) || '0');
+      if (lastTs > 0 && now - lastTs < VISIT_LOG_INTERVAL_MS) return false;
+    } catch (e) {}
+  }
+
+  try {
+    const query = db.from('app_visits');
+    if (!query || typeof query.insert !== 'function') return false;
+    const { error } = await query.insert({
+      user_id: currentUser.id,
+      platform: detectVisitPlatform()
+    });
+    if (error) return false;
+    try {
+      localStorage.setItem(key, String(now));
+    } catch (e) {}
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 async function enterApp(user) {
   currentUser = user;
   selectedDay = typeof getSmartDefaultDay === 'function' ? getSmartDefaultDay() : 1;
@@ -1784,6 +1833,7 @@ async function enterApp(user) {
 
   if (typeof closeA2hsModal === 'function') closeA2hsModal(true);
   setOfflineModeBanner(typeof navigator !== 'undefined' && navigator.onLine === false);
+  recordAppVisit().catch?.(() => {});
   document.getElementById('authView').classList.add('hidden');
   document.getElementById('appView').classList.remove('hidden');
   document.querySelector('.topbar')?.classList.remove('hidden');
@@ -1808,6 +1858,7 @@ function showAuthScreen() {
   if (typeof resetHwRequestsState === 'function') resetHwRequestsState();
   if (typeof resetBugsState === 'function') resetBugsState();
   if (typeof resetPushState === 'function') resetPushState();
+  if (typeof resetAppVisitsState === 'function') resetAppVisitsState();
   if (typeof resetGradesSessionState === 'function') resetGradesSessionState();
   document.getElementById('dayEditMenuBtn')?.classList.add('hidden');
   document.getElementById('adminHwBar')?.classList.add('hidden');
@@ -2071,6 +2122,8 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && (isOfflineSession || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
       checkOnlineStatusAndSync({ forceProbe: isOfflineSession, showNotice: isOfflineSession });
+    } else if (!document.hidden && currentUser && !isOfflineSession) {
+      recordAppVisit().catch?.(() => {});
     }
   });
 }
