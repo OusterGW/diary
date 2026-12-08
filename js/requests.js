@@ -817,8 +817,13 @@ function openHwRequestModal(preDay = selectedDay) {
 
   document.getElementById('modalContent').innerHTML = `
     <div class="modal-head">
+      <div class="modal-head-left">
+        <button type="button" class="close-x" onclick="closeModal()" aria-label="Отмена">${ICON.close}</button>
+      </div>
       <h3>Запросить ДЗ</h3>
-      <button class="close-x" onclick="closeModal()">${ICON.close}</button>
+      <div class="modal-head-right">
+        <button type="button" id="sendHwReqBtn" class="btn modal-head-save" onclick="submitHwRequestFromModal()">Отправить</button>
+      </div>
     </div>
     <div class="stack">
       <div class="field">
@@ -839,14 +844,6 @@ function openHwRequestModal(preDay = selectedDay) {
       </div>
 
       <div id="reqModalMsg" class="msg"></div>
-
-      <div class="row" style="justify-content:flex-end; gap:8px; margin-top:4px;">
-        <button class="btn secondary sm" onclick="closeModal()">Отмена</button>
-        <button id="sendHwReqBtn" class="btn sm" onclick="submitHwRequestFromModal()">
-          ${ICON.send}
-          <span>Запросить ДЗ</span>
-        </button>
-      </div>
     </div>
   `;
 
@@ -874,7 +871,7 @@ async function submitHwRequestFromModal() {
     if (msg) msg.textContent = err.message;
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = `${ICON.send}<span>Запросить ДЗ</span>`;
+      btn.textContent = 'Отправить';
     }
   }
 }

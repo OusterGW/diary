@@ -420,11 +420,31 @@ function closeModal() {
   }, delay);
 }
 
+let previousNonBugPage = 'hw';
+let slideSwipeFinishTimer = null;
+let slideSwipeCancelTimer = null;
+
+function clearSlideSwipeInlineStyles(slideEl) {
+  const el = slideEl || document.getElementById('slideScreen');
+  const appEl = document.getElementById('appView');
+  if (el) {
+    el.classList.remove('dragging');
+    el.style.removeProperty('transition');
+    el.style.transform = '';
+    el.style.opacity = '';
+  }
+  if (appEl) {
+    appEl.style.removeProperty('transition');
+    appEl.style.transform = '';
+  }
+}
+
 function initSlideScreenSwipeBack() {
   const slideEl = document.getElementById('slideScreen');
   if (!slideEl || (slideEl.dataset && slideEl.dataset.swipeBackBound === '1') || typeof slideEl.addEventListener !== 'function') return;
   if (slideEl.dataset) slideEl.dataset.swipeBackBound = '1';
 
+  const EDGE_ZONE = 64;
   let tracking = false;
   let swiping = false;
   let startX = 0;
@@ -434,9 +454,18 @@ function initSlideScreenSwipeBack() {
 
   slideEl.addEventListener('touchstart', (e) => {
     if (!slideEl.classList.contains('open') || e.touches.length !== 1) return;
+    if (document.querySelector?.('#modalBackdrop.open, #lightbox.open')) return;
     const t = e.touches[0];
-    if (t.clientX > 44) return;
-    if (e.target?.closest?.('input, textarea, select')) return;
+    if (t.clientX > EDGE_ZONE) return;
+    if (e.target?.closest?.('input, textarea, select, video')) return;
+    if (slideSwipeFinishTimer) {
+      clearTimeout(slideSwipeFinishTimer);
+      slideSwipeFinishTimer = null;
+    }
+    if (slideSwipeCancelTimer) {
+      clearTimeout(slideSwipeCancelTimer);
+      slideSwipeCancelTimer = null;
+    }
     tracking = true;
     swiping = false;
     startX = t.clientX;
@@ -466,7 +495,12 @@ function initSlideScreenSwipeBack() {
     lastDx = Math.max(0, dx);
     const prog = Math.min(1, lastDx / w);
     slideEl.style.transform = `translate3d(${lastDx}px, 0, 0)`;
-    slideEl.style.opacity = String(Math.max(0.55, 1 - prog * 0.45).toFixed(3));
+    slideEl.style.opacity = '1';
+    const appEl = document.getElementById('appView');
+    if (appEl) {
+      appEl.style.transition = 'none';
+      appEl.style.transform = `translate3d(${(-20 * (1 - prog)).toFixed(1)}px, 0, 0)`;
+    }
   }, { passive: false });
 
   const finishSwipe = (cancelled = false) => {
@@ -480,13 +514,36 @@ function initSlideScreenSwipeBack() {
 
     if (!wasSwiping) return;
     slideEl.classList.remove('dragging');
-    slideEl.style.transform = '';
-    slideEl.style.opacity = '';
 
     const w = Math.max(280, (typeof window !== 'undefined' ? window.innerWidth : 0) || slideEl.offsetWidth || 360);
-    if (!cancelled && (dx >= w * 0.28 || (dx >= 60 && elapsed < 260))) {
+    const appEl = document.getElementById('appView');
+    const shouldClose = !cancelled && (dx >= w * 0.25 || (dx >= 52 && elapsed < 280));
+
+    if (shouldClose) {
       if (typeof activeBugDetailId !== 'undefined') activeBugDetailId = null;
-      closeSlideScreen();
+      slideEl.style.transition = 'transform 0.26s cubic-bezier(0.22, 1, 0.36, 1)';
+      slideEl.style.transform = 'translate3d(100%, 0, 0)';
+      if (appEl) {
+        appEl.style.transition = 'transform 0.26s cubic-bezier(0.22, 1, 0.36, 1)';
+        appEl.style.transform = 'translate3d(0, 0, 0)';
+      }
+      if (slideSwipeFinishTimer) clearTimeout(slideSwipeFinishTimer);
+      slideSwipeFinishTimer = setTimeout(() => {
+        slideSwipeFinishTimer = null;
+        closeSlideScreen();
+      }, 260);
+    } else {
+      slideEl.style.transition = 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)';
+      slideEl.style.transform = 'translate3d(0, 0, 0)';
+      if (appEl) {
+        appEl.style.transition = 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)';
+        appEl.style.transform = 'translate3d(0, 0, 0)';
+      }
+      if (slideSwipeCancelTimer) clearTimeout(slideSwipeCancelTimer);
+      slideSwipeCancelTimer = setTimeout(() => {
+        slideSwipeCancelTimer = null;
+        clearSlideSwipeInlineStyles(slideEl);
+      }, 240);
     }
   };
 
@@ -494,11 +551,122 @@ function initSlideScreenSwipeBack() {
   slideEl.addEventListener('touchcancel', () => finishSwipe(true), { passive: true });
 }
 
+function initBugsPageSwipeBack() {
+  const pageEl = document.getElementById('pageBugs');
+  if (!pageEl || (pageEl.dataset && pageEl.dataset.swipeBackBound === '1') || typeof pageEl.addEventListener !== 'function') return;
+  if (pageEl.dataset) pageEl.dataset.swipeBackBound = '1';
+
+  const EDGE_ZONE = 64;
+  let tracking = false;
+  let swiping = false;
+  let startX = 0;
+  let startY = 0;
+  let lastDx = 0;
+  let startAt = 0;
+  let finishTimer = null;
+
+  const resetPageStyles = () => {
+    pageEl.classList.remove('swipe-back-dragging');
+    pageEl.style.removeProperty('transition');
+    pageEl.style.transform = '';
+    pageEl.style.opacity = '';
+  };
+
+  pageEl.addEventListener('touchstart', (e) => {
+    if (currentPage !== 'bugs' || pageEl.classList.contains('hidden') || e.touches.length !== 1) return;
+    if (document.querySelector?.('.slide-screen.open, .modal-backdrop.open, .lightbox.open, .top-menu.open')) return;
+    const t = e.touches[0];
+    if (t.clientX > EDGE_ZONE) return;
+    if (e.target?.closest?.('input, textarea, select')) return;
+    if (finishTimer) {
+      clearTimeout(finishTimer);
+      finishTimer = null;
+    }
+    tracking = true;
+    swiping = false;
+    startX = t.clientX;
+    startY = t.clientY;
+    lastDx = 0;
+    startAt = Date.now();
+  }, { passive: true });
+
+  pageEl.addEventListener('touchmove', (e) => {
+    if (!tracking || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - startX;
+    const dy = t.clientY - startY;
+
+    if (!swiping) {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      if (dx <= 0 || dx <= Math.abs(dy) * 1.15) {
+        tracking = false;
+        return;
+      }
+      swiping = true;
+      pageEl.classList.add('swipe-back-dragging');
+    }
+
+    if (e.cancelable) e.preventDefault();
+    const w = Math.max(280, (typeof window !== 'undefined' ? window.innerWidth : 0) || pageEl.offsetWidth || 360);
+    lastDx = Math.max(0, dx);
+    const prog = Math.min(1, lastDx / w);
+    pageEl.style.transform = `translate3d(${lastDx}px, 0, 0)`;
+    pageEl.style.opacity = String(Math.max(0.72, 1 - prog * 0.28).toFixed(3));
+  }, { passive: false });
+
+  const finishSwipe = (cancelled = false) => {
+    if (!tracking && !swiping) return;
+    const wasSwiping = swiping;
+    const dx = lastDx;
+    const elapsed = Date.now() - startAt;
+    tracking = false;
+    swiping = false;
+    lastDx = 0;
+
+    if (!wasSwiping) return;
+    pageEl.classList.remove('swipe-back-dragging');
+
+    const w = Math.max(280, (typeof window !== 'undefined' ? window.innerWidth : 0) || pageEl.offsetWidth || 360);
+    const shouldGoBack = !cancelled && (dx >= w * 0.25 || (dx >= 52 && elapsed < 280));
+
+    if (shouldGoBack) {
+      pageEl.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease';
+      pageEl.style.transform = 'translate3d(100%, 0, 0)';
+      pageEl.style.opacity = '0.72';
+      finishTimer = setTimeout(() => {
+        finishTimer = null;
+        resetPageStyles();
+        switchPage(previousNonBugPage || 'hw', true);
+      }, 220);
+    } else {
+      pageEl.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease';
+      pageEl.style.transform = 'translate3d(0, 0, 0)';
+      pageEl.style.opacity = '1';
+      finishTimer = setTimeout(() => {
+        finishTimer = null;
+        resetPageStyles();
+      }, 220);
+    }
+  };
+
+  pageEl.addEventListener('touchend', () => finishSwipe(false), { passive: true });
+  pageEl.addEventListener('touchcancel', () => finishSwipe(true), { passive: true });
+}
+
 function openSlideScreen() {
   initSlideScreenSwipeBack();
   closeTopMenu();
   closeDayEditMenu();
+  if (slideSwipeFinishTimer) {
+    clearTimeout(slideSwipeFinishTimer);
+    slideSwipeFinishTimer = null;
+  }
+  if (slideSwipeCancelTimer) {
+    clearTimeout(slideSwipeCancelTimer);
+    slideSwipeCancelTimer = null;
+  }
   const el = document.getElementById('slideScreen');
+  clearSlideSwipeInlineStyles(el);
   const inner = document.getElementById('slideScreenContent');
   if (inner) inner.scrollTop = 0;
   if (el) {
@@ -509,7 +677,16 @@ function openSlideScreen() {
 
 function closeSlideScreen() {
   if (typeof activeBugDetailId !== 'undefined') activeBugDetailId = null;
+  if (slideSwipeFinishTimer) {
+    clearTimeout(slideSwipeFinishTimer);
+    slideSwipeFinishTimer = null;
+  }
+  if (slideSwipeCancelTimer) {
+    clearTimeout(slideSwipeCancelTimer);
+    slideSwipeCancelTimer = null;
+  }
   const el = document.getElementById('slideScreen');
+  clearSlideSwipeInlineStyles(el);
   if (el) {
     const active = document.activeElement;
     if (active && typeof el.contains === 'function' && el.contains(active) && typeof active.blur === 'function') {
@@ -587,28 +764,96 @@ function showIosAlert(message, title = 'Внимание') {
 }
 
 document.addEventListener('keydown', e => {
+  const lbOpen = document.getElementById('lightbox')?.classList.contains('open');
+  if (lbOpen && lbGallery.length > 1) {
+    if (e.key === 'ArrowLeft') { e.preventDefault(); stepLightboxPhoto(-1); return; }
+    if (e.key === 'ArrowRight') { e.preventDefault(); stepLightboxPhoto(1); return; }
+  }
   if (e.key !== 'Escape') return;
   if (document.getElementById('sysAlertBackdrop')?.classList.contains('open')) closeIosDialog(false);
-  else if (document.getElementById('lightbox')?.classList.contains('open')) closeLightbox();
+  else if (lbOpen) closeLightbox();
   else if (document.getElementById('modalBackdrop')?.classList.contains('open')) closeModal();
   else if (document.getElementById('slideScreen')?.classList.contains('open')) closeSlideScreen();
 });
 
 // --- Лайтбокс с жестами ---
 let lbState = { scale: 1, x: 0, y: 0 };
+let lbGallery = [];
+let lbIndex = 0;
+let lbIgnoreClickUntil = 0;
 
-function openLightbox(url) {
+function handleLightboxBackdropClick(e) {
+  if (Date.now() < lbIgnoreClickUntil) return;
+  if (e?.target?.closest?.('.lightbox-nav, .lightbox-counter')) return;
+  closeLightbox();
+}
+
+function updateLightboxGalleryUI() {
+  const counterEl = document.getElementById('lightboxCounter');
+  const prevBtn = document.getElementById('lightboxPrevBtn');
+  const nextBtn = document.getElementById('lightboxNextBtn');
+  const multi = lbGallery.length > 1;
+  if (counterEl) {
+    counterEl.classList.toggle('hidden', !multi);
+    if (multi) counterEl.textContent = `${lbIndex + 1} / ${lbGallery.length}`;
+  }
+  if (prevBtn) {
+    const atStart = lbIndex <= 0;
+    prevBtn.classList.toggle('hidden', !multi);
+    prevBtn.classList.toggle('is-edge', atStart);
+    prevBtn.disabled = false;
+    prevBtn.setAttribute('aria-disabled', atStart ? 'true' : 'false');
+  }
+  if (nextBtn) {
+    const atEnd = lbIndex >= lbGallery.length - 1;
+    nextBtn.classList.toggle('hidden', !multi);
+    nextBtn.classList.toggle('is-edge', atEnd);
+    nextBtn.disabled = false;
+    nextBtn.setAttribute('aria-disabled', atEnd ? 'true' : 'false');
+  }
+}
+
+function stepLightboxPhoto(delta, e = null) {
+  e?.stopPropagation?.();
+  e?.preventDefault?.();
+  lbIgnoreClickUntil = Date.now() + 340;
+  if (!lbGallery.length) return;
+  const nextIdx = Math.max(0, Math.min(lbGallery.length - 1, lbIndex + delta));
+  if (nextIdx === lbIndex) return;
+  lbIndex = nextIdx;
+  lbState = { scale: 1, x: 0, y: 0 };
+  const img = document.getElementById('lightboxImg');
+  if (img) {
+    img.style.transition = 'none';
+    img.style.transform = 'translate3d(0, 0, 0) scale(1)';
+    img.src = lbGallery[lbIndex];
+  }
+  updateLightboxGalleryUI();
+}
+
+function openLightbox(url, gallery = null) {
   const lb = document.getElementById('lightbox');
   const img = document.getElementById('lightboxImg');
   if (!lb || !img) return;
 
+  if (Array.isArray(gallery) && gallery.length > 1) {
+    lbGallery = gallery.slice();
+    const found = lbGallery.indexOf(url);
+    lbIndex = found >= 0 ? found : 0;
+  } else {
+    lbGallery = url ? [url] : [];
+    lbIndex = 0;
+  }
+
+  lbIgnoreClickUntil = Date.now() + 180;
   lbState = { scale: 1, x: 0, y: 0 };
   img.style.transition = 'none';
   img.style.transform = 'translate3d(0, 0, 0) scale(1)';
-  img.src = url;
+  img.src = lbGallery[lbIndex] || url;
   lb.style.backgroundColor = '';
   lb.classList.remove('hidden');
   lb.classList.add('open');
+  updateLightboxGalleryUI();
 }
 
 function closeLightbox() {
@@ -620,6 +865,9 @@ function closeLightbox() {
   }
   if (img) img.src = '';
   lbState = { scale: 1, x: 0, y: 0 };
+  lbGallery = [];
+  lbIndex = 0;
+  updateLightboxGalleryUI();
 }
 
 (function initLightboxGestures() {
@@ -631,6 +879,7 @@ function closeLightbox() {
   let startScale = 1;
   let startX = 0;
   let startY = 0;
+  let lastDx = 0;
   let originX = 0;
   let originY = 0;
   let lastTap = 0;
@@ -644,6 +893,10 @@ function closeLightbox() {
   const getDist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
 
   lb.addEventListener('touchstart', e => {
+    if (e.target?.closest?.('.lightbox-nav, .lightbox-counter')) {
+      mode = null;
+      return;
+    }
     if (e.touches.length === 2) {
       mode = 'pinch';
       startDist = getDist(e.touches);
@@ -657,15 +910,17 @@ function closeLightbox() {
         lbState = lbState.scale > 1.05 ? { scale: 1, x: 0, y: 0 } : { scale: 2.2, x: 0, y: 0 };
         applyTransform(true);
         lastTap = 0;
+        lbIgnoreClickUntil = Date.now() + 340;
         return;
       }
       lastTap = now;
 
       startX = e.touches[0].clientX;
       startY = e.touches[0].clientY;
+      lastDx = 0;
       originX = lbState.x;
       originY = lbState.y;
-      mode = lbState.scale > 1.05 ? 'pan' : 'dismiss';
+      mode = lbState.scale > 1.05 ? 'pan' : 'pending';
     }
   }, { passive: true });
 
@@ -676,13 +931,23 @@ function closeLightbox() {
       return;
     }
 
-    if (e.touches.length !== 1) return;
+    if (e.touches.length !== 1 || !mode) return;
     const dx = e.touches[0].clientX - startX;
     const dy = e.touches[0].clientY - startY;
+
+    if (mode === 'pending') {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      mode = (lbGallery.length > 1 && Math.abs(dx) > Math.abs(dy) * 1.15) ? 'gallery' : 'dismiss';
+    }
 
     if (mode === 'pan') {
       lbState.x = originX + dx;
       lbState.y = originY + dy;
+      applyTransform(false);
+    } else if (mode === 'gallery') {
+      lastDx = dx;
+      lbState.x = dx;
+      lbState.y = 0;
       applyTransform(false);
     } else if (mode === 'dismiss') {
       lbState.y = dy;
@@ -697,21 +962,34 @@ function closeLightbox() {
     if (mode === 'pinch') {
       if (lbState.scale < 1) lbState = { scale: 1, x: 0, y: 0 };
       applyTransform(true);
+      lbIgnoreClickUntil = Date.now() + 360;
+    } else if (mode === 'gallery') {
+      lbIgnoreClickUntil = Date.now() + 360;
+      if (lastDx < -55 && lbIndex < lbGallery.length - 1) {
+        stepLightboxPhoto(1);
+      } else if (lastDx > 55 && lbIndex > 0) {
+        stepLightboxPhoto(-1);
+      } else {
+        lbState = { scale: 1, x: 0, y: 0 };
+        applyTransform(true);
+      }
     } else if (mode === 'dismiss') {
       lb.style.backgroundColor = '';
       if (Math.abs(lbState.y) > 105) {
         closeLightbox();
         return;
       }
+      if (Math.abs(lbState.y) > 12) lbIgnoreClickUntil = Date.now() + 360;
       lbState = { scale: 1, x: 0, y: 0 };
       applyTransform(true);
     }
     mode = null;
+    lastDx = 0;
   });
 })();
 
 // --- Обрезка фото (Cropper) ---
-function openImageCropper(file, { circle = false, aspect = 1, maxSize = 800 } = {}) {
+function openImageCropper(file, { circle = false, aspect = 1, maxSize = 800, free = !circle } = {}) {
   return new Promise(resolve => {
     const reader = new FileReader();
 
@@ -720,6 +998,253 @@ function openImageCropper(file, { circle = false, aspect = 1, maxSize = 800 } = 
       const img = new Image();
 
       img.onload = () => {
+        if (free) {
+          const modal = document.getElementById('modalContent');
+          const backdrop = document.getElementById('modalBackdrop');
+          const prevHeight = backdrop?.classList.contains('open') ? (modal?.offsetHeight || 0) : 0;
+
+          modal.innerHTML = `
+            <div class="crop-stage-enter">
+              <div class="modal-head">
+                <div class="modal-head-left">
+                  <button type="button" class="close-x" id="cropCancelTop" aria-label="Отмена">${ICON.close}</button>
+                </div>
+                <h3>Обрезка фото</h3>
+                <div class="modal-head-right">
+                  <button type="button" class="btn modal-head-save" id="cropApplyBtn">Готово</button>
+                </div>
+              </div>
+              <div class="stack" style="gap:12px;">
+                <div class="crop-free-stage" id="cropViewport">
+                  <div class="crop-free-inner" id="cropFreeInner">
+                    <img id="cropImg" src="${dataUrl}" alt="" draggable="false" />
+                    <div class="crop-free-box" id="cropFreeBox">
+                      <div class="crop-free-grid"><span></span><span></span><span></span><span></span></div>
+                      <div class="crop-handle nw" data-handle="nw"></div>
+                      <div class="crop-handle ne" data-handle="ne"></div>
+                      <div class="crop-handle sw" data-handle="sw"></div>
+                      <div class="crop-handle se" data-handle="se"></div>
+                      <div class="crop-handle n" data-handle="n"></div>
+                      <div class="crop-handle s" data-handle="s"></div>
+                      <div class="crop-handle w" data-handle="w"></div>
+                      <div class="crop-handle e" data-handle="e"></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="hint" id="cropFreeHint" style="text-align:center;">Тяните за края или углы рамки</div>
+                <div class="row" style="justify-content:center;">
+                  <button type="button" class="btn secondary sm" id="cropResetBtn">Сбросить рамку</button>
+                </div>
+              </div>
+            </div>
+          `;
+
+          const viewport = document.getElementById('cropViewport');
+          const inner = document.getElementById('cropFreeInner');
+          const box = document.getElementById('cropFreeBox');
+          const hintEl = document.getElementById('cropFreeHint');
+
+          const natW = Math.max(1, img.naturalWidth || img.width || 1);
+          const natH = Math.max(1, img.naturalHeight || img.height || 1);
+          let imgW = 0;
+          let imgH = 0;
+          let crop = { left: 0, top: 0, right: 0, bottom: 0 };
+          let activeHandle = null;
+          let activePointerId = null;
+          let startX = 0;
+          let startY = 0;
+          let startCrop = null;
+          let settled = false;
+
+          const updateBox = () => {
+            if (!box || !imgW || !imgH) return;
+            box.style.left = `${crop.left}px`;
+            box.style.top = `${crop.top}px`;
+            box.style.width = `${crop.right - crop.left}px`;
+            box.style.height = `${crop.bottom - crop.top}px`;
+
+            if (hintEl) {
+              const isFull = crop.left <= 0.5 && crop.top <= 0.5 && crop.right >= imgW - 0.5 && crop.bottom >= imgH - 0.5;
+              if (isFull) {
+                hintEl.textContent = 'Тяните за края или углы рамки';
+              } else {
+                const scaleX = natW / imgW;
+                const scaleY = natH / imgH;
+                const sW = Math.max(1, Math.round((crop.right - crop.left) * scaleX));
+                const sH = Math.max(1, Math.round((crop.bottom - crop.top) * scaleY));
+                hintEl.textContent = `Область: ${sW} × ${sH} px`;
+              }
+            }
+          };
+
+          const initFreeBounds = (preserveRatio = false) => {
+            if (!viewport || !inner) return;
+            const prevW = imgW;
+            const prevH = imgH;
+            const stageWidth = viewport.getBoundingClientRect?.().width || viewport.clientWidth || modal?.clientWidth || 320;
+            const maxW = Math.max(160, stageWidth - 32);
+            const vh = (typeof window !== 'undefined' && window.innerHeight) ? window.innerHeight : 760;
+            const maxH = Math.max(200, Math.min(440, Math.round(vh * 0.52)));
+            const fitScale = Math.min(maxW / natW, maxH / natH);
+            const nextW = Math.max(48, Math.round(natW * fitScale));
+            const nextH = Math.max(48, Math.round(natH * fitScale));
+
+            if (preserveRatio && prevW > 0 && prevH > 0) {
+              const rx = nextW / prevW;
+              const ry = nextH / prevH;
+              crop = {
+                left: Math.max(0, Math.min(nextW, crop.left * rx)),
+                top: Math.max(0, Math.min(nextH, crop.top * ry)),
+                right: Math.max(0, Math.min(nextW, crop.right * rx)),
+                bottom: Math.max(0, Math.min(nextH, crop.bottom * ry))
+              };
+            } else {
+              crop = { left: 0, top: 0, right: nextW, bottom: nextH };
+            }
+
+            imgW = nextW;
+            imgH = nextH;
+            inner.style.width = `${imgW}px`;
+            inner.style.height = `${imgH}px`;
+            updateBox();
+          };
+
+          const onResize = () => {
+            if (!settled) initFreeBounds(true);
+          };
+
+          const cleanupAndResolve = (res) => {
+            if (settled) return;
+            settled = true;
+            if (typeof window !== 'undefined' && window.removeEventListener) {
+              window.removeEventListener('resize', onResize);
+            }
+            closeModal();
+            resolve(res);
+          };
+
+          openModal();
+          initFreeBounds(false);
+          animateModalHeight(modal, prevHeight);
+          if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => {
+              if (!settled && viewport && (viewport.clientWidth || 0) > 0) {
+                initFreeBounds(true);
+              }
+            });
+          }
+          if (typeof window !== 'undefined' && window.addEventListener) {
+            window.addEventListener('resize', onResize);
+          }
+
+          if (viewport) {
+            viewport.addEventListener('pointerdown', (e) => {
+              if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+              const handleEl = e.target?.closest?.('.crop-handle[data-handle]');
+              const inBox = !handleEl && e.target?.closest?.('#cropFreeBox');
+              if (!handleEl && !inBox) return;
+
+              e.preventDefault();
+              e.stopPropagation();
+              activeHandle = handleEl ? handleEl.dataset.handle : 'move';
+              activePointerId = e.pointerId;
+              startX = e.clientX;
+              startY = e.clientY;
+              startCrop = { ...crop };
+              box?.classList?.add('is-dragging');
+              try { viewport.setPointerCapture?.(e.pointerId); } catch (_) {}
+            });
+
+            viewport.addEventListener('pointermove', (e) => {
+              if (!activeHandle || !startCrop || (activePointerId !== null && e.pointerId !== activePointerId)) return;
+              e.preventDefault();
+              e.stopPropagation();
+
+              const dx = e.clientX - startX;
+              const dy = e.clientY - startY;
+              const minW = Math.min(44, imgW);
+              const minH = Math.min(44, imgH);
+
+              if (activeHandle === 'move') {
+                const boxW = startCrop.right - startCrop.left;
+                const boxH = startCrop.bottom - startCrop.top;
+                const nextLeft = Math.max(0, Math.min(imgW - boxW, startCrop.left + dx));
+                const nextTop = Math.max(0, Math.min(imgH - boxH, startCrop.top + dy));
+                crop.left = nextLeft;
+                crop.top = nextTop;
+                crop.right = nextLeft + boxW;
+                crop.bottom = nextTop + boxH;
+              } else {
+                if (activeHandle.includes('w')) {
+                  crop.left = Math.max(0, Math.min(startCrop.right - minW, startCrop.left + dx));
+                }
+                if (activeHandle.includes('e')) {
+                  crop.right = Math.min(imgW, Math.max(startCrop.left + minW, startCrop.right + dx));
+                }
+                if (activeHandle.includes('n')) {
+                  crop.top = Math.max(0, Math.min(startCrop.bottom - minH, startCrop.top + dy));
+                }
+                if (activeHandle.includes('s')) {
+                  crop.bottom = Math.min(imgH, Math.max(startCrop.top + minH, startCrop.bottom + dy));
+                }
+              }
+
+              updateBox();
+            });
+
+            const finishDrag = (e) => {
+              if (!activeHandle || (activePointerId !== null && e.pointerId !== undefined && e.pointerId !== activePointerId)) return;
+              activeHandle = null;
+              startCrop = null;
+              box?.classList?.remove('is-dragging');
+              try {
+                if (e.pointerId !== undefined) viewport.releasePointerCapture?.(e.pointerId);
+              } catch (_) {}
+              activePointerId = null;
+            };
+
+            viewport.addEventListener('pointerup', finishDrag);
+            viewport.addEventListener('pointercancel', finishDrag);
+          }
+
+          document.getElementById('cropResetBtn').onclick = () => {
+            crop = { left: 0, top: 0, right: imgW, bottom: imgH };
+            updateBox();
+          };
+          document.getElementById('cropCancelTop').onclick = () => cleanupAndResolve(null);
+          const cancelBtn = document.getElementById('cropCancelBtn');
+          if (cancelBtn) cancelBtn.onclick = () => cleanupAndResolve(null);
+          document.getElementById('cropApplyBtn').onclick = () => {
+            if (!imgW || !imgH) {
+              cleanupAndResolve(null);
+              return;
+            }
+            const scaleX = natW / imgW;
+            const scaleY = natH / imgH;
+            const sx = Math.max(0, Math.min(natW - 1, Math.round(crop.left * scaleX)));
+            const sy = Math.max(0, Math.min(natH - 1, Math.round(crop.top * scaleY)));
+            const sRight = Math.max(sx + 1, Math.min(natW, Math.round(crop.right * scaleX)));
+            const sBottom = Math.max(sy + 1, Math.min(natH, Math.round(crop.bottom * scaleY)));
+            const sW = sRight - sx;
+            const sH = sBottom - sy;
+
+            const downScale = Math.max(sW, sH) > maxSize ? (maxSize / Math.max(sW, sH)) : 1;
+            const outW = Math.max(1, Math.round(sW * downScale));
+            const outH = Math.max(1, Math.round(sH * downScale));
+
+            const canvas = document.createElement('canvas');
+            canvas.width = outW;
+            canvas.height = outH;
+            const ctx = canvas.getContext('2d');
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(img, sx, sy, sW, sH, 0, 0, outW, outH);
+
+            canvas.toBlob(blob => cleanupAndResolve(blob), 'image/jpeg', 0.9);
+          };
+          return;
+        }
+
         let scale = 1;
         let minScale = 1;
         let maxScale = 4;
@@ -741,8 +1266,13 @@ function openImageCropper(file, { circle = false, aspect = 1, maxSize = 800 } = 
         modal.innerHTML = `
           <div class="crop-stage-enter">
             <div class="modal-head">
+              <div class="modal-head-left">
+                <button type="button" class="close-x" id="cropCancelTop" aria-label="Отмена">${ICON.close}</button>
+              </div>
               <h3>Обрезать фото</h3>
-              <button type="button" class="close-x" id="cropCancelTop">${ICON.close}</button>
+              <div class="modal-head-right">
+                <button type="button" class="btn modal-head-save" id="cropApplyBtn">Готово</button>
+              </div>
             </div>
             <div class="stack">
               <div class="crop-viewport" id="cropViewport" style="aspect-ratio:${aspect};">
@@ -752,10 +1282,6 @@ function openImageCropper(file, { circle = false, aspect = 1, maxSize = 800 } = 
               <div class="crop-zoom-row">
                 <span style="font-size:12px; color:var(--muted);">Масштаб</span>
                 <input id="cropZoom" type="range" min="1" max="3" step="0.005" value="1" />
-              </div>
-              <div class="row" style="gap:8px;">
-                <button type="button" class="btn secondary" style="flex:1;" id="cropCancelBtn">Отмена</button>
-                <button type="button" class="btn" style="flex:1;" id="cropApplyBtn">Готово</button>
               </div>
             </div>
           </div>
@@ -881,7 +1407,8 @@ function openImageCropper(file, { circle = false, aspect = 1, maxSize = 800 } = 
         };
 
         document.getElementById('cropCancelTop').onclick = () => cleanupAndResolve(null);
-        document.getElementById('cropCancelBtn').onclick = () => cleanupAndResolve(null);
+        const cancelBtnFixed = document.getElementById('cropCancelBtn');
+        if (cancelBtnFixed) cancelBtnFixed.onclick = () => cleanupAndResolve(null);
 
         document.getElementById('cropApplyBtn').onclick = () => {
           const vw = viewport.clientWidth || 300;
@@ -938,6 +1465,9 @@ function switchPage(page, animate = true) {
   closeTopMenu();
   closeDayEditMenu();
   closeSlideScreen();
+  if (page === 'bugs' && currentPage && currentPage !== 'bugs') {
+    previousNonBugPage = currentPage;
+  }
   currentPage = page;
 
   const pageMap = {
@@ -1034,6 +1564,10 @@ let ptrRefreshing = false;
 async function refreshCurrentPageData() {
   const page = typeof currentPage !== 'undefined' ? currentPage : 'hw';
   try {
+    if (isOfflineSession && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+      await checkOnlineStatusAndSync({ forceProbe: true, showNotice: false });
+      return;
+    }
     if (page === 'hw') {
       if (typeof loadHwData === 'function') await loadHwData(true);
     } else if (page === 'members') {
@@ -1050,6 +1584,9 @@ async function refreshCurrentPageData() {
       if (typeof renderGradesPage === 'function') renderGradesPage();
     } else if (typeof loadHwData === 'function') {
       await loadHwData(true);
+    }
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+      setOfflineModeBanner(false);
     }
   } catch (e) {}
 }
@@ -1131,6 +1668,7 @@ function initPullToRefresh() {
 
   document.addEventListener('touchstart', (e) => {
     if (!appReady || ptrRefreshing || e.touches.length !== 1) return;
+    if (typeof currentPage !== 'undefined' && currentPage === 'bugs' && e.touches[0].clientX <= 64) return;
     if ((typeof window !== 'undefined' ? (window.scrollY || 0) : 0) > 2) return;
     if (document.querySelector?.('.modal-backdrop.open, .slide-screen.open, .lightbox.open, .top-menu.open, .lesson-card.dragging')) return;
     if (e.target?.closest?.('.days-bar, .drag-handle, input, textarea, select')) return;
@@ -1215,6 +1753,7 @@ async function enterApp(user) {
   initDaysBar();
   if (typeof updateDaysUI === 'function') updateDaysUI();
   initPullToRefresh();
+  initBugsPageSwipeBack();
   await Promise.all([
     loadMyProfile(),
     loadHwData(true),
@@ -1244,6 +1783,7 @@ async function enterApp(user) {
   }
 
   if (typeof closeA2hsModal === 'function') closeA2hsModal(true);
+  setOfflineModeBanner(typeof navigator !== 'undefined' && navigator.onLine === false);
   document.getElementById('authView').classList.add('hidden');
   document.getElementById('appView').classList.remove('hidden');
   document.querySelector('.topbar')?.classList.remove('hidden');
@@ -1331,9 +1871,132 @@ function getStoredSupabaseUserFallback() {
   return null;
 }
 
+let offlineRecoveryTimer = null;
+let offlineProbeInFlight = false;
+let offlineReconnectInFlight = false;
+
+function stopOfflineRecoveryWatch() {
+  if (offlineRecoveryTimer) {
+    clearInterval(offlineRecoveryTimer);
+    offlineRecoveryTimer = null;
+  }
+}
+
+function startOfflineRecoveryWatch() {
+  if (offlineRecoveryTimer || typeof setInterval !== 'function') return;
+  offlineRecoveryTimer = setInterval(() => {
+    if (!isOfflineSession) {
+      stopOfflineRecoveryWatch();
+      return;
+    }
+    if (typeof document !== 'undefined' && document.hidden) return;
+    checkOnlineStatusAndSync({ forceProbe: true, showNotice: true });
+  }, 5000);
+}
+
 function setOfflineModeBanner(offline) {
   isOfflineSession = !!offline;
-  document.getElementById('offlineBanner')?.classList.toggle('hidden', !offline);
+  const banner = document.getElementById('offlineBanner');
+  if (banner) {
+    banner.classList.toggle('hidden', !isOfflineSession);
+    const labelEl = banner.querySelector?.('span');
+    if (labelEl && isOfflineSession) {
+      labelEl.textContent = 'Офлайн-режим · показаны сохранённые данные';
+    }
+  }
+  if (isOfflineSession) startOfflineRecoveryWatch();
+  else stopOfflineRecoveryWatch();
+}
+
+async function probeNetworkReachable(timeoutMs = 4000) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+  if (typeof fetch !== 'function') return true;
+
+  const pingUrl = async (url, headers = {}) => {
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+      const opts = { method: 'GET', cache: 'no-store', headers };
+      if (controller) opts.signal = controller.signal;
+      await fetch(url, opts);
+      return true;
+    } catch (e) {
+      return false;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
+
+  if (typeof SUPABASE_URL !== 'undefined' && typeof SUPABASE_KEY !== 'undefined') {
+    if (await pingUrl(`${SUPABASE_URL}/auth/v1/health`, { apikey: SUPABASE_KEY })) return true;
+  }
+  return await pingUrl(`./manifest.json?ping=${Date.now()}`);
+}
+
+async function syncAfterReconnect({ showNotice = true } = {}) {
+  setOfflineModeBanner(false);
+  if (!currentUser || offlineReconnectInFlight) return true;
+  offlineReconnectInFlight = true;
+  try {
+    if (!db && typeof ensureSupabase === 'function') {
+      await ensureSupabase();
+      db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, lock: (n, t, fn) => fn() }
+      });
+    }
+    if (db) {
+      await Promise.all([
+        loadMyProfile?.(),
+        loadHwData?.(true),
+        loadMembers?.(true),
+        typeof loadAnnouncements === 'function' ? loadAnnouncements(true) : Promise.resolve(),
+        typeof loadHwRequests === 'function' ? loadHwRequests(true) : Promise.resolve(),
+        typeof loadGradesFromServer === 'function' ? loadGradesFromServer(true) : Promise.resolve(),
+        typeof loadBugs === 'function' && ((typeof currentPage !== 'undefined' && currentPage === 'bugs') || isSuperAdmin?.())
+          ? loadBugs(true)
+          : Promise.resolve()
+      ]);
+      if (showNotice && typeof showToast === 'function') showToast('Подключение восстановлено');
+    }
+    return true;
+  } catch (e) {
+    return false;
+  } finally {
+    offlineReconnectInFlight = false;
+  }
+}
+
+async function checkOnlineStatusAndSync({ forceProbe = false, showNotice = true } = {}) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    setOfflineModeBanner(true);
+    return false;
+  }
+  if (!isOfflineSession && !forceProbe) return true;
+  if (offlineProbeInFlight) return !isOfflineSession;
+
+  offlineProbeInFlight = true;
+  try {
+    const online = await probeNetworkReachable();
+    if (online) {
+      await syncAfterReconnect({ showNotice });
+      return true;
+    }
+    setOfflineModeBanner(true);
+    return false;
+  } finally {
+    offlineProbeInFlight = false;
+  }
+}
+
+async function retryReconnectFromBanner() {
+  const banner = document.getElementById('offlineBanner');
+  const labelEl = banner?.querySelector?.('span');
+  if (labelEl) labelEl.textContent = 'Проверяем подключение...';
+  const ok = await checkOnlineStatusAndSync({ forceProbe: true, showNotice: true });
+  if (!ok) {
+    if (labelEl) labelEl.textContent = 'Офлайн-режим · показаны сохранённые данные';
+    if (typeof showToast === 'function') showToast('Нет подключения к сети');
+  }
 }
 
 function enterAppOffline(user, snap) {
@@ -1354,6 +2017,7 @@ function enterAppOffline(user, snap) {
 
   initDaysBar();
   updateDaysUI();
+  initBugsPageSwipeBack();
 
   if (Array.isArray(snap?.lessons)) {
     lessonsCache = snap.lessons;
@@ -1390,28 +2054,24 @@ function enterAppOffline(user, snap) {
 
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('offline', () => setOfflineModeBanner(true));
-  window.addEventListener('online', async () => {
+  window.addEventListener('online', () => {
     setOfflineModeBanner(false);
-    if (!currentUser) return;
-    try {
-      if (!db && typeof ensureSupabase === 'function') {
-        await ensureSupabase();
-        db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
-          auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, lock: (n, t, fn) => fn() }
-        });
-      }
-      if (db) {
-        await Promise.all([
-          loadMyProfile?.(),
-          loadHwData?.(true),
-          loadMembers?.(true),
-          typeof loadAnnouncements === 'function' ? loadAnnouncements(true) : Promise.resolve(),
-          typeof loadHwRequests === 'function' ? loadHwRequests(true) : Promise.resolve(),
-          typeof loadGradesFromServer === 'function' ? loadGradesFromServer(true) : Promise.resolve()
-        ]);
-        showToast('Подключение восстановлено');
-      }
-    } catch (e) {}
+    syncAfterReconnect({ showNotice: true });
+  });
+  const onLifecycleCheck = () => {
+    if (isOfflineSession || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+      checkOnlineStatusAndSync({ forceProbe: isOfflineSession, showNotice: isOfflineSession });
+    }
+  };
+  window.addEventListener('focus', onLifecycleCheck);
+  window.addEventListener('pageshow', onLifecycleCheck);
+}
+
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && (isOfflineSession || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
+      checkOnlineStatusAndSync({ forceProbe: isOfflineSession, showNotice: isOfflineSession });
+    }
   });
 }
 
@@ -1497,7 +2157,7 @@ async function initApp() {
   };
 
   backdrop.addEventListener('touchstart', e => {
-    if (e.target.closest('#cropViewport, #cropZoom, input[type="range"], .avatar-palette-panel, .avatar-sv-pad, .avatar-hue-slider')) return;
+    if (e.target.closest('#cropViewport, #cropZoom, input[type="range"], .avatar-palette-panel, .avatar-sv-pad, .avatar-hue-slider, .modal-head button')) return;
 
     const modal = e.target.closest('.modal');
     if (!modal || !backdrop.classList.contains('open') || e.touches.length !== 1) return;

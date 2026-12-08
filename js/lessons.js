@@ -75,7 +75,7 @@ function getTargetDayByDelta(delta) {
 function stepDay(delta) {
   const nextDay = getTargetDayByDelta(delta);
   if (!nextDay || nextDay.id === selectedDay) return;
-  selectDay(nextDay.id, delta > 0 ? 'day-slide-next' : 'day-slide-prev');
+  selectDay(nextDay.id, delta > 0 ? 'day-slide-next' : 'day-slide-prev', { wrap: true });
 }
 
 let finalizeDaySwipeRef = null;
@@ -168,6 +168,7 @@ function initDaySwipeGestures() {
         list.querySelectorAll?.('.lesson-card[data-has-photos="1"]')?.forEach(card => {
           card.classList.toggle('photos-open', inlinePhotosExpanded);
         });
+        list.querySelector?.('.day-photo-ribbon-wrap')?.classList?.toggle('photos-open', inlinePhotosExpanded);
         if (inlinePhotosExpanded) bindInlinePhotosInContainer(list);
         if (typeof updateInlinePhotosBar === 'function') updateInlinePhotosBar();
         if (typeof isAdmin === 'function' && isAdmin()) attachDragHandlers();
@@ -326,7 +327,7 @@ function initDaySwipeGestures() {
       return;
     }
     const target = e.target;
-    if (target.closest('.days-bar, .drag-handle, button, a, input, textarea, select')) {
+    if (target.closest('.days-bar, .drag-handle, .day-photo-ribbon-wrap, button, a, input, textarea, select')) {
       tracking = false;
       return;
     }
@@ -488,7 +489,7 @@ function initDaySwipeGestures() {
         const nextId = previewDayId;
         selectedDay = nextId;
         pendingSwipeRender = true;
-        updateDaysUI();
+        updateDaysUI({ wrap: true });
         clearTimeout(swipeFinishTimer);
         swipeFinishTimer = setTimeout(() => {
           finalizePendingSwipe(true);
@@ -517,12 +518,13 @@ function clearDaySliderWrapClasses(el) {
   el.style.opacity = '';
 }
 
-function updateDaysUI() {
+function updateDaysUI({ wrap = false } = {}) {
   const nextIdx = Math.max(0, DAYS.findIndex(d => d.id === selectedDay));
   const lastIdx = DAYS.length - 1;
   const slider = document.getElementById('daySlider');
   const isMonToFri = lastRenderedDayIdx === 0 && nextIdx === lastIdx;
   const isFriToMon = lastRenderedDayIdx === lastIdx && nextIdx === 0;
+  const shouldWrap = Boolean(wrap && (isMonToFri || isFriToMon));
   const animOn = document.documentElement?.getAttribute('data-anim-master') !== 'off';
 
   if (!(lastRenderedDayIdx === nextIdx && daySliderWrapTimer)) {
@@ -530,7 +532,7 @@ function updateDaysUI() {
     daySliderWrapTimer = null;
     clearDaySliderWrapClasses(slider);
 
-    if (slider && animOn && (isMonToFri || isFriToMon)) {
+    if (slider && animOn && shouldWrap) {
       const exitIdx = isMonToFri ? -1.15 : (DAYS.length + 0.15);
       const enterFromIdx = isMonToFri ? (DAYS.length + 0.15) : -1.15;
       slider.classList.add('is-wrapping-out');
@@ -572,12 +574,12 @@ function updateDaysUI() {
   if (typeof updateDayEditMenuUI === 'function') updateDayEditMenuUI();
 }
 
-function selectDay(dayId, dirOverride = null) {
+function selectDay(dayId, dirOverride = null, opts = {}) {
   if (selectedDay === dayId) return;
   finalizeDaySwipeRef?.(false);
   const dirClass = dirOverride || (dayId > selectedDay ? 'day-slide-next' : 'day-slide-prev');
   selectedDay = dayId;
-  updateDaysUI();
+  updateDaysUI(opts);
   renderLessons();
   playAnim(document.getElementById('lessonsList'), dirClass);
 }
@@ -654,6 +656,10 @@ function bindInlinePhotosInContainer(rootEl) {
     const finishLoad = () => {
       if (urlKey) loadedInlinePhotoUrls.add(urlKey);
       if (!item.classList.contains('is-loading')) return;
+      if (document.documentElement?.getAttribute('data-compact-day') === 'on') {
+        item.classList.remove('is-loading');
+        return;
+      }
       const startH = item.offsetHeight || 150;
       const w = item.clientWidth || item.offsetWidth || 0;
       let targetH = 0;
@@ -691,9 +697,9 @@ function handleLessonCardClick(lessonId) {
   openLessonModal(lessonId);
 }
 
-function toggleInlinePhotos() {
+function setInlinePhotosExpanded(enabled) {
   finalizeDaySwipeRef?.(true);
-  inlinePhotosExpanded = !inlinePhotosExpanded;
+  inlinePhotosExpanded = !!enabled;
   try {
     localStorage.setItem(INLINE_PHOTOS_PREF_KEY, inlinePhotosExpanded ? '1' : '0');
   } catch (e) {}
@@ -703,14 +709,21 @@ function toggleInlinePhotos() {
   if (!list) return;
   list.classList.toggle('inline-photos-mode', inlinePhotosExpanded);
   const photoCards = list.querySelectorAll('.lesson-card[data-has-photos="1"]');
+  const ribbonWrap = list.querySelector?.('.day-photo-ribbon-wrap');
   if (inlinePhotosExpanded) {
     bindInlinePhotosInContainer(list);
     requestAnimationFrame(() => {
       photoCards.forEach(card => card.classList.add('photos-open'));
+      ribbonWrap?.classList?.add('photos-open');
     });
   } else {
     photoCards.forEach(card => card.classList.remove('photos-open'));
+    ribbonWrap?.classList?.remove('photos-open');
   }
+}
+
+function toggleInlinePhotos() {
+  setInlinePhotosExpanded(!inlinePhotosExpanded);
 }
 
 function isExcludedFromSearch(item) {
@@ -1045,6 +1058,29 @@ async function loadHwData(silent = false) {
   }
 }
 
+function openLessonPhotoLightbox(lessonId, index = 0) {
+  const l = lessonsCache.find(x => x && x.id === lessonId);
+  const photos = Array.isArray(l?.photo_urls) ? l.photo_urls : [];
+  if (!photos.length) return;
+  const safeIdx = Math.max(0, Math.min(photos.length - 1, Number(index) || 0));
+  openLightbox(photos[safeIdx], photos);
+}
+
+function openDayGalleryLightbox(dayId, flatIndex = 0) {
+  const dayLessons = lessonsCache
+    .filter(l => l && l.day_of_week === dayId && !isWindowLesson(l))
+    .sort((a, b) => a.lesson_number - b.lesson_number || a.id - b.id);
+  const allPhotos = [];
+  for (const l of dayLessons) {
+    if (Array.isArray(l.photo_urls) && l.photo_urls.length) {
+      allPhotos.push(...l.photo_urls);
+    }
+  }
+  if (!allPhotos.length) return;
+  const safeIdx = Math.max(0, Math.min(allPhotos.length - 1, Number(flatIndex) || 0));
+  openLightbox(allPhotos[safeIdx], allPhotos);
+}
+
 function renderLessonsHtmlForDay(dayId, nowDate = new Date(), allowEmptyAction = true) {
   const dayLessons = lessonsCache
     .filter(l => l.day_of_week === dayId)
@@ -1061,8 +1097,33 @@ function renderLessonsHtmlForDay(dayId, nowDate = new Date(), allowEmptyAction =
 
   const adminMode = allowEmptyAction && isAdmin();
   const breakInfo = dayId === nowDate.getDay() ? getNextLessonBreakInfo(dayLessons, nowDate) : null;
+  const dayGalleryEntries = [];
+  for (const item of dayLessons) {
+    if (isWindowLesson(item) || !Array.isArray(item.photo_urls) || !item.photo_urls.length) continue;
+    for (const url of item.photo_urls) {
+      dayGalleryEntries.push({
+        url,
+        lessonNum: item.lesson_number,
+        subject: item.subject || 'Урок'
+      });
+    }
+  }
+  const dayGalleryHtml = dayGalleryEntries.length ? `
+    <div class="day-photo-ribbon-wrap ${inlinePhotosExpanded ? 'photos-open' : ''}">
+      <div class="day-photo-ribbon-inner">
+        <div class="day-photo-ribbon">
+          ${dayGalleryEntries.map((item, gIdx) => `
+            <button type="button" class="day-photo-ribbon-card" onclick="event.stopPropagation(); openDayGalleryLightbox(${dayId}, ${gIdx})" aria-label="${esc(item.subject)} — фото ${gIdx + 1}">
+              <img src="${esc(item.url)}" alt="${esc(item.subject)}" loading="lazy" decoding="async" />
+              <span class="day-photo-ribbon-label">${item.lessonNum} · ${esc(item.subject)}</span>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+    </div>
+  ` : '';
 
-  return dayLessons.map(l => {
+  return dayGalleryHtml + dayLessons.map(l => {
     if (isWindowLesson(l)) {
       const canOpen = adminMode;
       return `
@@ -1096,9 +1157,9 @@ function renderLessonsHtmlForDay(dayId, nowDate = new Date(), allowEmptyAction =
     const inlinePhotosHtml = photosCount ? `
       <div class="lesson-inline-photos-wrap">
         <div class="lesson-inline-photos-inner">
-          <div class="lesson-inline-photos">
-            ${photos.map(url => `
-              <div class="lesson-inline-photo-item${loadedInlinePhotoUrls.has(url) ? '' : ' is-loading'}" onclick="event.stopPropagation(); openLightbox('${esc(url)}')">
+          <div class="lesson-inline-photos" data-photo-count="${photosCount === 1 ? '1' : (photosCount === 2 ? '2' : 'many')}">
+            ${photos.map((url, idx) => `
+              <div class="lesson-inline-photo-item${loadedInlinePhotoUrls.has(url) ? '' : ' is-loading'}" onclick="event.stopPropagation(); openLessonPhotoLightbox(${l.id}, ${idx})">
                 <img ${showPhotosOpen ? `src="${esc(url)}"` : `data-src="${esc(url)}"`} alt="Фото ДЗ" ${showPhotosOpen ? 'loading="eager" decoding="sync"' : 'loading="lazy" decoding="async"'} />
               </div>
             `).join('')}
@@ -1133,6 +1194,14 @@ function renderLessonsHtmlForDay(dayId, nowDate = new Date(), allowEmptyAction =
               </div>
             ` : ''}
           </div>
+          ${photosCount ? `
+            <button type="button" class="lesson-compact-thumb${photosCount > 1 ? ' is-stack' : ''}"
+                    onclick="event.stopPropagation(); openLessonPhotoLightbox(${l.id}, 0)"
+                    aria-label="Открыть фото (${photosCount})">
+              <img src="${esc(photos[0])}" alt="Фото ДЗ" loading="lazy" decoding="async" />
+              ${photosCount > 1 ? `<span class="lesson-compact-thumb-badge">+${photosCount - 1}</span>` : ''}
+            </button>
+          ` : ''}
           ${adminMode ? `<div class="drag-handle" title="Потяните, чтобы поменять номер урока">${ICON.grip}</div>` : ''}
         </div>
         ${inlinePhotosHtml}
@@ -1500,8 +1569,11 @@ async function showBaseScheduleModal() {
 
   modal.innerHTML = `
     <div class="modal-head">
+      <div class="modal-head-left">
+        <button type="button" class="close-x" onclick="closeModal()" aria-label="Закрыть">${ICON.close}</button>
+      </div>
       <h3>Основное · ${esc(dayName)}</h3>
-      <button type="button" class="close-x" onclick="closeModal()">${ICON.close}</button>
+      <span class="modal-head-spacer"></span>
     </div>
     <div class="empty">Загрузка основного расписания...</div>
   `;
@@ -1526,16 +1598,17 @@ async function showBaseScheduleModal() {
 
   modal.innerHTML = `
     <div class="modal-head">
+      <div class="modal-head-left">
+        <button type="button" class="close-x" onclick="closeModal()" aria-label="Закрыть">${ICON.close}</button>
+      </div>
       <h3>Основное · ${esc(dayName)}</h3>
-      <button type="button" class="close-x" onclick="closeModal()">${ICON.close}</button>
+      ${rows.length
+        ? `<div class="modal-head-right"><button type="button" class="btn modal-head-save" onclick="closeModal(); restoreDayFromBase();">Загрузить</button></div>`
+        : '<span class="modal-head-spacer"></span>'}
     </div>
     <div class="stack">
       <div style="font-size:12px; color:var(--muted);">${fromDb ? 'Сохранённый шаблон класса' : 'Стандартное расписание по умолчанию'}</div>
       ${bodyHtml}
-      <div class="row" style="justify-content:flex-end; gap:8px; margin-top:4px;">
-        <button type="button" class="btn secondary sm" onclick="closeModal()">Закрыть</button>
-        ${rows.length ? `<button type="button" class="btn sm" onclick="closeModal(); restoreDayFromBase();">Загрузить на ${esc(dayName)}</button>` : ''}
-      </div>
     </div>
   `;
 }
@@ -1853,26 +1926,30 @@ function openLessonModal(lessonId) {
     if (!l) return;
     const isWinStudent = isWindowLesson(l);
     const liveInfo = getCurrentLessonLiveInfo(l);
-    const photos = (l.photo_urls || []).map(url => `
+    const photos = (l.photo_urls || []).map((url, idx) => `
       <div class="photo-item">
-        <img src="${esc(url)}" onclick="openLightbox('${esc(url)}')" alt="" />
+        <img src="${esc(url)}" onclick="openLessonPhotoLightbox(${l.id}, ${idx})" alt="" />
       </div>
     `).join('');
     const attachmentsHtml = renderLessonAttachmentsHTML(l.attachments);
     const meta = l.lesson_time ? esc(l.lesson_time) : '';
 
+    const studentPhotosCount = (l.photo_urls || []).length;
     document.getElementById('modalContent').innerHTML = `
       <div class="modal-head">
-        <div>
+        <div class="modal-head-left">
+          <button type="button" class="close-x" onclick="closeModal()" aria-label="Закрыть">${ICON.close}</button>
+        </div>
+        <div class="modal-head-center">
           <h3>${l.lesson_number}. ${esc(isWinStudent ? 'Нет урока' : l.subject)}</h3>
           ${meta ? `<div style="font-size:13px; color:var(--muted); margin-top:4px;">${meta}</div>` : ''}
           ${liveInfo ? `<span class="now-countdown-pill" style="margin-top:6px;">До конца ${liveInfo.remainingMin} мин</span>` : ''}
           ${l.is_cancelled ? '<span class="badge red" style="margin-top:6px;">Урока не будет</span>' : ''}
         </div>
-        <button class="close-x" onclick="closeModal()">${ICON.close}</button>
+        <span class="modal-head-spacer"></span>
       </div>
       <div class="hw-box">${l.homework ? linkifyText(l.homework) : '<span style="color:var(--muted)">Домашнее задание не задано</span>'}</div>
-      ${photos ? `<div class="photo-grid">${photos}</div>` : ''}
+      ${photos ? `<div class="photo-grid view-photo-grid" data-photo-count="${studentPhotosCount === 1 ? '1' : (studentPhotosCount === 2 ? '2' : 'many')}">${photos}</div>` : ''}
       ${attachmentsHtml}
       ${!isWinStudent ? `
         <button type="button" class="btn tg-share-btn" style="width:100%; margin-top:12px;" onclick="shareHomeworkToTelegram(${l.id})">
@@ -1900,8 +1977,14 @@ function openLessonModal(lessonId) {
 
   document.getElementById('modalContent').innerHTML = `
     <div class="modal-head">
-      <h3>${l ? (isWin ? 'Окно в расписании' : 'Урок и ДЗ') : 'Добавить в расписание'}</h3>
-      <button class="close-x" onclick="closeModal()">${ICON.close}</button>
+      <div class="modal-head-left">
+        <button type="button" class="close-x" onclick="closeModal()" aria-label="Отмена">${ICON.close}</button>
+        ${l ? `<button type="button" class="modal-head-del" onclick="deleteLesson(${l.id})" title="Удалить" aria-label="Удалить">${ICON.trash}</button>` : ''}
+      </div>
+      <h3>${l ? (isWin ? 'Окно' : 'Урок и ДЗ') : 'Новый урок'}</h3>
+      <div class="modal-head-right">
+        <button type="button" id="saveLessonBtn" class="btn modal-head-save" onclick="saveLesson(${idArg})">Сохранить</button>
+      </div>
     </div>
     <div class="stack">
       <div class="segmented" style="--cols:2;">
@@ -1973,14 +2056,6 @@ function openLessonModal(lessonId) {
           <span>Поделиться в Telegram</span>
         </button>
       ` : ''}
-
-      <div class="row" style="justify-content: space-between; margin-top:4px;">
-        ${l ? `<button type="button" class="btn danger sm" onclick="deleteLesson(${l.id})">${ICON.trash}<span>Удалить</span></button>` : '<span></span>'}
-        <div class="row" style="gap:6px;">
-          <button type="button" class="btn secondary sm" onclick="closeModal()">Отмена</button>
-          <button type="button" id="saveLessonBtn" class="btn sm" onclick="saveLesson(${idArg})">Сохранить</button>
-        </div>
-      </div>
     </div>
   `;
 
@@ -2048,7 +2123,7 @@ async function cropPendingHwPhoto(idx) {
   const lessonIdMatch = draft.saveBtnAttr?.match(/saveLesson\((null|\d+)\)/);
   const currentLessonId = lessonIdMatch && lessonIdMatch[1] !== 'null' ? Number(lessonIdMatch[1]) : null;
 
-  const cropped = await openImageCropper(item.file, { circle: false, aspect: 4 / 3, maxSize: 1280 });
+  const cropped = await openImageCropper(item.file, { circle: false, free: true, maxSize: 1440 });
 
   openLessonModal(currentLessonId);
   if (draft.num) document.getElementById('edNum').value = draft.num;
@@ -2388,17 +2463,21 @@ function openArchivedHomeworkModal(entryId) {
   const dayFull = getDayTitleById(entry.day_of_week);
   const meta = [dayFull, entry.lesson_time, entry.teacher].filter(Boolean).map(esc).join(' · ');
 
+  const archPhotosCount = (entry.photo_urls || []).length;
   document.getElementById('modalContent').innerHTML = `
     <div class="modal-head">
-      <div>
+      <div class="modal-head-left">
+        <button type="button" class="close-x" onclick="closeModal()" aria-label="Закрыть">${ICON.close}</button>
+      </div>
+      <div class="modal-head-center">
         <h3>${esc(entry.subject)}</h3>
         ${meta ? `<div style="font-size:13px; color:var(--muted); margin-top:4px;">${meta}</div>` : ''}
         <span class="badge gray" style="margin-top:6px;">Архив · ${esc(formatArchiveDate(entry.archived_at))}</span>
       </div>
-      <button class="close-x" onclick="closeModal()">${ICON.close}</button>
+      <span class="modal-head-spacer"></span>
     </div>
     <div class="hw-box">${entry.homework ? linkifyText(entry.homework) : '<span style="color:var(--muted)">Текстового задания нет</span>'}</div>
-    ${photos ? `<div class="photo-grid">${photos}</div>` : ''}
+    ${photos ? `<div class="photo-grid view-photo-grid" data-photo-count="${archPhotosCount === 1 ? '1' : (archPhotosCount === 2 ? '2' : 'many')}">${photos}</div>` : ''}
     ${attachmentsHtml}
     <button type="button" class="btn tg-share-btn" style="width:100%; margin-top:12px;" onclick="shareArchivedHwToTelegram('${esc(entry.id)}')">
       ${TELEGRAM_SHARE_ICON}
@@ -2753,8 +2832,14 @@ function openAnnouncementModal(annId = null) {
 
   document.getElementById('modalContent').innerHTML = `
     <div class="modal-head">
-      <h3>${item ? 'Редактировать заметку' : 'Новая заметка'}</h3>
-      <button type="button" class="close-x" onclick="closeModal()">${ICON.close}</button>
+      <div class="modal-head-left">
+        <button type="button" class="close-x" onclick="closeModal()" aria-label="Отмена">${ICON.close}</button>
+        ${item ? `<button type="button" class="modal-head-del" onclick="deleteAnnouncement(${item.id})" title="Удалить" aria-label="Удалить">${ICON.trash}</button>` : ''}
+      </div>
+      <h3>${item ? 'Заметка' : 'Новая заметка'}</h3>
+      <div class="modal-head-right">
+        <button type="button" id="saveAnnBtn" class="btn modal-head-save" onclick="saveAnnouncement(${item ? item.id : 'null'})">${item ? 'Сохранить' : 'Создать'}</button>
+      </div>
     </div>
     <div class="stack">
       ${announcementsSchemaMissing ? `
@@ -2789,10 +2874,6 @@ function openAnnouncementModal(annId = null) {
           <span>Бесшумно (не отправлять уведомление)</span>
         </label>
       ` : ''}
-      <div class="row" style="gap:8px; margin-top:4px;">
-        <button type="button" class="btn secondary" style="flex:1;" onclick="closeModal()">Отмена</button>
-        <button type="button" id="saveAnnBtn" class="btn" style="flex:1;" onclick="saveAnnouncement(${item ? item.id : 'null'})">Опубликовать</button>
-      </div>
     </div>
   `;
   openModal();
@@ -2847,7 +2928,7 @@ async function saveAnnouncement(annId = null) {
     }
     if (btn) {
       btn.disabled = false;
-      btn.textContent = 'Опубликовать';
+      btn.textContent = annId ? 'Сохранить' : 'Создать';
     }
   }
 }
@@ -2860,6 +2941,7 @@ async function deleteAnnouncement(annId) {
     showToast('Не удалось удалить: ' + error.message);
     return;
   }
+  if (document.getElementById('modalBackdrop')?.classList.contains('open')) closeModal();
   await loadAnnouncements();
   showToast('Объявление удалено');
 }

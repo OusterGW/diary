@@ -101,6 +101,56 @@ function applySwipeDepthPref(enabled = getSwipeDepthPref()) {
 
 applySwipeDepthPref();
 
+function getDayPhotoLayoutPref() {
+  try {
+    const val = localStorage.getItem('diary_day_photo_layout');
+    if (['standard', 'thumbs', 'gallery'].includes(val)) return val;
+    return localStorage.getItem('diary_compact_day_layout') === 'true' ? 'thumbs' : 'standard';
+  } catch (e) {
+    return 'standard';
+  }
+}
+
+function applyDayPhotoLayoutPref(mode = getDayPhotoLayoutPref()) {
+  const val = ['standard', 'thumbs', 'gallery'].includes(mode) ? mode : 'standard';
+  document.documentElement.setAttribute('data-day-layout', val);
+  document.documentElement.setAttribute('data-compact-day', val === 'standard' ? 'off' : 'on');
+}
+
+applyDayPhotoLayoutPref();
+
+function setDayPhotoLayout(mode) {
+  const val = ['standard', 'thumbs', 'gallery'].includes(mode) ? mode : 'standard';
+  try {
+    localStorage.setItem('diary_day_photo_layout', val);
+    localStorage.setItem('diary_compact_day_layout', val !== 'standard' ? 'true' : 'false');
+  } catch (e) {}
+  applyDayPhotoLayoutPref(val);
+  if (val !== 'standard' && typeof setInlinePhotosExpanded === 'function') {
+    setInlinePhotosExpanded(true);
+  }
+  if (typeof renderLessons === 'function') renderLessons();
+  renderSettingsPage();
+  const toastMap = {
+    standard: 'Обычный вид фото',
+    thumbs: 'Включён вид «Миниатюры»',
+    gallery: 'Включён вид «Галерея»'
+  };
+  showToast(toastMap[val]);
+}
+
+function getCompactDayPref() {
+  return getDayPhotoLayoutPref() !== 'standard';
+}
+
+function applyCompactDayPref(enabled = getCompactDayPref()) {
+  applyDayPhotoLayoutPref(enabled ? 'thumbs' : 'standard');
+}
+
+function toggleCompactDayLayout(enabled) {
+  setDayPhotoLayout(enabled ? 'thumbs' : 'standard');
+}
+
 function toggleSwipeDepthAnim(enabled) {
   const on = !!enabled;
   try {
@@ -421,6 +471,13 @@ function renderSettingsPage() {
     : (themeMode === 'dark' ? 'Всегда тёмная тема' : 'Всегда светлая тема');
   const showTabbarLabels = getTabbarLabelsPref();
   const swipeDepthOn = getSwipeDepthPref();
+  const dayPhotoLayout = getDayPhotoLayoutPref();
+  const dayLayoutIdx = dayPhotoLayout === 'thumbs' ? 1 : (dayPhotoLayout === 'gallery' ? 2 : 0);
+  const dayLayoutSub = dayPhotoLayout === 'thumbs'
+    ? 'Квадратное превью 56×56 справа в строке урока'
+    : (dayPhotoLayout === 'gallery'
+        ? 'Общая горизонтальная лента всех фото дня сверху над уроками'
+        : 'Крупные фото в полную ширину под каждым уроком');
   const dockGlass = getDockGlassPref();
   const dockGlassIdx = dockGlass === 'balanced' ? 1 : (dockGlass === 'tinted' ? 2 : 0);
   const dockGlassSub = dockGlass === 'clear'
@@ -483,6 +540,20 @@ function renderSettingsPage() {
           <input type="checkbox" id="settingsSwipeDepthToggle" ${swipeDepthOn ? 'checked' : ''} onchange="toggleSwipeDepthAnim(this.checked)" />
           <span class="ios-switch-slider"></span>
         </label>
+      </div>
+
+      <div class="settings-divider"></div>
+      <div class="settings-row" style="margin-bottom: 10px;">
+        <div class="settings-row-body">
+          <div class="settings-row-title">Вид фото в дне</div>
+          <div class="settings-row-sub">${esc(dayLayoutSub)}</div>
+        </div>
+      </div>
+      <div class="segmented" style="--cols:3;">
+        <div class="seg-slider" id="dayLayoutSlider" style="--idx:${dayLayoutIdx};"></div>
+        <button type="button" id="dayLayoutStandardBtn" class="${dayPhotoLayout === 'standard' ? 'active' : ''}" onclick="setDayPhotoLayout('standard')">Обычный</button>
+        <button type="button" id="dayLayoutThumbsBtn" class="${dayPhotoLayout === 'thumbs' ? 'active' : ''}" onclick="setDayPhotoLayout('thumbs')">Миниатюры</button>
+        <button type="button" id="dayLayoutGalleryBtn" class="${dayPhotoLayout === 'gallery' ? 'active' : ''}" onclick="setDayPhotoLayout('gallery')">Галерея</button>
       </div>
     </div>
 

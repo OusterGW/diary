@@ -459,8 +459,13 @@ function openBugModal() {
 
   document.getElementById('modalContent').innerHTML = `
     <div class="modal-head">
+      <div class="modal-head-left">
+        <button type="button" class="close-x" onclick="closeModal()" aria-label="Отмена">${ICON.close}</button>
+      </div>
       <h3>Отправить баг</h3>
-      <button class="close-x" onclick="closeModal()">${ICON.close}</button>
+      <div class="modal-head-right">
+        <button type="button" id="sendBugBtn" class="btn modal-head-save" onclick="submitBugReport()">Отправить</button>
+      </div>
     </div>
     <div class="stack">
       <div class="field">
@@ -489,11 +494,6 @@ function openBugModal() {
       </div>
 
       <div id="bugMsg" class="msg"></div>
-
-      <div class="row" style="justify-content:flex-end; gap:8px; margin-top:4px;">
-        <button class="btn secondary sm" onclick="closeModal()">Отмена</button>
-        <button id="sendBugBtn" class="btn sm" onclick="submitBugReport()">Отправить</button>
-      </div>
     </div>
   `;
   openModal();

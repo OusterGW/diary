@@ -416,8 +416,13 @@ function openProfileEditModal() {
 
   modal.innerHTML = `
     <div class="modal-head">
-      <h3>Редактировать профиль</h3>
-      <button type="button" class="close-x" onclick="closeModal()">${ICON.close}</button>
+      <div class="modal-head-left">
+        <button type="button" class="close-x" onclick="closeModal()" aria-label="Отмена">${ICON.close}</button>
+      </div>
+      <h3>Профиль</h3>
+      <div class="modal-head-right">
+        <button type="button" id="saveProfBtn" class="btn modal-head-save" onclick="saveProfileName()">Сохранить</button>
+      </div>
     </div>
     <div class="stack">
       <div class="field">
@@ -436,11 +441,6 @@ function openProfileEditModal() {
       </div>
 
       <div id="profMsg" class="msg"></div>
-
-      <div class="row" style="gap:8px; margin-top:4px;">
-        <button type="button" class="btn secondary" style="flex:1;" onclick="closeModal()">Отмена</button>
-        <button type="button" id="saveProfBtn" class="btn" style="flex:1;" onclick="saveProfileName()">Сохранить</button>
-      </div>
     </div>
   `;
   renderProfilePhotoRow();

@@ -20,6 +20,11 @@
       document.documentElement.setAttribute('data-tabbar-labels', lbl ? 'on' : 'off');
       var dg = localStorage.getItem('diary_dock_glass');
       document.documentElement.setAttribute('data-dock-glass', (dg === 'balanced' || dg === 'tinted') ? dg : 'clear');
+      var cd = localStorage.getItem('diary_compact_day_layout') === 'true';
+      var dl = localStorage.getItem('diary_day_photo_layout');
+      if (dl !== 'standard' && dl !== 'thumbs' && dl !== 'gallery') dl = cd ? 'thumbs' : 'standard';
+      document.documentElement.setAttribute('data-day-layout', dl);
+      document.documentElement.setAttribute('data-compact-day', dl === 'standard' ? 'off' : 'on');
       var m = document.getElementById('themeColorMeta');
       if (m) m.content = c;
     })();
@@ -31,8 +36,8 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" href="icon.png" />
-  <link rel="stylesheet" href="css/themes.css?v=10" />
-  <link rel="stylesheet" href="css/styles.css?v=65" />
+  <link rel="stylesheet" href="css/themes.css?v=11" />
+  <link rel="stylesheet" href="css/styles.css?v=72" />
 </head>
 
 <body>
@@ -238,7 +243,7 @@
     </div>
 
     <main class="container">
-      <div id="offlineBanner" class="offline-banner hidden" role="status">
+      <div id="offlineBanner" class="offline-banner hidden" role="status" onclick="retryReconnectFromBanner()" title="Нажмите, чтобы проверить подключение">
         <span>Офлайн-режим · показаны сохранённые данные</span>
       </div>
       <!-- СТРАНИЦА ДЗ -->
@@ -543,8 +548,15 @@
   </div>
 
   <!-- ЛАЙТБОКС -->
-  <div id="lightbox" class="lightbox" onclick="closeLightbox()">
+  <div id="lightbox" class="lightbox" onclick="handleLightboxBackdropClick(event)">
+    <div id="lightboxCounter" class="lightbox-counter hidden"></div>
+    <button type="button" id="lightboxPrevBtn" class="lightbox-nav prev hidden" onclick="stepLightboxPhoto(-1, event)" aria-label="Предыдущее фото">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+    </button>
     <img id="lightboxImg" src="" alt="" />
+    <button type="button" id="lightboxNextBtn" class="lightbox-nav next hidden" onclick="stepLightboxPhoto(1, event)" aria-label="Следующее фото">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+    </button>
   </div>
 
   <!-- СИСТЕМНОЕ ПОДТВЕРЖДЕНИЕ (iOS / SAFARI СТИЛЬ) -->
@@ -596,16 +608,16 @@
   <script src="js/config.js?v=7"></script>
   <script src="js/api.js?v=7"></script>
   <script src="js/auth.js?v=11"></script>
-  <script src="js/lessons.js?v=45"></script>
+  <script src="js/lessons.js?v=51"></script>
   <script src="js/members.js?v=14"></script>
-  <script src="js/profile.js?v=19"></script>
-  <script src="js/bug.js?v=19"></script>
+  <script src="js/profile.js?v=20"></script>
+  <script src="js/bug.js?v=20"></script>
   <script src="js/push.js?v=9"></script>
-  <script src="js/requests.js?v=15"></script>
-  <script src="js/settings.js?v=22"></script>
+  <script src="js/requests.js?v=16"></script>
+  <script src="js/settings.js?v=26"></script>
   <script src="js/onboarding.js?v=11"></script>
   <script src="js/tools.js?v=17"></script>
-  <script src="js/main.js?v=36"></script>
+  <script src="js/main.js?v=43"></script>
 </body>
 
 </html>
