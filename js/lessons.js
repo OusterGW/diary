@@ -686,6 +686,11 @@ function bindInlinePhotosInContainer(rootEl) {
   });
 }
 
+function handleLessonCardClick(lessonId) {
+  if (suppressNextClick) return;
+  openLessonModal(lessonId);
+}
+
 function toggleInlinePhotos() {
   finalizeDaySwipeRef?.(true);
   inlinePhotosExpanded = !inlinePhotosExpanded;
@@ -1063,7 +1068,7 @@ function renderLessonsHtmlForDay(dayId, nowDate = new Date(), allowEmptyAction =
       return `
         <div class="lesson-card window ${canOpen ? '' : 'static-card'}"
              data-lesson-id="${l.id}"
-             ${canOpen ? `onclick="if(!suppressNextClick && !inlinePhotosExpanded) openLessonModal(${l.id})"` : ''}>
+             ${canOpen ? `onclick="handleLessonCardClick(${l.id})"` : ''}>
           <div class="lesson-card-main">
             <div class="window-mark">${ICON.dash}</div>
             <div class="lesson-num">${l.lesson_number}</div>
@@ -1104,7 +1109,7 @@ function renderLessonsHtmlForDay(dayId, nowDate = new Date(), allowEmptyAction =
 
     return `
       <div class="lesson-card ${l.is_cancelled ? 'cancelled' : ''} ${done ? 'done' : ''} ${liveInfo ? 'is-current-lesson' : ''} ${isNextTarget ? `is-next-lesson${breakInfo.isSoon ? ' is-soon' : ''}` : ''} ${showPhotosOpen ? 'photos-open' : ''}"
-           data-lesson-id="${l.id}" ${photosCount ? 'data-has-photos="1"' : ''} ${isNextTarget ? `style="--break-urgency:${breakInfo.urgency.toFixed(2)}"` : ''} onclick="if(!suppressNextClick && !inlinePhotosExpanded) openLessonModal(${l.id})">
+           data-lesson-id="${l.id}" ${photosCount ? 'data-has-photos="1"' : ''} ${isNextTarget ? `style="--break-urgency:${breakInfo.urgency.toFixed(2)}"` : ''} onclick="handleLessonCardClick(${l.id})">
         <div class="lesson-card-main">
           <button class="check-btn ${done ? 'checked' : ''}" onclick="event.stopPropagation(); toggleDone(${l.id})">
             ${done ? ICON.check : ''}

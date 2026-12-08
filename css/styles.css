@@ -1192,14 +1192,6 @@ textarea {
   opacity: 0.65;
 }
 
-.lesson-list.inline-photos-mode .lesson-card {
-  cursor: default;
-}
-
-.lesson-list.inline-photos-mode .lesson-card:active {
-  transform: none;
-}
-
 .lesson-card.is-current-lesson {
   box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 3px var(--accent-soft);
 }
@@ -3630,6 +3622,10 @@ body:has(.modal-backdrop.open) {
     transform 0.56s cubic-bezier(0.22, 1, 0.36, 1),
     opacity 0.36s ease,
     visibility 0s linear 0s;
+}
+
+.slide-screen.dragging {
+  transition: none !important;
 }
 
 .slide-screen-inner {

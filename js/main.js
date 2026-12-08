@@ -420,7 +420,82 @@ function closeModal() {
   }, delay);
 }
 
+function initSlideScreenSwipeBack() {
+  const slideEl = document.getElementById('slideScreen');
+  if (!slideEl || (slideEl.dataset && slideEl.dataset.swipeBackBound === '1') || typeof slideEl.addEventListener !== 'function') return;
+  if (slideEl.dataset) slideEl.dataset.swipeBackBound = '1';
+
+  let tracking = false;
+  let swiping = false;
+  let startX = 0;
+  let startY = 0;
+  let lastDx = 0;
+  let startAt = 0;
+
+  slideEl.addEventListener('touchstart', (e) => {
+    if (!slideEl.classList.contains('open') || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    if (t.clientX > 44) return;
+    if (e.target?.closest?.('input, textarea, select')) return;
+    tracking = true;
+    swiping = false;
+    startX = t.clientX;
+    startY = t.clientY;
+    lastDx = 0;
+    startAt = Date.now();
+  }, { passive: true });
+
+  slideEl.addEventListener('touchmove', (e) => {
+    if (!tracking || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - startX;
+    const dy = t.clientY - startY;
+
+    if (!swiping) {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      if (dx <= 0 || Math.abs(dy) > dx * 0.85) {
+        tracking = false;
+        return;
+      }
+      swiping = true;
+      slideEl.classList.add('dragging');
+    }
+
+    if (e.cancelable) e.preventDefault();
+    const w = Math.max(280, (typeof window !== 'undefined' ? window.innerWidth : 0) || slideEl.offsetWidth || 360);
+    lastDx = Math.max(0, dx);
+    const prog = Math.min(1, lastDx / w);
+    slideEl.style.transform = `translate3d(${lastDx}px, 0, 0)`;
+    slideEl.style.opacity = String(Math.max(0.55, 1 - prog * 0.45).toFixed(3));
+  }, { passive: false });
+
+  const finishSwipe = (cancelled = false) => {
+    if (!tracking && !swiping) return;
+    const wasSwiping = swiping;
+    const dx = lastDx;
+    const elapsed = Date.now() - startAt;
+    tracking = false;
+    swiping = false;
+    lastDx = 0;
+
+    if (!wasSwiping) return;
+    slideEl.classList.remove('dragging');
+    slideEl.style.transform = '';
+    slideEl.style.opacity = '';
+
+    const w = Math.max(280, (typeof window !== 'undefined' ? window.innerWidth : 0) || slideEl.offsetWidth || 360);
+    if (!cancelled && (dx >= w * 0.28 || (dx >= 60 && elapsed < 260))) {
+      if (typeof activeBugDetailId !== 'undefined') activeBugDetailId = null;
+      closeSlideScreen();
+    }
+  };
+
+  slideEl.addEventListener('touchend', () => finishSwipe(false), { passive: true });
+  slideEl.addEventListener('touchcancel', () => finishSwipe(true), { passive: true });
+}
+
 function openSlideScreen() {
+  initSlideScreenSwipeBack();
   closeTopMenu();
   closeDayEditMenu();
   const el = document.getElementById('slideScreen');
@@ -433,6 +508,7 @@ function openSlideScreen() {
 }
 
 function closeSlideScreen() {
+  if (typeof activeBugDetailId !== 'undefined') activeBugDetailId = null;
   const el = document.getElementById('slideScreen');
   if (el) {
     const active = document.activeElement;

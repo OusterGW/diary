@@ -1,5 +1,5 @@
-// Diary Service Worker v6 (Push + Offline Cache)
-const SHELL_CACHE = 'diary-shell-v6';
+// Diary Service Worker v7 (Push + Offline Cache)
+const SHELL_CACHE = 'diary-shell-v7';
 const MEDIA_CACHE = 'diary-media-v3';
 const MAX_MEDIA_CACHE_ENTRIES = 80;
 
