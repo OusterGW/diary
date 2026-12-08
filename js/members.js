@@ -355,17 +355,16 @@ function renderVisitStatsModalBody() {
   const tabIdx = visitStatsTab === 'log' ? 1 : 0;
   const periodIdx = visitStatsPeriod === 'today' ? 0 : (visitStatsPeriod === 'week' ? 1 : 2);
   const { users, totals } = buildUserVisitStats(visitStatsPeriod);
-  const maxCount = Math.max(1, ...users.map(u => u.count));
+  const activeUsers = users.filter(u => u.count > 0);
 
-  const listHtml = users.length ? `
+  const listHtml = activeUsers.length ? `
     <div class="visit-stats-list">
-      ${users.map(item => {
+      ${activeUsers.map(item => {
         const u = item.profile;
         const name = safeFullName(u);
         const plat = formatVisitPlatformLabel(item.lastPlatform);
         const subParts = [formatRelativeVisitTime(item.lastVisitedAt)];
         if (plat) subParts.push(plat);
-        const pct = item.count > 0 ? Math.max(6, Math.round((item.count / maxCount) * 100)) : 0;
 
         return `
           <div class="visit-stat-row">
@@ -376,13 +375,12 @@ function renderVisitStatsModalBody() {
                 <span class="visit-stat-count">${item.count} ${pluralVisits(item.count)}</span>
               </div>
               <div class="visit-stat-sub">${esc(subParts.join(' · '))}</div>
-              <div class="visit-stat-bar"><div class="visit-stat-bar-fill" style="width:${pct}%;"></div></div>
             </div>
           </div>
         `;
       }).join('')}
     </div>
-  ` : '<div class="empty">Нет данных о заходах</div>';
+  ` : '<div class="empty">За выбранный период заходов пока нет</div>';
 
   const usersTabContentHtml = appVisitsSchemaMissing ? `
     <div class="req-sql-hint">

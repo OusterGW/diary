@@ -7461,22 +7461,6 @@ body:has(.onboarding-overlay.open) .bottom-nav-wrap {
   color: var(--muted);
 }
 
-.visit-stat-bar {
-  height: 4px;
-  width: 100%;
-  border-radius: 999px;
-  background: var(--subtle-bg);
-  overflow: hidden;
-  margin-top: 2px;
-}
-
-.visit-stat-bar-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: var(--accent);
-  transition: width 0.25s var(--ease-ios, ease);
-}
-
 .visit-log-filter {
   width: 100%;
   border-radius: 12px;
