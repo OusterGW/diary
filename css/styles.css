@@ -1216,6 +1216,13 @@ textarea {
   display: none;
 }
 
+:root[data-day-layout="thumbs"] .lesson-card .lesson-preview {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+  overflow: visible;
+}
+
 .day-photo-ribbon-wrap {
   display: none;
 }
@@ -1595,22 +1602,15 @@ textarea {
   min-width: 0;
 }
 
-.lesson-head-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-}
-
 .lesson-title {
   font-size: 15px;
   font-weight: 600;
+  line-height: 1.25;
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
   min-width: 0;
-  flex: 1;
 }
 
 .lesson-subject {
@@ -1618,10 +1618,11 @@ textarea {
   word-break: break-word;
 }
 
-.lesson-time-right {
-  flex-shrink: 0;
+.lesson-time {
+  margin-top: 2px;
   font-size: 12px;
   font-weight: 500;
+  line-height: 1.25;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
   white-space: nowrap;

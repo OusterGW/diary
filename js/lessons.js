@@ -1137,10 +1137,8 @@ function renderLessonsHtmlForDay(dayId, nowDate = new Date(), allowEmptyAction =
             <div class="window-mark">${ICON.dash}</div>
             <div class="lesson-num">${l.lesson_number}</div>
             <div class="lesson-info">
-              <div class="lesson-head-row">
-                <div class="lesson-title"><span>Нет урока</span></div>
-                ${l.lesson_time ? `<span class="lesson-time-right">${esc(l.lesson_time)}</span>` : ''}
-              </div>
+              <div class="lesson-title"><span>Нет урока</span></div>
+              ${l.lesson_time ? `<div class="lesson-time">${esc(l.lesson_time)}</div>` : ''}
             </div>
             ${adminMode ? `<div class="drag-handle" title="Потяните, чтобы поменять номер">${ICON.grip}</div>` : ''}
           </div>
@@ -1180,12 +1178,10 @@ function renderLessonsHtmlForDay(dayId, nowDate = new Date(), allowEmptyAction =
           </button>
           <div class="lesson-num">${l.lesson_number}</div>
           <div class="lesson-info">
-            <div class="lesson-head-row">
-              <div class="lesson-title">
-                <span class="lesson-subject">${esc(l.subject)}</span>
-              </div>
-              ${l.lesson_time ? `<span class="lesson-time-right">${esc(l.lesson_time)}</span>` : ''}
+            <div class="lesson-title">
+              <span class="lesson-subject">${esc(l.subject)}</span>
             </div>
+            ${l.lesson_time ? `<div class="lesson-time">${esc(l.lesson_time)}</div>` : ''}
             ${l.homework ? `<div class="lesson-preview">${esc(l.homework)}</div>` : ''}
             ${hasBadges ? `
               <div class="lesson-badges-row">
