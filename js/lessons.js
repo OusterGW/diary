@@ -100,6 +100,10 @@ function initDaySwipeGestures() {
   let swipeFinishTimer = null;
   let swipeBounceTimer = null;
   let pendingSwipeRender = false;
+  let ribbonTouchActive = false;
+  let deferredSwipeFinalize = false;
+  let ribbonScrollIdleTimer = null;
+  let activeRibbonEl = null;
   const SWIPE_PANEL_GAP = 144;
   const SWIPE_DEPTH_GAP = 52;
   const SWIPE_BADGE_SIZE = 38;
@@ -136,18 +140,41 @@ function initDaySwipeGestures() {
     previewDayId = null;
   };
 
-  const finalizePendingSwipe = (renderNow = true) => {
+  let scheduleDeferredFinalize = () => {};
+  const onActiveRibbonScroll = () => {
+    if (!ribbonTouchActive && deferredSwipeFinalize) {
+      scheduleDeferredFinalize();
+    }
+  };
+  const detachRibbonScrollListener = () => {
+    if (activeRibbonEl && typeof activeRibbonEl.removeEventListener === 'function') {
+      activeRibbonEl.removeEventListener('scroll', onActiveRibbonScroll);
+    }
+    activeRibbonEl = null;
+  };
+
+  const finalizePendingSwipe = (renderNow = true, opts = {}) => {
+    if (!opts.force && renderNow && pendingSwipeRender && ribbonTouchActive) {
+      deferredSwipeFinalize = true;
+      return;
+    }
     clearTimeout(swipeFinishTimer);
     swipeFinishTimer = null;
     clearTimeout(swipeBounceTimer);
     swipeBounceTimer = null;
+    clearTimeout(ribbonScrollIdleTimer);
+    ribbonScrollIdleTimer = null;
+    deferredSwipeFinalize = false;
+    detachRibbonScrollListener();
+
     const hadPending = pendingSwipeRender || Boolean(previewEl);
     pendingSwipeRender = false;
+    const compactDay = document.documentElement?.getAttribute('data-compact-day') === 'on';
 
     const list = document.getElementById('lessonsList');
     if (list) {
       if (renderNow && hadPending) list.classList.add('swipe-settling');
-      list.classList.remove('swipe-active');
+      list.classList.remove('swipe-active', 'swipe-exiting');
       list.style.removeProperty('transition');
       list.style.transform = '';
       list.style.filter = '';
@@ -163,13 +190,19 @@ function initDaySwipeGestures() {
         && previewEl.childNodes.length
       );
       if (canPromotePreview) {
+        const prevRibbon = previewEl.querySelector?.('.day-photo-ribbon');
+        const savedScrollLeft = prevRibbon ? (prevRibbon.scrollLeft || 0) : 0;
         list.replaceChildren(...previewEl.childNodes);
         list.classList.toggle('inline-photos-mode', inlinePhotosExpanded);
         list.querySelectorAll?.('.lesson-card[data-has-photos="1"]')?.forEach(card => {
           card.classList.toggle('photos-open', inlinePhotosExpanded);
         });
         list.querySelector?.('.day-photo-ribbon-wrap')?.classList?.toggle('photos-open', inlinePhotosExpanded);
-        if (inlinePhotosExpanded) bindInlinePhotosInContainer(list);
+        const promotedRibbon = list.querySelector?.('.day-photo-ribbon');
+        if (promotedRibbon && savedScrollLeft > 0) {
+          promotedRibbon.scrollLeft = savedScrollLeft;
+        }
+        if (inlinePhotosExpanded && !compactDay) bindInlinePhotosInContainer(list);
         if (typeof updateInlinePhotosBar === 'function') updateInlinePhotosBar();
         if (typeof isAdmin === 'function' && isAdmin()) attachDragHandlers();
         lastLiveLessonSig = getTodayLiveSignature(new Date());
@@ -182,6 +215,16 @@ function initDaySwipeGestures() {
     if (list && renderNow && hadPending) {
       setTimeout(() => list.classList.remove('swipe-settling'), 120);
     }
+  };
+  scheduleDeferredFinalize = () => {
+    clearTimeout(ribbonScrollIdleTimer);
+    ribbonScrollIdleTimer = setTimeout(() => {
+      ribbonScrollIdleTimer = null;
+      if (!ribbonTouchActive && deferredSwipeFinalize) {
+        deferredSwipeFinalize = false;
+        finalizePendingSwipe(true, { force: true });
+      }
+    }, 140);
   };
   finalizeDaySwipeRef = finalizePendingSwipe;
 
@@ -210,7 +253,9 @@ function initDaySwipeGestures() {
     previewEl.className = 'lesson-list lessons-swipe-preview';
     previewEl.setAttribute('aria-hidden', 'true');
     previewEl.innerHTML = renderLessonsHtmlForDay(previewDayId, new Date(), true);
-    if (inlinePhotosExpanded) bindInlinePhotosInContainer(previewEl);
+    if (inlinePhotosExpanded && document.documentElement?.getAttribute('data-compact-day') !== 'on') {
+      bindInlinePhotosInContainer(previewEl);
+    }
 
     const gap = getSwipeGap();
     const baseOff = dir > 0 ? (wrapW + gap) : -(wrapW + gap);
@@ -283,6 +328,7 @@ function initDaySwipeGestures() {
       const ease = depthOn
         ? `${baseEase}, filter 0.56s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.48s ease`
         : baseEase;
+      list.classList.remove('swipe-exiting');
       list.classList.add('swipe-active');
       list.style.transition = ease;
       list.style.transform = '';
@@ -303,14 +349,14 @@ function initDaySwipeGestures() {
       swipeBounceTimer = setTimeout(() => {
         swipeBounceTimer = null;
         if (!tracking) {
-          list.classList.remove('swipe-active');
+          list.classList.remove('swipe-active', 'swipe-exiting');
           list.style.removeProperty('transition');
           removePreviewEl();
           unlockWrapHeight();
         }
       }, 570);
     } else {
-      list.classList.remove('swipe-active');
+      list.classList.remove('swipe-active', 'swipe-exiting');
       list.style.removeProperty('transition');
       list.style.transform = '';
       list.style.filter = '';
@@ -326,17 +372,42 @@ function initDaySwipeGestures() {
       tracking = false;
       return;
     }
+    const t = e.touches[0];
     const target = e.target;
-    if (target.closest('.days-bar, .drag-handle, .day-photo-ribbon-wrap, button, a, input, textarea, select')) {
+    const ribbonHit = target?.closest?.('.day-photo-ribbon-wrap, .day-photo-ribbon');
+    if (ribbonHit) {
+      tracking = false;
+      if (pendingSwipeRender || previewEl) {
+        ribbonTouchActive = true;
+        clearTimeout(ribbonScrollIdleTimer);
+        ribbonScrollIdleTimer = null;
+        detachRibbonScrollListener();
+        const ribbonEl = ribbonHit.classList?.contains?.('day-photo-ribbon')
+          ? ribbonHit
+          : ribbonHit.querySelector?.('.day-photo-ribbon');
+        if (ribbonEl && typeof ribbonEl.addEventListener === 'function') {
+          activeRibbonEl = ribbonEl;
+          ribbonEl.addEventListener('scroll', onActiveRibbonScroll, { passive: true });
+        }
+      }
+      return;
+    }
+    if (target?.closest?.('.days-bar, .drag-handle, button, a, input, textarea, select')) {
       tracking = false;
       return;
     }
     // Если предыдущий свайп ещё завершался — мгновенно доводим его до конца,
     // чтобы список не оставался уехавшим за экран и не давал чёрный экран
     if (swipeFinishTimer || pendingSwipeRender || swipeBounceTimer || previewEl) {
-      finalizePendingSwipe(true);
+      finalizePendingSwipe(true, { force: true });
+      const postHit = typeof document.elementFromPoint === 'function'
+        ? document.elementFromPoint(t.clientX, t.clientY)
+        : null;
+      if (postHit?.closest?.('.days-bar, .drag-handle, .day-photo-ribbon-wrap, .day-photo-ribbon, button, a, input, textarea, select')) {
+        tracking = false;
+        return;
+      }
     }
-    const t = e.touches[0];
     tracking = true;
     lockedAxis = null;
     startX = t.clientX;
@@ -444,9 +515,9 @@ function initDaySwipeGestures() {
         const depthOn = isSwipeDepthEnabled();
         const gap = getSwipeGap();
         const outX = dir > 0 ? -(wrapW + gap) : (wrapW + gap);
-        const baseEase = 'transform 0.62s cubic-bezier(0.22, 1, 0.36, 1)';
+        const baseEase = 'transform 0.36s cubic-bezier(0.22, 1, 0.36, 1)';
         const ease = depthOn
-          ? `${baseEase}, filter 0.62s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.54s ease`
+          ? `${baseEase}, filter 0.36s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.32s ease`
           : baseEase;
         void previewEl.offsetWidth;
 
@@ -456,7 +527,7 @@ function initDaySwipeGestures() {
         const curScrollY = typeof window !== 'undefined' ? (window.scrollY || 0) : 0;
         if (topOff > 0 && curScrollY > 0 && typeof window.scrollTo === 'function') {
           const targetScrollY = Math.max(0, curScrollY - topOff);
-          previewEl.style.transition = `${ease}, top 0.48s cubic-bezier(0.22, 1, 0.36, 1)`;
+          previewEl.style.transition = `${ease}, top 0.34s cubic-bezier(0.22, 1, 0.36, 1)`;
           previewEl.style.top = '0px';
           try {
             window.scrollTo({ top: targetScrollY, behavior: 'smooth' });
@@ -468,7 +539,7 @@ function initDaySwipeGestures() {
         }
 
         if (list) {
-          list.classList.add('swipe-active');
+          list.classList.add('swipe-active', 'swipe-exiting');
           list.style.transition = ease;
           if (depthOn) {
             list.style.transform = `translate3d(${outX}px, 0, 0) scale(0.86)`;
@@ -478,6 +549,8 @@ function initDaySwipeGestures() {
             list.style.transform = `translate3d(${outX}px, 0, 0)`;
           }
         }
+        previewEl.classList.add('is-settling');
+        previewEl.removeAttribute?.('aria-hidden');
         if (depthOn) {
           previewEl.style.transform = 'translate3d(0, 0, 0) scale(1)';
           previewEl.style.filter = 'blur(0px)';
@@ -485,7 +558,13 @@ function initDaySwipeGestures() {
         } else {
           previewEl.style.transform = 'translate3d(0, 0, 0)';
         }
-        positionSwipeBadge(outX, wrapW, dir, `${baseEase}, opacity 0.54s ease`, 1.18, 0.9);
+        positionSwipeBadge(outX, wrapW, dir, `${baseEase}, opacity 0.32s ease`, 1.18, 0.9);
+        const settlingEl = previewEl;
+        settlingEl.addEventListener?.('transitionend', (ev) => {
+          if (ev.target === settlingEl && ev.propertyName === 'transform' && pendingSwipeRender && previewEl === settlingEl) {
+            finalizePendingSwipe(true);
+          }
+        });
         const nextId = previewDayId;
         selectedDay = nextId;
         pendingSwipeRender = true;
@@ -493,7 +572,7 @@ function initDaySwipeGestures() {
         clearTimeout(swipeFinishTimer);
         swipeFinishTimer = setTimeout(() => {
           finalizePendingSwipe(true);
-        }, 635);
+        }, 390);
       } else {
         resetListDrag(false);
         stepDay(dx < 0 ? 1 : -1);
@@ -504,8 +583,16 @@ function initDaySwipeGestures() {
     setTimeout(() => { suppressNextClick = false; }, 60);
   };
 
-  pageHw.addEventListener('touchend', () => finishSwipe(false), { passive: true });
-  pageHw.addEventListener('touchcancel', () => finishSwipe(true), { passive: true });
+  const handleTouchFinish = (cancelled) => {
+    if (ribbonTouchActive) {
+      ribbonTouchActive = false;
+      if (deferredSwipeFinalize) scheduleDeferredFinalize();
+    }
+    finishSwipe(cancelled);
+  };
+
+  pageHw.addEventListener('touchend', () => handleTouchFinish(false), { passive: true });
+  pageHw.addEventListener('touchcancel', () => handleTouchFinish(true), { passive: true });
 }
 
 let lastRenderedDayIdx = null;
@@ -637,6 +724,7 @@ function updateInlinePhotosBar() {
 const loadedInlinePhotoUrls = new Set();
 
 function bindInlinePhotosInContainer(rootEl) {
+  if (document.documentElement?.getAttribute('data-compact-day') === 'on') return;
   if (!rootEl || typeof rootEl.querySelectorAll !== 'function') return;
   rootEl.querySelectorAll('.lesson-inline-photo-item img').forEach(img => {
     const item = img.closest?.('.lesson-inline-photo-item');
@@ -1154,6 +1242,8 @@ function renderLessonsHtmlForDay(dayId, nowDate = new Date(), allowEmptyAction =
     const filesCount = Array.isArray(l.attachments) ? l.attachments.length : 0;
     const hasBadges = Boolean(liveInfo || isNextTarget || l.is_cancelled || photosCount || filesCount);
     const showPhotosOpen = photosCount > 0 && inlinePhotosExpanded;
+    const isCompactDay = document.documentElement?.getAttribute('data-compact-day') === 'on';
+    const eagerInlinePhoto = showPhotosOpen && !isCompactDay;
 
     const inlinePhotosHtml = photosCount ? `
       <div class="lesson-inline-photos-wrap">
@@ -1161,7 +1251,7 @@ function renderLessonsHtmlForDay(dayId, nowDate = new Date(), allowEmptyAction =
           <div class="lesson-inline-photos" data-photo-count="${photosCount === 1 ? '1' : (photosCount === 2 ? '2' : 'many')}">
             ${photos.map((url, idx) => `
               <div class="lesson-inline-photo-item${loadedInlinePhotoUrls.has(url) ? '' : ' is-loading'}" onclick="event.stopPropagation(); openLessonPhotoLightbox(${l.id}, ${idx})">
-                <img ${showPhotosOpen ? `src="${esc(url)}"` : `data-src="${esc(url)}"`} alt="Фото ДЗ" ${showPhotosOpen ? 'loading="eager" decoding="sync"' : 'loading="lazy" decoding="async"'} />
+                <img ${eagerInlinePhoto ? `src="${esc(url)}"` : `data-src="${esc(url)}"`} alt="Фото ДЗ" ${eagerInlinePhoto ? 'loading="eager" decoding="sync"' : 'loading="lazy" decoding="async"'} />
               </div>
             `).join('')}
           </div>
@@ -2954,4 +3044,225 @@ async function deleteAnnouncement(annId) {
   if (document.getElementById('modalBackdrop')?.classList.contains('open')) closeModal();
   await loadAnnouncements();
   showToast('Объявление удалено');
+}
+
+// --- Расписание звонков и перемен (единое на все дни, для super_admin) ---
+let bellScheduleDraft = null;
+
+async function loadBellScheduleFromServer() {
+  if (!db || typeof db.from !== 'function') return;
+  try {
+    const { data, error } = await db
+      .from('app_settings')
+      .select('value')
+      .eq('key', 'bell_schedule')
+      .maybeSingle();
+    if (error || !data?.value) return;
+    applyBellScheduleConfig(data.value, { persist: true });
+    if (lessonsCache.length && typeof renderLessons === 'function') {
+      renderLessons();
+    }
+  } catch (e) {}
+}
+
+function buildBellScheduleRowsHtml(cfg) {
+  const times = computeLessonTimesFromBellSchedule(cfg);
+  const rows = [];
+  for (let i = 1; i <= cfg.lessonCount; i++) {
+    rows.push(`
+      <div class="bell-lesson-row">
+        <span class="bell-lesson-num">${i} урок</span>
+        <span class="bell-lesson-time" id="bellPreviewTime_${i}">${esc(times[i] || '')}</span>
+      </div>
+    `);
+    if (i < cfg.lessonCount) {
+      const br = cfg.breaks[i - 1] ?? 10;
+      rows.push(`
+        <div class="bell-break-row">
+          <span class="bell-break-label">Перемена после ${i}-го</span>
+          <div class="bell-break-input-wrap">
+            <input type="number" class="bell-break-input" min="0" max="60" value="${br}"
+              oninput="updateBellScheduleDraft('break', this.value, ${i - 1})"
+              aria-label="Перемена после ${i}-го урока (мин)" />
+            <span class="bell-break-unit">мин</span>
+          </div>
+        </div>
+      `);
+    }
+  }
+  return rows.join('');
+}
+
+function refreshBellSchedulePreviewTimes() {
+  if (!bellScheduleDraft) return;
+  const times = computeLessonTimesFromBellSchedule(bellScheduleDraft);
+  for (let i = 1; i <= bellScheduleDraft.lessonCount; i++) {
+    const el = document.getElementById(`bellPreviewTime_${i}`);
+    if (el) el.textContent = times[i] || '';
+  }
+}
+
+function updateBellScheduleDraft(field, value, breakIndex = -1) {
+  if (!bellScheduleDraft) bellScheduleDraft = getBellScheduleConfig();
+  if (field === 'firstStart') {
+    if (!/^\d{1,2}:\d{2}$/.test(String(value || '').trim())) return;
+    bellScheduleDraft = normalizeBellSchedule({ ...bellScheduleDraft, firstStart: value });
+    refreshBellSchedulePreviewTimes();
+  } else if (field === 'lessonDuration') {
+    const num = Number(value);
+    if (!Number.isFinite(num) || num < 10 || num > 120) return;
+    bellScheduleDraft = normalizeBellSchedule({ ...bellScheduleDraft, lessonDuration: num });
+    refreshBellSchedulePreviewTimes();
+  } else if (field === 'lessonCount') {
+    const num = Number(value);
+    if (!Number.isFinite(num) || num < 4 || num > 12) return;
+    const prevCount = bellScheduleDraft.lessonCount;
+    bellScheduleDraft = normalizeBellSchedule({ ...bellScheduleDraft, lessonCount: num });
+    if (bellScheduleDraft.lessonCount !== prevCount) {
+      const listEl = document.getElementById('bellScheduleList');
+      if (listEl) listEl.innerHTML = buildBellScheduleRowsHtml(bellScheduleDraft);
+    }
+  } else if (field === 'break' && breakIndex >= 0) {
+    const num = Number(value);
+    if (!Number.isFinite(num) || num < 0 || num > 120) return;
+    const nextBreaks = [...bellScheduleDraft.breaks];
+    nextBreaks[breakIndex] = Math.min(60, Math.max(0, Math.round(num)));
+    bellScheduleDraft = normalizeBellSchedule({ ...bellScheduleDraft, breaks: nextBreaks });
+    refreshBellSchedulePreviewTimes();
+  }
+}
+
+function renderBellScheduleModal() {
+  const modal = document.getElementById('modalContent');
+  if (!modal) return;
+  if (!bellScheduleDraft) bellScheduleDraft = getBellScheduleConfig();
+  const cfg = bellScheduleDraft;
+
+  modal.innerHTML = `
+    <div class="modal-head">
+      <div class="modal-head-left">
+        <button type="button" class="close-x" onclick="closeModal()" aria-label="Закрыть">${ICON.close}</button>
+      </div>
+      <h3>Расписание звонков</h3>
+      <div class="modal-head-right">
+        <button type="button" class="btn sm secondary" style="border-radius:999px;" onclick="resetBellScheduleDraft()">Сбросить</button>
+      </div>
+    </div>
+    <div class="stack" style="gap:12px;">
+      <div class="bell-hint">Одно расписание времени уроков и перемен применяется ко всем дням недели.</div>
+      <div class="bell-schedule-grid">
+        <div class="field">
+          <label>Начало 1-го</label>
+          <input id="bellFirstStart" type="time" value="${esc(cfg.firstStart)}"
+            oninput="updateBellScheduleDraft('firstStart', this.value)"
+            onchange="updateBellScheduleDraft('firstStart', this.value)" />
+        </div>
+        <div class="field">
+          <label>Урок (мин)</label>
+          <input id="bellLessonDur" type="number" min="15" max="90" value="${cfg.lessonDuration}"
+            oninput="updateBellScheduleDraft('lessonDuration', this.value)" />
+        </div>
+        <div class="field">
+          <label>Уроков</label>
+          <input id="bellLessonCount" type="number" min="4" max="12" value="${cfg.lessonCount}"
+            oninput="updateBellScheduleDraft('lessonCount', this.value)"
+            onchange="updateBellScheduleDraft('lessonCount', this.value)" />
+        </div>
+      </div>
+      <div id="bellScheduleList" class="bell-schedule-list">
+        ${buildBellScheduleRowsHtml(cfg)}
+      </div>
+      <div id="bellScheduleMsg" class="msg"></div>
+      <button type="button" id="bellSaveBtn" class="btn" style="width:100%;" onclick="saveBellScheduleFromModal()">Сохранить на все дни</button>
+    </div>
+  `;
+}
+
+function resetBellScheduleDraft() {
+  bellScheduleDraft = normalizeBellSchedule(DEFAULT_BELL_SCHEDULE);
+  renderBellScheduleModal();
+}
+
+function openBellScheduleModal() {
+  if (typeof isSuperAdmin !== 'function' || !isSuperAdmin()) return;
+  if (typeof closeTopMenu === 'function') closeTopMenu();
+  bellScheduleDraft = getBellScheduleConfig();
+  renderBellScheduleModal();
+  openModal();
+}
+
+async function saveBellScheduleFromModal() {
+  if (typeof isSuperAdmin !== 'function' || !isSuperAdmin()) return;
+  const saveBtn = document.getElementById('bellSaveBtn');
+  const msgEl = document.getElementById('bellScheduleMsg');
+  if (msgEl) msgEl.textContent = '';
+
+  const startEl = document.getElementById('bellFirstStart');
+  const durEl = document.getElementById('bellLessonDur');
+  const countEl = document.getElementById('bellLessonCount');
+  const breakEls = document.querySelectorAll('#bellScheduleList .bell-break-input');
+  const draftInput = {
+    firstStart: startEl?.value || bellScheduleDraft?.firstStart || DEFAULT_BELL_SCHEDULE.firstStart,
+    lessonDuration: durEl?.value ?? bellScheduleDraft?.lessonDuration ?? DEFAULT_BELL_SCHEDULE.lessonDuration,
+    lessonCount: countEl?.value ?? bellScheduleDraft?.lessonCount ?? DEFAULT_BELL_SCHEDULE.lessonCount,
+    breaks: breakEls && breakEls.length
+      ? Array.from(breakEls).map(el => Number(el.value))
+      : (bellScheduleDraft?.breaks || DEFAULT_BELL_SCHEDULE.breaks)
+  };
+
+  const normalized = applyBellScheduleConfig(draftInput, { persist: true });
+  bellScheduleDraft = normalized;
+
+  if (saveBtn) {
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'Сохранение...';
+  }
+
+  try {
+    if (db && typeof db.from === 'function') {
+      try {
+        await db.from('app_settings').upsert({
+          key: 'bell_schedule',
+          value: normalized,
+          updated_at: new Date().toISOString(),
+          updated_by: currentUser?.id || null
+        });
+      } catch (e) {}
+
+      const lessonUpdates = [];
+      lessonsCache.forEach(l => {
+        const nextTime = LESSON_TIMES[l.lesson_number];
+        if (nextTime && l.lesson_time !== nextTime) {
+          l.lesson_time = nextTime;
+          lessonUpdates.push(db.from('lessons').update({ lesson_time: nextTime }).eq('id', l.id));
+        }
+      });
+      if (lessonUpdates.length) {
+        await Promise.allSettled(lessonUpdates);
+      }
+
+      const baseUpdates = [];
+      for (let num = 1; num <= normalized.lessonCount; num++) {
+        const nextTime = LESSON_TIMES[num];
+        if (nextTime) {
+          baseUpdates.push(db.from('base_lessons').update({ lesson_time: nextTime }).eq('lesson_number', num));
+        }
+      }
+      if (baseUpdates.length) {
+        await Promise.allSettled(baseUpdates);
+      }
+    }
+
+    if (typeof updateAutoMetaPreview === 'function') updateAutoMetaPreview();
+    if (typeof renderLessons === 'function') renderLessons();
+    closeModal();
+    if (typeof showToast === 'function') showToast('Расписание звонков обновлено');
+  } catch (err) {
+    if (msgEl) msgEl.textContent = err?.message || 'Ошибка сохранения';
+  } finally {
+    if (saveBtn) {
+      saveBtn.disabled = false;
+      saveBtn.textContent = 'Сохранить на все дни';
+    }
+  }
 }

@@ -36,8 +36,8 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="apple-touch-icon" href="icon.png" />
-  <link rel="stylesheet" href="css/themes.css?v=11" />
-  <link rel="stylesheet" href="css/styles.css?v=78" />
+  <link rel="stylesheet" href="css/themes.css?v=12" />
+  <link rel="stylesheet" href="css/styles.css?v=86" />
 </head>
 
 <body>
@@ -83,12 +83,13 @@
           <label>Email</label>
           <input id="emailInput" type="email" placeholder="name@example.com" autocomplete="email" required />
         </div>
-        <div class="field">
+        <div id="passFieldWrap" class="field">
           <label>Пароль</label>
           <input id="passInput" type="password" placeholder="Минимум 6 символов" autocomplete="current-password"
             required />
         </div>
         <button id="authSubmitBtn" type="submit" class="btn" style="width:100%; margin-top:2px;">Войти</button>
+        <button type="button" id="authForgotBtn" class="auth-forgot-link" onclick="openPasswordResetMode()">Забыли пароль?</button>
       </form>
 
       <div id="authMsg" class="msg"></div>
@@ -116,6 +117,14 @@
           <span>Diary</span>
         </div>
         <div class="topbar-actions">
+          <button id="studentPreviewTopBtn" class="icon-nav-btn hidden" onclick="toggleStudentViewFromTopbar()"
+            aria-label="Режим просмотра: Ученик / Админ" title="Посмотреть глазами ученика">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+              stroke-linejoin="round">
+              <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"></path>
+              <circle cx="12" cy="12" r="3"></circle>
+            </svg>
+          </button>
           <button id="dayEditMenuBtn" class="icon-nav-btn hidden" onclick="toggleDayEditMenu()"
             aria-label="Основное расписание дня" title="Основное расписание">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
@@ -169,7 +178,7 @@
         <span id="menuItemRequestsLabel">Запросы ДЗ</span>
         <span id="menuRequestsBadge" class="menu-badge hidden">0</span>
       </button>
-      <div class="top-menu-divider"></div>
+      <div id="menuBugsDivider" class="top-menu-divider"></div>
       <button id="menuItemBugs" class="top-menu-item" onclick="openPageFromMenu('bugs')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"
           stroke-linejoin="round">
@@ -206,6 +215,17 @@
           <circle cx="12" cy="8" r="0.6" fill="currentColor"></circle>
         </svg>
         <span>О приложении</span>
+      </button>
+      <div id="menuSuperAdminDivider" class="top-menu-divider hidden"></div>
+      <button id="menuItemSuperAdmin" class="top-menu-item hidden" onclick="openSuperAdminHubModal()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"
+          stroke-linejoin="round">
+          <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+          <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
+          <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
+          <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+        </svg>
+        <span>Админ-панель</span>
       </button>
     </div>
 
@@ -606,19 +626,19 @@
     </defs>
   </svg>
 
-  <script src="js/config.js?v=7"></script>
-  <script src="js/api.js?v=7"></script>
-  <script src="js/auth.js?v=11"></script>
-  <script src="js/lessons.js?v=53"></script>
-  <script src="js/members.js?v=18"></script>
-  <script src="js/profile.js?v=20"></script>
-  <script src="js/bug.js?v=21"></script>
-  <script src="js/push.js?v=9"></script>
-  <script src="js/requests.js?v=17"></script>
-  <script src="js/settings.js?v=26"></script>
-  <script src="js/onboarding.js?v=11"></script>
-  <script src="js/tools.js?v=17"></script>
-  <script src="js/main.js?v=46"></script>
+  <script src="js/config.js?v=9"></script>
+  <script src="js/api.js?v=8"></script>
+  <script src="js/auth.js?v=17"></script>
+  <script src="js/lessons.js?v=56"></script>
+  <script src="js/members.js?v=21"></script>
+  <script src="js/profile.js?v=23"></script>
+  <script src="js/bug.js?v=22"></script>
+  <script src="js/push.js?v=10"></script>
+  <script src="js/requests.js?v=18"></script>
+  <script src="js/settings.js?v=27"></script>
+  <script src="js/onboarding.js?v=12"></script>
+  <script src="js/tools.js?v=18"></script>
+  <script src="js/main.js?v=52"></script>
 </body>
 
 </html>

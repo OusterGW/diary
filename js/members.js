@@ -1,4 +1,5 @@
 let membersCache = [];
+let unconfirmedUserIds = new Set();
 let appVisitsCache = [];
 let appVisitsLoaded = false;
 let appVisitsSchemaMissing = false;
@@ -9,6 +10,7 @@ let visitStatsTab = 'users';
 let visitLogUserFilter = 'ALL';
 
 function resetAppVisitsState() {
+  unconfirmedUserIds = new Set();
   appVisitsCache = [];
   appVisitsLoaded = false;
   appVisitsSchemaMissing = false;
@@ -251,8 +253,7 @@ function buildUserVisitStats(period = 'all', nowDate = new Date()) {
 
 function renderMembersVisitSummary() {
   const btn = document.getElementById('membersStatsBtn');
-  const allow = typeof isSuperAdmin === 'function' && isSuperAdmin();
-  if (btn) btn.classList.toggle('hidden', !allow);
+  if (btn) btn.classList.add('hidden');
 }
 
 function setVisitStatsPeriod(period) {
@@ -443,9 +444,27 @@ function openVisitStatsModal() {
   if (!appVisitsLoaded) loadAppVisits(false);
 }
 
+async function loadUnconfirmedUserIds() {
+  if (typeof isAdmin !== 'function' || !isAdmin() || !db || typeof db.rpc !== 'function') {
+    unconfirmedUserIds = new Set();
+    return;
+  }
+  try {
+    const { data, error } = await db.rpc('get_unconfirmed_user_ids');
+    if (error || !Array.isArray(data)) return;
+    unconfirmedUserIds = new Set(data.map(r => r?.user_id).filter(Boolean));
+    if (membersCache.length) renderMembers();
+  } catch (e) {}
+}
+
 async function loadMembers(silent = false) {
   const list = document.getElementById('membersList');
   try {
+    if (typeof isAdmin === 'function' && isAdmin()) {
+      loadUnconfirmedUserIds();
+    } else {
+      unconfirmedUserIds = new Set();
+    }
     if (typeof isSuperAdmin === 'function' && isSuperAdmin()) {
       loadAppVisits(true);
     } else {
@@ -510,6 +529,7 @@ function renderMembers() {
     const isMe = u.id === currentUser.id;
     const canManage = isSuperAdmin() && u.role !== 'super_admin' && !isMe;
     const isUserAdmin = u.role === 'admin';
+    const showUnconfirmed = typeof isAdmin === 'function' && isAdmin() && unconfirmedUserIds.has(u.id);
     const name = safeFullName(u);
     const accentColor = typeof getProfileAvatarColor === 'function' ? getProfileAvatarColor(u) : '';
     const accentStyle = !u.avatar_url && accentColor && typeof buildAvatarAccentStyle === 'function'
@@ -535,7 +555,12 @@ function renderMembers() {
         </div>
         <div class="member-body">
           <div class="member-name">${esc(name)}</div>
-          ${labels[u.role] || ''}
+          ${(labels[u.role] || showUnconfirmed) ? `
+            <div class="member-badges">
+              ${labels[u.role] || ''}
+              ${showUnconfirmed ? '<span class="badge unconfirmed">Почта не подтверждена</span>' : ''}
+            </div>
+          ` : ''}
         </div>
       </div>
     `;

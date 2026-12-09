@@ -117,12 +117,22 @@ function isSuperAdmin() {
 
 function applyRoleUI(opts = {}) {
   const admin = isAdmin();
+  const realAdmin = isRealAdmin();
+  const studentView = isStudentViewMode();
   const superAdmin = isSuperAdmin();
   document.getElementById('adminHwBar')?.classList.toggle('hidden', !admin);
   document.getElementById('studentHwBar')?.classList.toggle('hidden', admin);
   if (typeof updateDayEditMenuUI === 'function') updateDayEditMenuUI();
   if (admin) document.getElementById('addRequestBtn')?.classList.add('hidden');
   document.getElementById('addBugBtn')?.classList.toggle('hidden', admin);
+
+  const previewBtn = document.getElementById('studentPreviewTopBtn');
+  if (previewBtn) {
+    previewBtn.classList.toggle('hidden', !realAdmin);
+    previewBtn.classList.toggle('active', realAdmin && studentView);
+    previewBtn.setAttribute('aria-pressed', (realAdmin && studentView) ? 'true' : 'false');
+    previewBtn.title = studentView ? 'Режим ученика (вернуть админа)' : 'Посмотреть глазами ученика';
+  }
 
   const reqLabel = document.getElementById('menuItemRequestsLabel');
   if (reqLabel) reqLabel.textContent = admin ? 'Уведомления ДЗ' : 'Запросы ДЗ';
@@ -132,6 +142,10 @@ function applyRoleUI(opts = {}) {
 
   const bugsTitle = document.getElementById('bugsPageTitle');
   if (bugsTitle) bugsTitle.textContent = superAdmin ? 'Все баги и отзывы' : 'Отправить баг';
+  document.getElementById('menuBugsDivider')?.classList.toggle('hidden', superAdmin);
+  document.getElementById('menuItemBugs')?.classList.toggle('hidden', superAdmin);
+  document.getElementById('menuSuperAdminDivider')?.classList.toggle('hidden', !superAdmin);
+  document.getElementById('menuItemSuperAdmin')?.classList.toggle('hidden', !superAdmin);
   if (typeof updateBugsBadges === 'function') updateBugsBadges();
 
   if (opts.skipRerender) return;
@@ -159,6 +173,47 @@ function setStudentViewMode(asStudent) {
   if (typeof showToast === 'function') {
     showToast(next ? 'Просмотр: обычный участник' : 'Просмотр: режим админа');
   }
+}
+
+function toggleStudentViewFromTopbar() {
+  if (!isRealAdmin()) return;
+  setStudentViewMode(!isStudentViewMode());
+}
+
+function openSuperAdminHubModal() {
+  if (!isSuperAdmin()) return;
+  if (typeof closeTopMenu === 'function') closeTopMenu();
+  const modal = document.getElementById('modalContent');
+  if (!modal || typeof openModal !== 'function') return;
+
+  modal.innerHTML = `
+    <div class="modal-head">
+      <div class="modal-head-left">
+        <button type="button" class="close-x" onclick="closeModal()" aria-label="Закрыть">${ICON.close}</button>
+      </div>
+      <h3>Админ-панель</h3>
+      <div class="modal-head-right"></div>
+    </div>
+    <div class="super-admin-hub-grid">
+      <button type="button" class="super-admin-hub-card" onclick="closeModal(); openVisitStatsModal?.()">
+        <strong>Статистика заходов</strong>
+        <span>Кто заходил сегодня, за 7 дней и лог действий</span>
+      </button>
+      <button type="button" class="super-admin-hub-card" onclick="closeModal(); openBellScheduleModal?.()">
+        <strong>Расписание звонков</strong>
+        <span>Начало уроков, длительность и перемены на все дни</span>
+      </button>
+      <button type="button" class="super-admin-hub-card" onclick="closeModal(); switchPage?.('bugs')">
+        <strong>Все баги и отзывы</strong>
+        <span>Заявки от класса и ответы</span>
+      </button>
+      <button type="button" class="super-admin-hub-card" onclick="closeModal(); if (currentPage !== 'hw') switchPage?.('hw'); setTimeout(() => toggleDayEditMenu?.(), 60)">
+        <strong>Основное расписание дня</strong>
+        <span>Сохранить, загрузить или посмотреть шаблон дня</span>
+      </button>
+    </div>
+  `;
+  openModal();
 }
 
 async function loadMyProfile() {
@@ -194,8 +249,6 @@ function renderProfilePage() {
   const name = safeFullName(currentProfile);
   const roleLabels = { super_admin: 'Главный админ', admin: 'Админ', user: 'Ученик' };
   const roleCls = 'badge ' + (currentProfile.role === 'super_admin' ? 'orange' : currentProfile.role === 'admin' ? 'blue' : 'gray');
-  const realAdmin = isRealAdmin();
-  const studentView = isStudentViewMode();
   const avatarAccent = !currentProfile.avatar_url ? getProfileAvatarColor(currentProfile) : '';
   const avatarStyle = avatarAccent ? buildAvatarAccentStyle(avatarAccent, true) : '';
   const avatarHtml = currentProfile.avatar_url
@@ -223,24 +276,6 @@ function renderProfilePage() {
         <span>Выйти</span>
       </button>
     </div>
-
-    ${realAdmin ? `
-      <div class="settings-card profile-role-switch-card">
-        <div class="settings-row" style="margin-bottom: 10px;">
-          <div class="settings-row-body">
-            <div class="settings-row-title">Режим просмотра</div>
-            <div class="settings-row-sub">${studentView
-              ? 'Сейчас интерфейс и ДЗ показаны глазами обычного участника. Роль во вкладке «Участники» остаётся прежней.'
-              : 'Сейчас открыт полный интерфейс админа. Можно переключиться, чтобы проверить ДЗ глазами участника.'}</div>
-          </div>
-        </div>
-        <div class="segmented" style="--cols:2;">
-          <div class="seg-slider" style="--idx:${studentView ? 1 : 0};"></div>
-          <button type="button" class="${!studentView ? 'active' : ''}" onclick="setStudentViewMode(false)">Админ</button>
-          <button type="button" class="${studentView ? 'active' : ''}" onclick="setStudentViewMode(true)">Участник</button>
-        </div>
-      </div>
-    ` : ''}
   `;
 }
 

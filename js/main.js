@@ -1,6 +1,7 @@
 let currentPage = 'hw';
 let appReady = false;
 let toastTimer = null;
+let topMenuScrollGuardBound = false;
 
 const IS_IOS_PLATFORM = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -47,6 +48,7 @@ function mountFixedLayersToBody() {
   if (dayEditMenu && dayEditMenu.parentElement !== document.body) {
     document.body.appendChild(dayEditMenu);
   }
+  initTopMenuScrollGuard();
 }
 
 if (document.readyState === 'loading') {
@@ -73,12 +75,19 @@ function updateStatusBarAndIcon(theme) {
   const statusMeta = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
   if (statusMeta) statusMeta.setAttribute('content', 'black-translucent');
 
-  document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.remove());
-  const newMeta = document.createElement('meta');
-  newMeta.name = 'theme-color';
-  newMeta.id = 'themeColorMeta';
-  newMeta.content = color;
-  document.head.appendChild(newMeta);
+  const existingMetas = document.querySelectorAll('meta[name="theme-color"]');
+  let themeMeta = existingMetas[0] || document.getElementById('themeColorMeta');
+  existingMetas.forEach((m, idx) => {
+    if (idx > 0 && m !== themeMeta) m.remove();
+  });
+  if (!themeMeta) {
+    themeMeta = document.createElement('meta');
+    themeMeta.name = 'theme-color';
+    themeMeta.id = 'themeColorMeta';
+    document.head?.appendChild?.(themeMeta);
+  }
+  themeMeta.setAttribute?.('content', color);
+  themeMeta.content = color;
 
   root.style.backgroundColor = color;
   root.style.colorScheme = dark ? 'dark' : 'light';
@@ -110,7 +119,46 @@ darkMedia.addEventListener('change', () => {
 applyTheme(localStorage.getItem('diary_theme') || 'auto');
 
 // --- Выпадающие меню в шапке ---
+function isAnyTopMenuOpen() {
+  return Boolean(
+    document.getElementById('topMenu')?.classList.contains('open')
+    || document.getElementById('dayEditMenu')?.classList.contains('open')
+  );
+}
+
+function syncTopMenuScrollLock() {
+  const locked = isAnyTopMenuOpen();
+  document.documentElement?.classList?.toggle('top-menu-open', locked);
+  document.body?.classList?.toggle('top-menu-open', locked);
+}
+
+function initTopMenuScrollGuard() {
+  if (topMenuScrollGuardBound || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
+  topMenuScrollGuardBound = true;
+
+  document.addEventListener('touchmove', (e) => {
+    if (!isAnyTopMenuOpen()) return;
+    const openMenu = e.target?.closest?.('.top-menu.open');
+    if (openMenu && openMenu.scrollHeight > openMenu.clientHeight + 1) {
+      return;
+    }
+    if (e.cancelable) e.preventDefault();
+  }, { passive: false });
+
+  document.addEventListener('wheel', (e) => {
+    if (!isAnyTopMenuOpen()) return;
+    const openMenu = e.target?.closest?.('.top-menu.open');
+    if (openMenu && openMenu.scrollHeight > openMenu.clientHeight + 1) {
+      const atTop = e.deltaY < 0 && openMenu.scrollTop <= 0;
+      const atBottom = e.deltaY > 0 && openMenu.scrollTop + openMenu.clientHeight >= openMenu.scrollHeight - 1;
+      if (!atTop && !atBottom) return;
+    }
+    if (e.cancelable) e.preventDefault();
+  }, { passive: false });
+}
+
 function toggleTopMenu() {
+  initTopMenuScrollGuard();
   const menu = document.getElementById('topMenu');
   const backdrop = document.getElementById('topMenuBackdrop');
   if (!menu || !backdrop) return;
@@ -118,17 +166,20 @@ function toggleTopMenu() {
   const willOpen = !menu.classList.contains('open');
   menu.classList.toggle('open', willOpen);
   backdrop.classList.toggle('open', willOpen);
+  syncTopMenuScrollLock();
 }
 
 function closeTopMenu() {
   document.getElementById('topMenu')?.classList.remove('open');
   document.getElementById('topMenuBackdrop')?.classList.remove('open');
+  syncTopMenuScrollLock();
 }
 
 function updateDayEditMenuUI() {
   const btn = document.getElementById('dayEditMenuBtn');
   const show = typeof isAdmin === 'function' && isAdmin() && currentPage === 'hw';
-  if (btn) btn.classList.toggle('hidden', !show);
+  const isSuper = typeof isSuperAdmin === 'function' && isSuperAdmin();
+  if (btn) btn.classList.toggle('hidden', !show || isSuper);
   if (!show) closeDayEditMenu();
   const label = document.getElementById('dayEditMenuDayLabel');
   if (label && typeof DAYS !== 'undefined' && typeof selectedDay !== 'undefined') {
@@ -139,6 +190,7 @@ function updateDayEditMenuUI() {
 
 function toggleDayEditMenu() {
   if (typeof isAdmin !== 'function' || !isAdmin()) return;
+  initTopMenuScrollGuard();
   const menu = document.getElementById('dayEditMenu');
   const backdrop = document.getElementById('dayEditMenuBackdrop');
   const btn = document.getElementById('dayEditMenuBtn');
@@ -149,12 +201,14 @@ function toggleDayEditMenu() {
   menu.classList.toggle('open', willOpen);
   backdrop.classList.toggle('open', willOpen);
   if (btn) btn.classList.toggle('active', willOpen);
+  syncTopMenuScrollLock();
 }
 
 function closeDayEditMenu() {
   document.getElementById('dayEditMenu')?.classList.remove('open');
   document.getElementById('dayEditMenuBackdrop')?.classList.remove('open');
   document.getElementById('dayEditMenuBtn')?.classList.remove('active');
+  syncTopMenuScrollLock();
 }
 
 function openPageFromMenu(page) {
@@ -1843,6 +1897,7 @@ async function enterApp(user) {
   initBugsPageSwipeBack();
   await Promise.all([
     loadMyProfile(),
+    typeof loadBellScheduleFromServer === 'function' ? loadBellScheduleFromServer() : Promise.resolve(),
     loadHwData(true),
     loadMembers(true),
     typeof loadHwRequests === 'function' ? loadHwRequests(true) : Promise.resolve(),
@@ -1851,6 +1906,19 @@ async function enterApp(user) {
   ]);
   updateDaysUI();
   updateDayEditMenuUI();
+  const isSuper = typeof isSuperAdmin === 'function' ? isSuperAdmin() : false;
+  const isReal = typeof isRealAdmin === 'function' ? isRealAdmin() : false;
+  const studentView = typeof isStudentViewMode === 'function' ? isStudentViewMode() : false;
+  document.getElementById('menuBugsDivider')?.classList.toggle('hidden', isSuper);
+  document.getElementById('menuItemBugs')?.classList.toggle('hidden', isSuper);
+  document.getElementById('menuSuperAdminDivider')?.classList.toggle('hidden', !isSuper);
+  document.getElementById('menuItemSuperAdmin')?.classList.toggle('hidden', !isSuper);
+  const previewBtn = document.getElementById('studentPreviewTopBtn');
+  if (previewBtn) {
+    previewBtn.classList.toggle('hidden', !isReal);
+    previewBtn.classList.toggle('active', isReal && studentView);
+    previewBtn.setAttribute('aria-pressed', (isReal && studentView) ? 'true' : 'false');
+  }
   renderLessons();
   renderProfilePage();
   if (restoredPage === 'bugs' || (currentProfile?.role === 'super_admin' && typeof loadBugs === 'function')) {
@@ -1899,6 +1967,11 @@ function showAuthScreen() {
   if (typeof resetAppVisitsState === 'function') resetAppVisitsState();
   if (typeof resetGradesSessionState === 'function') resetGradesSessionState();
   document.getElementById('dayEditMenuBtn')?.classList.add('hidden');
+  document.getElementById('studentPreviewTopBtn')?.classList.add('hidden');
+  document.getElementById('menuBugsDivider')?.classList.remove('hidden');
+  document.getElementById('menuItemBugs')?.classList.remove('hidden');
+  document.getElementById('menuSuperAdminDivider')?.classList.add('hidden');
+  document.getElementById('menuItemSuperAdmin')?.classList.add('hidden');
   document.getElementById('adminHwBar')?.classList.add('hidden');
   document.getElementById('studentHwBar')?.classList.add('hidden');
   document.getElementById('dayAdminReqBanner')?.classList.add('hidden');
@@ -2184,6 +2257,12 @@ async function initApp() {
 
     db.auth.onAuthStateChange((event, session) => {
       if (!appReady) return;
+      if (event === 'PASSWORD_RECOVERY') {
+        setTimeout(() => {
+          if (typeof openPasswordRecoveryModal === 'function') openPasswordRecoveryModal();
+        }, 200);
+        return;
+      }
       if (event === 'SIGNED_IN' && session?.user) {
         setTimeout(() => enterApp(session.user), 0);
       } else if (event === 'SIGNED_OUT') {

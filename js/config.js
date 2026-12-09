@@ -12,6 +12,14 @@ const DAYS = [
   { id: 5, short: 'Пт', full: 'Пятница' }
 ];
 
+const BELL_SCHEDULE_STORAGE_KEY = 'diary_bell_schedule_v1';
+const DEFAULT_BELL_SCHEDULE = {
+  firstStart: '08:15',
+  lessonDuration: 40,
+  lessonCount: 10,
+  breaks: [10, 10, 15, 15, 10, 10, 10, 10, 10]
+};
+
 const LESSON_TIMES = {
   1: '08:15 - 08:55',
   2: '09:05 - 09:45',
@@ -24,6 +32,76 @@ const LESSON_TIMES = {
   9: '15:05 - 15:45',
   10: '15:55 - 16:35'
 };
+
+function formatMinutesToHHMM(totalMin) {
+  const safe = ((Math.round(totalMin) % 1440) + 1440) % 1440;
+  const hh = String(Math.floor(safe / 60)).padStart(2, '0');
+  const mm = String(safe % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+function normalizeBellSchedule(raw = {}) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const timeMatch = String(src.firstStart || DEFAULT_BELL_SCHEDULE.firstStart).trim().match(/^(\d{1,2}):(\d{2})$/);
+  const hh = timeMatch ? Math.min(23, Math.max(0, Number(timeMatch[1]))) : 8;
+  const mm = timeMatch ? Math.min(59, Math.max(0, Number(timeMatch[2]))) : 15;
+  const firstStart = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+
+  const durNum = Number(src.lessonDuration);
+  const lessonDuration = Number.isFinite(durNum) ? Math.min(90, Math.max(15, Math.round(durNum))) : DEFAULT_BELL_SCHEDULE.lessonDuration;
+
+  const countNum = Number(src.lessonCount);
+  const lessonCount = Number.isFinite(countNum) ? Math.min(12, Math.max(4, Math.round(countNum))) : DEFAULT_BELL_SCHEDULE.lessonCount;
+
+  const srcBreaks = Array.isArray(src.breaks) ? src.breaks : [];
+  const breaks = [];
+  for (let i = 0; i < Math.max(1, lessonCount - 1); i++) {
+    const rawBr = srcBreaks[i] !== undefined ? Number(srcBreaks[i]) : (DEFAULT_BELL_SCHEDULE.breaks[i] ?? 10);
+    breaks.push(Number.isFinite(rawBr) ? Math.min(60, Math.max(0, Math.round(rawBr))) : 10);
+  }
+
+  return { firstStart, lessonDuration, lessonCount, breaks };
+}
+
+function computeLessonTimesFromBellSchedule(cfg) {
+  const norm = normalizeBellSchedule(cfg);
+  const [hStr, mStr] = norm.firstStart.split(':');
+  let cursor = Number(hStr) * 60 + Number(mStr);
+  const result = {};
+  for (let i = 1; i <= norm.lessonCount; i++) {
+    const startStr = formatMinutesToHHMM(cursor);
+    const endMin = cursor + norm.lessonDuration;
+    const endStr = formatMinutesToHHMM(endMin);
+    result[i] = `${startStr} - ${endStr}`;
+    if (i < norm.lessonCount) {
+      cursor = endMin + (norm.breaks[i - 1] ?? 10);
+    }
+  }
+  return result;
+}
+
+function getBellScheduleConfig() {
+  try {
+    const raw = localStorage.getItem(BELL_SCHEDULE_STORAGE_KEY);
+    if (raw) return normalizeBellSchedule(JSON.parse(raw));
+  } catch (e) {}
+  return normalizeBellSchedule(DEFAULT_BELL_SCHEDULE);
+}
+
+function applyBellScheduleConfig(cfg, { persist = false } = {}) {
+  const norm = normalizeBellSchedule(cfg);
+  const times = computeLessonTimesFromBellSchedule(norm);
+  Object.keys(LESSON_TIMES).forEach(k => delete LESSON_TIMES[k]);
+  Object.assign(LESSON_TIMES, times);
+  if (persist) {
+    try {
+      localStorage.setItem(BELL_SCHEDULE_STORAGE_KEY, JSON.stringify(norm));
+    } catch (e) {}
+  }
+  return norm;
+}
+
+applyBellScheduleConfig(getBellScheduleConfig());
 
 const DEFAULT_BASE_SCHEDULE = {
   1: [
