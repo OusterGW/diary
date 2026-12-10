@@ -283,19 +283,19 @@ function openBellScheduleSheet() {
     title: 'Расписание звонков',
     bodyHtml: `
       <form id="bellForm" class="stack">
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-          <div class="field">
-            <label for="bellStart">Начало 1-го урока</label>
-            <input id="bellStart" class="input" type="time" value="${esc(draft.firstStart)}" />
-          </div>
+        <div class="field">
+          <label for="bellStart">Начало 1-го урока</label>
+          <input id="bellStart" class="input" type="time" value="${esc(draft.firstStart)}" />
+        </div>
+        <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;">
           <div class="field">
             <label for="bellDur">Урок (мин)</label>
             <input id="bellDur" class="input" type="number" min="15" max="90" value="${draft.lessonDuration}" />
           </div>
-        </div>
-        <div class="field">
-          <label for="bellCount">Количество уроков</label>
-          <input id="bellCount" class="input" type="number" min="4" max="12" value="${draft.lessonCount}" />
+          <div class="field">
+            <label for="bellCount">Количество уроков</label>
+            <input id="bellCount" class="input" type="number" min="4" max="12" value="${draft.lessonCount}" />
+          </div>
         </div>
         <div id="bellPreviewList" class="grouped-list"></div>
         <button type="submit" id="bellSaveBtn" class="btn">Сохранить для класса</button>

@@ -23,7 +23,6 @@ export function renderOverviewView(container) {
   container.innerHTML = `
     <div class="large-title-row">
       <h1 class="large-title">Обзор</h1>
-      <span class="large-subtitle">Вся неделя</span>
     </div>
 
     <div class="search-box">

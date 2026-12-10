@@ -100,6 +100,13 @@ img {
   min-width: 0;
 }
 
+.topbar-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  flex-shrink: 0;
+}
+
 .topbar-brand {
   font-size: 17px;
   font-weight: 600;

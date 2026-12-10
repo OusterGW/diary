@@ -24,7 +24,18 @@ import {
   toggleLessonCompletion
 } from '../services/diary.js';
 import { createHomeworkRequest, resolveRequestsForDay } from '../services/requests.js';
+import { enablePushNotifications } from '../services/push.js';
 import { ICON } from '../components/icons.js';
+
+const PUSH_PROMPT_DISMISSED_KEY = 'diary_push_prompt_dismissed';
+
+function isPushPromptDismissed() {
+  try {
+    return localStorage.getItem(PUSH_PROMPT_DISMISSED_KEY) === '1';
+  } catch (e) {
+    return false;
+  }
+}
 import { confirmDialog, openSheet } from '../components/sheet.js';
 import { openLightbox } from '../components/lightbox.js';
 import { showToast } from '../components/toast.js';
@@ -179,6 +190,7 @@ export function renderDiaryView(container) {
   lastRenderedDay = state.selectedDay;
   lastProgressPct = pct;
 
+  const showPushPrompt = state.pushSupported && !state.pushEnabled && !isPushPromptDismissed();
   const stageBuilt = buildDayStageInnerHtml(state.selectedDay, state, admin, initialPct);
 
   container.innerHTML = `
@@ -199,6 +211,18 @@ export function renderDiaryView(container) {
         `;
       }).join('')}
     </div>
+
+    ${showPushPrompt ? `
+      <div id="pushPromptCard" class="push-prompt-card">
+        <div class="push-prompt-text">Включите уведомления, чтобы сразу узнавать о новом ДЗ</div>
+        <div class="push-prompt-actions">
+          <button type="button" id="enablePushPromptBtn" class="btn sm">Включить</button>
+          <button type="button" id="dismissPushPromptBtn" class="edit-mini-btn" aria-label="Скрыть">
+            ${ICON.close}
+          </button>
+        </div>
+      </div>
+    ` : ''}
 
     <div id="diarySwipeWrap" class="diary-swipe-wrap">
       <div id="diaryDayStage" class="diary-day-stage ${slideClass}">
@@ -335,6 +359,9 @@ function bindDaySwipe(container) {
   let previewEl = null;
   let previewDir = 0;
   let targetDayId = null;
+  let settleTimer = null;
+  let pendingCommitDay = null;
+  let needsRebind = false;
 
   const GAP = 24;
   const SWIPE_EASE = 'transform 0.32s cubic-bezier(0.22, 1, 0.36, 1)';
@@ -347,6 +374,27 @@ function bindDaySwipe(container) {
     previewDir = 0;
     targetDayId = null;
     wrap.style.minHeight = '';
+  };
+
+  const interruptSettle = () => {
+    if (settleTimer) {
+      clearTimeout(settleTimer);
+      settleTimer = null;
+    }
+    settling = false;
+    if (pendingCommitDay !== null) {
+      if (previewEl) {
+        stage.innerHTML = previewEl.innerHTML;
+        needsRebind = true;
+      }
+      const committed = pendingCommitDay;
+      pendingCommitDay = null;
+      getState().selectedDay = committed;
+      lastRenderedDay = committed;
+    }
+    stage.style.transition = 'none';
+    stage.style.transform = '';
+    clearPreview();
   };
 
   const ensurePreview = (dir, wrapW) => {
@@ -372,9 +420,10 @@ function bindDaySwipe(container) {
   };
 
   wrap.addEventListener('touchstart', e => {
-    if (settling || e.touches.length !== 1) return;
+    if (e.touches.length !== 1) return;
     if (document.querySelector('.sheet-backdrop.open, .lightbox.open')) return;
     if (e.target.closest('input, textarea, select')) return;
+    if (settling) interruptSettle();
     tracking = true;
     horizontal = false;
     startX = e.touches[0].clientX;
@@ -385,7 +434,7 @@ function bindDaySwipe(container) {
   }, { passive: true });
 
   wrap.addEventListener('touchmove', e => {
-    if (!tracking || settling || e.touches.length !== 1) return;
+    if (!tracking || e.touches.length !== 1) return;
     const curX = e.touches[0].clientX;
     const curY = e.touches[0].clientY;
     const diffX = curX - startX;
@@ -424,6 +473,11 @@ function bindDaySwipe(container) {
       clearPreview();
       horizontal = false;
       dx = 0;
+      if (needsRebind) {
+        needsRebind = false;
+        pendingSlideDir = null;
+        setState({ selectedDay: getState().selectedDay });
+      }
       return;
     }
 
@@ -439,24 +493,34 @@ function bindDaySwipe(container) {
 
     if (commit && targetDayId) {
       const nextDay = targetDayId;
+      pendingCommitDay = nextDay;
       container.querySelectorAll('[data-select-day]').forEach(btn => {
         btn.classList.toggle('active', Number(btn.getAttribute('data-select-day')) === nextDay);
       });
       stage.style.transform = `translate3d(${-offX}px, 0, 0)`;
       previewEl.style.transform = 'translate3d(0, 0, 0)';
-      setTimeout(() => {
+      settleTimer = setTimeout(() => {
+        settleTimer = null;
         settling = false;
+        pendingCommitDay = null;
         pendingSlideDir = null;
         setState({ selectedDay: nextDay });
       }, 320);
     } else {
+      pendingCommitDay = null;
       stage.style.transform = 'translate3d(0, 0, 0)';
       previewEl.style.transform = `translate3d(${offX}px, 0, 0)`;
-      setTimeout(() => {
+      settleTimer = setTimeout(() => {
+        settleTimer = null;
         settling = false;
         stage.style.transition = '';
         stage.style.transform = '';
         clearPreview();
+        if (needsRebind) {
+          needsRebind = false;
+          pendingSlideDir = null;
+          setState({ selectedDay: getState().selectedDay });
+        }
       }, 320);
     }
 
@@ -479,6 +543,25 @@ function bindDiaryEvents(container, state) {
 
   container.querySelector('#onlyUndoneBtn')?.addEventListener('click', () => {
     setState({ onlyUndone: !getState().onlyUndone });
+  });
+
+  container.querySelector('#enablePushPromptBtn')?.addEventListener('click', async e => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      await enablePushNotifications();
+      showToast('Уведомления включены');
+    } catch (err) {
+      showToast(err.message);
+      btn.disabled = false;
+    }
+  });
+
+  container.querySelector('#dismissPushPromptBtn')?.addEventListener('click', () => {
+    try {
+      localStorage.setItem(PUSH_PROMPT_DISMISSED_KEY, '1');
+    } catch (e) {}
+    container.querySelector('#pushPromptCard')?.remove();
   });
 
   container.querySelectorAll('[data-toggle-lesson]').forEach(btn => {

@@ -65,6 +65,7 @@ function renderApp() {
       <header class="topbar">
         <div class="topbar-inner">
           <div class="topbar-title-group">
+            <img src="icon.png" class="topbar-icon" alt="" onerror="this.style.display='none'" />
             <span class="topbar-brand">Diary</span>
             ${state.studentPreview ? '<span class="topbar-pill">Режим ученика</span>' : ''}
           </div>
