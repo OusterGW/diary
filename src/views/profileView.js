@@ -303,27 +303,65 @@ function openBellScheduleSheet() {
     `,
     onMount(panel, close) {
       const previewEl = panel.querySelector('#bellPreviewList');
-      const renderPreview = () => {
+      const syncBreaksLength = count => {
+        const needed = Math.max(1, count - 1);
+        while (draft.breaks.length < needed) draft.breaks.push(10);
+        if (draft.breaks.length > needed) draft.breaks = draft.breaks.slice(0, needed);
+      };
+
+      const refreshTimesOnly = () => {
         const times = computeLessonTimesFromBellSchedule(draft);
-        previewEl.innerHTML = Array.from({ length: draft.lessonCount }, (_, idx) => {
-          const n = idx + 1;
-          return `
+        previewEl.querySelectorAll('[data-bell-time]').forEach(el => {
+          const num = Number(el.getAttribute('data-bell-time'));
+          el.textContent = times[num] || '';
+        });
+      };
+
+      const renderPreview = () => {
+        syncBreaksLength(draft.lessonCount);
+        const times = computeLessonTimesFromBellSchedule(draft);
+        const rows = [];
+        for (let n = 1; n <= draft.lessonCount; n++) {
+          rows.push(`
             <div class="list-row" style="min-height:40px;padding:8px 12px;">
               <span class="list-row-title">${n} урок</span>
-              <span class="list-row-sub tabular">${esc(times[n] || '')}</span>
+              <span class="list-row-sub tabular" data-bell-time="${n}">${esc(times[n] || '')}</span>
             </div>
-          `;
-        }).join('');
+          `);
+          if (n < draft.lessonCount) {
+            const brIdx = n - 1;
+            const brVal = draft.breaks[brIdx] ?? 10;
+            rows.push(`
+              <div class="list-row bell-break-row">
+                <span class="list-row-sub">Перемена после ${n}-го</span>
+                <div class="bell-break-input-wrap">
+                  <input type="number" class="bell-break-input tabular" min="0" max="60" value="${brVal}" data-break-idx="${brIdx}" aria-label="Перемена после ${n}-го урока" />
+                  <span class="list-row-sub">мин</span>
+                </div>
+              </div>
+            `);
+          }
+        }
+        previewEl.innerHTML = rows.join('');
+
+        previewEl.querySelectorAll('[data-break-idx]').forEach(inp => {
+          inp.addEventListener('input', e => {
+            const idx = Number(e.target.getAttribute('data-break-idx'));
+            const val = Number(e.target.value);
+            draft.breaks[idx] = Number.isFinite(val) ? Math.min(60, Math.max(0, Math.round(val))) : 0;
+            refreshTimesOnly();
+          });
+        });
       };
       renderPreview();
 
       panel.querySelector('#bellStart').addEventListener('input', e => {
         draft.firstStart = e.target.value;
-        renderPreview();
+        refreshTimesOnly();
       });
       panel.querySelector('#bellDur').addEventListener('input', e => {
         draft.lessonDuration = Number(e.target.value) || 40;
-        renderPreview();
+        refreshTimesOnly();
       });
       panel.querySelector('#bellCount').addEventListener('input', e => {
         draft.lessonCount = Math.min(12, Math.max(4, Number(e.target.value) || 8));

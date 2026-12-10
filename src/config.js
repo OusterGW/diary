@@ -281,14 +281,48 @@ export function getDayRelationLabel(dayId, lessons = []) {
   return 'Учебный день';
 }
 
-export function isLessonActiveNow(lesson) {
-  if (!lesson || isWindowLesson(lesson) || lesson.is_cancelled) return false;
-  if (lesson.day_of_week !== getTodayWeekday()) return false;
+export function getLessonRemainingMinutes(lesson, now = new Date()) {
+  if (!lesson || isWindowLesson(lesson) || lesson.is_cancelled) return null;
+  if (lesson.day_of_week !== now.getDay()) return null;
   const range = parseTimeRangeMinutes(lesson.lesson_time || LESSON_TIMES[lesson.lesson_number]);
-  if (!range) return false;
-  const now = new Date();
+  if (!range) return null;
   const nowMin = now.getHours() * 60 + now.getMinutes();
-  return nowMin >= range.start && nowMin <= range.end;
+  if (nowMin >= range.start && nowMin < range.end) {
+    return Math.max(1, range.end - nowMin);
+  }
+  return null;
+}
+
+export function isLessonActiveNow(lesson) {
+  return getLessonRemainingMinutes(lesson) !== null;
+}
+
+export function getCurrentBreakInfo(lessons = [], now = new Date()) {
+  const jsDay = now.getDay();
+  if (jsDay < 1 || jsDay > 5) return null;
+
+  const dayLessons = lessons
+    .filter(l => l.day_of_week === jsDay && !isWindowLesson(l) && !l.is_cancelled)
+    .sort((a, b) => a.lesson_number - b.lesson_number || a.id - b.id);
+  if (dayLessons.length < 2) return null;
+
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  for (let i = 0; i < dayLessons.length - 1; i++) {
+    const cur = dayLessons[i];
+    const next = dayLessons[i + 1];
+    const rCur = parseTimeRangeMinutes(cur.lesson_time || LESSON_TIMES[cur.lesson_number]);
+    const rNext = parseTimeRangeMinutes(next.lesson_time || LESSON_TIMES[next.lesson_number]);
+    if (!rCur || !rNext) continue;
+    if (nowMin >= rCur.end && nowMin < rNext.start) {
+      return {
+        remainingMin: Math.max(1, rNext.start - nowMin),
+        totalMin: Math.max(1, rNext.start - rCur.end),
+        afterLesson: cur.lesson_number,
+        nextSubject: next.subject || ''
+      };
+    }
+  }
+  return null;
 }
 
 export function esc(str) {

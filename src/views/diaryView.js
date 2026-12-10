@@ -4,8 +4,10 @@ import {
   SUBJECT_SUGGESTIONS,
   esc,
   getBellScheduleConfig,
+  getCurrentBreakInfo,
+  getLessonRemainingMinutes,
+  getTodayWeekday,
   hasHomeworkContent,
-  isLessonActiveNow,
   isWindowLesson,
   linkifyText,
   matchTeacherBySubject
@@ -55,6 +57,7 @@ function buildDayStageInnerHtml(dayId, state, admin, initialPctOverride = null) 
   const visibleLessons = state.onlyUndone
     ? dayLessons.filter(l => hasHomeworkContent(l) && !state.completions.has(Number(l.id)))
     : dayLessons;
+  const breakInfo = dayId === getTodayWeekday() ? getCurrentBreakInfo(state.lessons) : null;
 
   return {
     pct,
@@ -92,6 +95,15 @@ function buildDayStageInnerHtml(dayId, state, admin, initialPctOverride = null) 
         <div class="admin-req-banner">
           <span class="admin-req-banner-text">Запросов ДЗ на ${esc(dayInfo.short)}: ${activeDayRequests.length}</span>
           <button type="button" id="resolveDayReqsBtn" class="btn sm tinted">Готово</button>
+        </div>
+      ` : ''}
+
+      ${breakInfo ? `
+        <div class="live-break-banner">
+          <div class="live-break-main">
+            <span class="live-break-title">Перемена · осталось ${breakInfo.remainingMin} из ${breakInfo.totalMin} мин</span>
+            ${breakInfo.nextSubject ? `<span class="live-break-next">Далее: ${esc(breakInfo.nextSubject)}</span>` : ''}
+          </div>
         </div>
       ` : ''}
 
@@ -212,7 +224,8 @@ export function renderDiaryView(container) {
 function renderLessonCard(lesson, state, admin) {
   const isWin = isWindowLesson(lesson);
   const isDone = state.completions.has(Number(lesson.id));
-  const isCurrent = isLessonActiveNow(lesson);
+  const remainingMin = getLessonRemainingMinutes(lesson);
+  const isCurrent = remainingMin !== null;
   const hasHw = hasHomeworkContent(lesson);
   const photos = Array.isArray(lesson.photo_urls) ? lesson.photo_urls : [];
   const attachments = Array.isArray(lesson.attachments) ? lesson.attachments : [];
@@ -247,7 +260,7 @@ function renderLessonCard(lesson, state, admin) {
         <div class="lesson-meta">
           ${timeText ? `<span class="tabular">${esc(timeText)}</span>` : ''}
           ${lesson.teacher ? `<span>${esc(lesson.teacher)}</span>` : ''}
-          ${isCurrent ? '<span class="lesson-live-pill">Сейчас</span>' : ''}
+          ${isCurrent ? `<span class="lesson-live-pill tabular">Сейчас · осталось ${remainingMin} мин</span>` : ''}
           ${lesson.is_cancelled ? '<span class="lesson-cancel-pill">Отменён</span>' : ''}
         </div>
 
