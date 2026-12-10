@@ -816,6 +816,8 @@ function handleLessonCardClick(lessonId) {
 }
 
 let thumbsLayoutAnimTimer = null;
+let thumbsLayoutAnimRaf1 = 0;
+let thumbsLayoutAnimRaf2 = 0;
 
 function setInlinePhotosExpanded(enabled) {
   finalizeDaySwipeRef?.(true);
@@ -837,6 +839,14 @@ function setInlinePhotosExpanded(enabled) {
       clearTimeout(thumbsLayoutAnimTimer);
       thumbsLayoutAnimTimer = null;
     }
+    if (thumbsLayoutAnimRaf1) {
+      cancelAnimationFrame(thumbsLayoutAnimRaf1);
+      thumbsLayoutAnimRaf1 = 0;
+    }
+    if (thumbsLayoutAnimRaf2) {
+      cancelAnimationFrame(thumbsLayoutAnimRaf2);
+      thumbsLayoutAnimRaf2 = 0;
+    }
 
     const cards = Array.from(photoCards);
     cards.forEach(card => {
@@ -852,20 +862,18 @@ function setInlinePhotosExpanded(enabled) {
     cards.forEach(card => card.classList.toggle('photos-open', inlinePhotosExpanded));
     const afterHeights = cards.map(card => card.getBoundingClientRect().height);
     cards.forEach((card, idx) => card.classList.toggle('photos-open', prevStates[idx]));
-    list.classList.remove('thumbs-measuring');
 
-    let hasHeightChange = false;
     cards.forEach((card, idx) => {
       if (Math.abs(afterHeights[idx] - beforeHeights[idx]) > 0.5) {
-        hasHeightChange = true;
         card.style.height = `${beforeHeights[idx]}px`;
         card.style.overflow = 'hidden';
       }
     });
 
-    if (hasHeightChange) {
-      void list.offsetHeight;
-    }
+    // Сбрасываем layout обратно в prevStates пока transition отключён, затем переводим в рабочий режим и фиксируем кадр
+    void list.offsetHeight;
+    list.classList.remove('thumbs-measuring');
+    void list.offsetHeight;
 
     if (inlinePhotosExpanded) {
       if (typeof logAppActivity === 'function') {
@@ -874,25 +882,29 @@ function setInlinePhotosExpanded(enabled) {
       bindInlinePhotosInContainer(list);
     }
 
-    requestAnimationFrame(() => {
-      cards.forEach((card, idx) => {
-        card.classList.toggle('photos-open', inlinePhotosExpanded);
-        if (Math.abs(afterHeights[idx] - beforeHeights[idx]) > 0.5) {
-          card.style.transition = 'height 0.36s cubic-bezier(0.22, 1, 0.36, 1)';
-          card.style.height = `${afterHeights[idx]}px`;
-        }
-      });
-      ribbonWrap?.classList?.toggle('photos-open', inlinePhotosExpanded);
-    });
+    thumbsLayoutAnimRaf1 = requestAnimationFrame(() => {
+      thumbsLayoutAnimRaf1 = 0;
+      thumbsLayoutAnimRaf2 = requestAnimationFrame(() => {
+        thumbsLayoutAnimRaf2 = 0;
+        cards.forEach((card, idx) => {
+          card.classList.toggle('photos-open', inlinePhotosExpanded);
+          if (Math.abs(afterHeights[idx] - beforeHeights[idx]) > 0.5) {
+            card.style.transition = 'height 0.36s cubic-bezier(0.22, 1, 0.36, 1)';
+            card.style.height = `${afterHeights[idx]}px`;
+          }
+        });
+        ribbonWrap?.classList?.toggle('photos-open', inlinePhotosExpanded);
 
-    thumbsLayoutAnimTimer = setTimeout(() => {
-      thumbsLayoutAnimTimer = null;
-      cards.forEach(card => {
-        card.style.height = '';
-        card.style.overflow = '';
-        card.style.transition = '';
+        thumbsLayoutAnimTimer = setTimeout(() => {
+          thumbsLayoutAnimTimer = null;
+          cards.forEach(card => {
+            card.style.height = '';
+            card.style.overflow = '';
+            card.style.transition = '';
+          });
+        }, 400);
       });
-    }, 380);
+    });
     return;
   }
 
