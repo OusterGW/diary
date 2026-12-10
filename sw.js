@@ -1,7 +1,34 @@
-// Diary Service Worker v7 (Push + Offline Cache)
-const SHELL_CACHE = 'diary-shell-v7';
+// Diary Service Worker v8 (ES Modules Shell + Web Push + Offline Media Cache)
+const SHELL_CACHE = 'diary-shell-v8';
 const MEDIA_CACHE = 'diary-media-v3';
 const MAX_MEDIA_CACHE_ENTRIES = 80;
+
+const APP_SHELL_URLS = [
+  './',
+  './index.html',
+  './manifest.json',
+  './icon.png',
+  './src/styles/tokens.css',
+  './src/styles/base.css',
+  './src/styles/components.css',
+  './src/app.js',
+  './src/config.js',
+  './src/state/store.js',
+  './src/services/supabase.js',
+  './src/services/auth.js',
+  './src/services/diary.js',
+  './src/services/requests.js',
+  './src/services/members.js',
+  './src/services/push.js',
+  './src/components/icons.js',
+  './src/components/toast.js',
+  './src/components/sheet.js',
+  './src/components/lightbox.js',
+  './src/views/authView.js',
+  './src/views/diaryView.js',
+  './src/views/overviewView.js',
+  './src/views/profileView.js'
+];
 
 async function trimMediaCache(cache) {
   try {
@@ -11,27 +38,6 @@ async function trimMediaCache(cache) {
     await Promise.all(keys.slice(0, excess).map(k => cache.delete(k)));
   } catch (e) {}
 }
-const APP_SHELL_URLS = [
-  './',
-  './index.html',
-  './manifest.json',
-  './icon.png',
-  './css/themes.css',
-  './css/styles.css',
-  './js/config.js',
-  './js/api.js',
-  './js/auth.js',
-  './js/lessons.js',
-  './js/members.js',
-  './js/profile.js',
-  './js/bug.js',
-  './js/push.js',
-  './js/requests.js',
-  './js/settings.js',
-  './js/onboarding.js',
-  './js/tools.js',
-  './js/main.js'
-];
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
@@ -69,7 +75,6 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Не перехватываем динамические API-запросы Supabase Auth / REST / Edge Functions
   if (url.hostname.endsWith('.supabase.co')) {
     if (url.pathname.includes('/storage/v1/object/public/')) {
       event.respondWith((async () => {
@@ -87,7 +92,6 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // CDN-библиотеки (Supabase UMD)
   if (url.hostname === 'cdn.jsdelivr.net' || url.hostname === 'unpkg.com') {
     event.respondWith((async () => {
       const cache = await caches.open(SHELL_CACHE);
@@ -104,25 +108,6 @@ self.addEventListener('fetch', event => {
 
   if (url.origin !== self.location.origin) return;
 
-  // Версионированные ассеты (?v=...) неизменны по URL — Cache-First для мгновенного старта
-  const isVersionedAsset = url.searchParams.has('v') && /\.(?:css|js)$/i.test(url.pathname);
-  if (isVersionedAsset) {
-    event.respondWith((async () => {
-      const cache = await caches.open(SHELL_CACHE);
-      const cached = await cache.match(req);
-      if (cached) return cached;
-      try {
-        const res = await fetch(req);
-        if (res && res.ok) cache.put(req, res.clone()).catch(() => {});
-        return res;
-      } catch (e) {
-        return (await cache.match(req, { ignoreSearch: true })) || new Response('', { status: 504 });
-      }
-    })());
-    return;
-  }
-
-  // index.html и неверсионированные ресурсы: Network-First с автоматическим fallback в кеш
   event.respondWith((async () => {
     const cache = await caches.open(SHELL_CACHE);
     try {
@@ -132,10 +117,8 @@ self.addEventListener('fetch', event => {
       }
       return res;
     } catch (e) {
-      const exact = await cache.match(req);
-      if (exact) return exact;
-      const noQuery = await cache.match(req, { ignoreSearch: true });
-      if (noQuery) return noQuery;
+      const cached = (await cache.match(req)) || (await cache.match(req, { ignoreSearch: true }));
+      if (cached) return cached;
       if (req.mode === 'navigate') {
         const shell = await cache.match('./index.html', { ignoreSearch: true });
         if (shell) return shell;
@@ -167,11 +150,7 @@ self.addEventListener('push', event => {
     badge: './icon.png',
     tag: payload.tag || 'diary-hw-request',
     renotify: true,
-    data: {
-      url: targetUrl,
-      page,
-      day
-    }
+    data: { url: targetUrl, page, day }
   };
 
   event.waitUntil((async () => {
@@ -200,11 +179,7 @@ self.addEventListener('notificationclick', event => {
       try {
         if (client.url.startsWith(scopePrefix)) {
           await client.focus();
-          client.postMessage({
-            type: 'DIARY_NAVIGATE',
-            page,
-            day
-          });
+          client.postMessage({ type: 'DIARY_NAVIGATE', page, day });
           return;
         }
       } catch (e) {}
