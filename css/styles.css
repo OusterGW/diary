@@ -26,19 +26,6 @@ body {
   transition: background-color 0.24s ease, color 0.24s ease;
 }
 
-body::after {
-  content: "";
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: var(--safe-bottom, 0px);
-  background: var(--bg);
-  pointer-events: none;
-  z-index: 19;
-  transition: background-color 0.24s ease;
-}
-
 :root.theme-switching,
 :root.theme-switching *,
 :root.theme-switching *::before,
@@ -1445,15 +1432,15 @@ textarea {
   background: transparent;
   flex-shrink: 0;
   opacity: 0;
-  transform: scale(0.76);
+  transform: scale(0.84);
   pointer-events: none;
   overflow: hidden;
   cursor: zoom-in;
   transition:
-    width 0.3s cubic-bezier(0.22, 1, 0.36, 1),
-    margin-left 0.3s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.22s ease,
-    transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+    width 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    margin-left 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.26s ease,
+    transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 :root[data-day-layout="thumbs"] .lesson-card.photos-open .lesson-compact-thumb {
@@ -1463,6 +1450,10 @@ textarea {
   transform: scale(1);
   pointer-events: auto;
   overflow: visible;
+}
+
+.lesson-list.thumbs-measuring .lesson-compact-thumb {
+  transition: none !important;
 }
 
 :root[data-day-layout="thumbs"] .lesson-card.photos-open .lesson-compact-thumb:active {

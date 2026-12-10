@@ -815,6 +815,8 @@ function handleLessonCardClick(lessonId) {
   openLessonModal(lessonId);
 }
 
+let thumbsLayoutAnimTimer = null;
+
 function setInlinePhotosExpanded(enabled) {
   finalizeDaySwipeRef?.(true);
   inlinePhotosExpanded = !!enabled;
@@ -828,6 +830,72 @@ function setInlinePhotosExpanded(enabled) {
   list.classList.toggle('inline-photos-mode', inlinePhotosExpanded);
   const photoCards = list.querySelectorAll('.lesson-card[data-has-photos="1"]');
   const ribbonWrap = list.querySelector?.('.day-photo-ribbon-wrap');
+  const isThumbsLayout = document.documentElement?.getAttribute('data-day-layout') === 'thumbs';
+
+  if (isThumbsLayout && photoCards.length > 0) {
+    if (thumbsLayoutAnimTimer) {
+      clearTimeout(thumbsLayoutAnimTimer);
+      thumbsLayoutAnimTimer = null;
+    }
+
+    const cards = Array.from(photoCards);
+    cards.forEach(card => {
+      card.style.height = '';
+      card.style.overflow = '';
+      card.style.transition = '';
+    });
+
+    const prevStates = cards.map(card => card.classList.contains('photos-open'));
+    const beforeHeights = cards.map(card => card.getBoundingClientRect().height);
+
+    list.classList.add('thumbs-measuring');
+    cards.forEach(card => card.classList.toggle('photos-open', inlinePhotosExpanded));
+    const afterHeights = cards.map(card => card.getBoundingClientRect().height);
+    cards.forEach((card, idx) => card.classList.toggle('photos-open', prevStates[idx]));
+    list.classList.remove('thumbs-measuring');
+
+    let hasHeightChange = false;
+    cards.forEach((card, idx) => {
+      if (Math.abs(afterHeights[idx] - beforeHeights[idx]) > 0.5) {
+        hasHeightChange = true;
+        card.style.height = `${beforeHeights[idx]}px`;
+        card.style.overflow = 'hidden';
+      }
+    });
+
+    if (hasHeightChange) {
+      void list.offsetHeight;
+    }
+
+    if (inlinePhotosExpanded) {
+      if (typeof logAppActivity === 'function') {
+        logAppActivity('toggle_photos', typeof getDayTitleById === 'function' ? getDayTitleById(selectedDay) : '');
+      }
+      bindInlinePhotosInContainer(list);
+    }
+
+    requestAnimationFrame(() => {
+      cards.forEach((card, idx) => {
+        card.classList.toggle('photos-open', inlinePhotosExpanded);
+        if (Math.abs(afterHeights[idx] - beforeHeights[idx]) > 0.5) {
+          card.style.transition = 'height 0.36s cubic-bezier(0.22, 1, 0.36, 1)';
+          card.style.height = `${afterHeights[idx]}px`;
+        }
+      });
+      ribbonWrap?.classList?.toggle('photos-open', inlinePhotosExpanded);
+    });
+
+    thumbsLayoutAnimTimer = setTimeout(() => {
+      thumbsLayoutAnimTimer = null;
+      cards.forEach(card => {
+        card.style.height = '';
+        card.style.overflow = '';
+        card.style.transition = '';
+      });
+    }, 380);
+    return;
+  }
+
   if (inlinePhotosExpanded) {
     if (typeof logAppActivity === 'function') {
       logAppActivity('toggle_photos', typeof getDayTitleById === 'function' ? getDayTitleById(selectedDay) : '');
