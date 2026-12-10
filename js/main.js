@@ -128,6 +128,13 @@ function isAnyTopMenuOpen() {
 
 function syncTopMenuScrollLock() {
   const locked = isAnyTopMenuOpen();
+  if (locked) {
+    const appView = document.getElementById('appView');
+    if (appView) {
+      const viewMid = Math.round((typeof window !== 'undefined' ? (window.scrollY || 0) : 0) + (typeof window !== 'undefined' ? (window.innerHeight || 800) : 800) * 0.45);
+      appView.style.transformOrigin = `50% ${viewMid}px`;
+    }
+  }
   document.documentElement?.classList?.toggle('top-menu-open', locked);
   document.body?.classList?.toggle('top-menu-open', locked);
 }
@@ -158,6 +165,7 @@ function initTopMenuScrollGuard() {
 }
 
 function toggleTopMenu() {
+  mountFixedLayersToBody();
   initTopMenuScrollGuard();
   const menu = document.getElementById('topMenu');
   const backdrop = document.getElementById('topMenuBackdrop');
@@ -190,6 +198,7 @@ function updateDayEditMenuUI() {
 
 function toggleDayEditMenu() {
   if (typeof isAdmin !== 'function' || !isAdmin()) return;
+  mountFixedLayersToBody();
   initTopMenuScrollGuard();
   const menu = document.getElementById('dayEditMenu');
   const backdrop = document.getElementById('dayEditMenuBackdrop');
@@ -443,7 +452,7 @@ function closeModal() {
 
   backdrop.classList.remove('dragging');
 
-  if (modal && !modal.style.transform.includes('100%')) {
+  if (modal && !modal.style.transform.includes('100%') && !modal.style.transform.includes('scale(0.96)')) {
     if (modal._heightTimer) {
       clearTimeout(modal._heightTimer);
       modal._heightTimer = null;
@@ -451,15 +460,24 @@ function closeModal() {
     modal.style.height = '';
     modal.style.overflow = '';
     modal.classList.remove('dragging');
+    const isWideModal = typeof window !== 'undefined' && window.innerWidth >= 768;
     modal.style.transition = masterOff
       ? 'none'
-      : (springOff ? 'transform 0.24s cubic-bezier(0.25, 0.1, 0.25, 1)' : 'transform 0.26s cubic-bezier(0.32, 0.72, 0, 1)');
-    modal.style.transform = 'translate3d(0, 100%, 0)';
+      : (isWideModal
+          ? (springOff
+              ? 'transform 0.24s cubic-bezier(0.25, 0.1, 0.25, 1), opacity 0.2s ease'
+              : 'transform 0.28s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.22s ease')
+          : (springOff
+              ? 'transform 0.24s cubic-bezier(0.25, 0.1, 0.25, 1), opacity 0.2s ease'
+              : 'transform 0.32s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.24s ease'));
+    modal.style.transform = isWideModal
+      ? 'translate3d(0, 24px, 0) scale(0.96)'
+      : 'translate3d(0, 100%, 0)';
   }
   backdrop.style.setProperty('--backdrop-alpha', '0');
   backdrop.classList.remove('open');
 
-  const delay = masterOff ? 10 : (depthOff ? 260 : 300);
+  const delay = masterOff ? 10 : (depthOff ? 340 : 360);
   if (backdrop._closeTimer) clearTimeout(backdrop._closeTimer);
   backdrop._closeTimer = setTimeout(() => {
     backdrop._closeTimer = null;
@@ -2326,6 +2344,7 @@ async function initApp() {
   let startY = 0;
   let currentY = 0;
   let dragging = false;
+  let dragMode = null;
   let activeModal = null;
   let rafId = null;
 
@@ -2339,26 +2358,21 @@ async function initApp() {
     backdrop.style.setProperty('--backdrop-alpha', alpha.toFixed(3));
   };
 
-  backdrop.addEventListener('touchstart', e => {
-    if (e.target.closest('#cropViewport, #cropZoom, input[type="range"], .avatar-palette-panel, .avatar-sv-pad, .avatar-hue-slider, .modal-head button')) return;
-
-    const modal = e.target.closest('.modal');
-    if (!modal || !backdrop.classList.contains('open') || e.touches.length !== 1) return;
-    if (modal.scrollTop > 0) return;
-
+  const startDrag = (modal, clientY, mode) => {
     activeModal = modal;
-    startY = e.touches[0].clientY;
+    startY = clientY;
     currentY = 0;
     dragging = true;
+    dragMode = mode;
 
     activeModal.classList.add('dragging');
     backdrop.classList.add('dragging');
     activeModal.style.setProperty('transition', 'none', 'important');
-  }, { passive: true });
+  };
 
-  backdrop.addEventListener('touchmove', e => {
-    if (!dragging || !activeModal || e.touches.length !== 1) return;
-    const dy = e.touches[0].clientY - startY;
+  const moveDrag = (clientY, event) => {
+    if (!dragging || !activeModal) return;
+    const dy = clientY - startY;
 
     if (dy <= 0) {
       currentY = 0;
@@ -2366,10 +2380,10 @@ async function initApp() {
       return;
     }
 
-    if (e.cancelable) e.preventDefault();
+    if (event?.cancelable) event.preventDefault();
     currentY = dy;
     if (!rafId) rafId = requestAnimationFrame(renderDrag);
-  }, { passive: false });
+  };
 
   const finishDrag = cancelled => {
     if (rafId) {
@@ -2383,6 +2397,7 @@ async function initApp() {
     const shouldClose = !cancelled && currentY > Math.min(110, modalH * 0.28);
 
     dragging = false;
+    dragMode = null;
     activeModal = null;
     currentY = 0;
 
@@ -2396,7 +2411,9 @@ async function initApp() {
       const springOff = root.getAttribute('data-anim-spring') === 'off';
       modalToClose.style.transition = animOff
         ? 'none'
-        : (springOff ? 'transform 0.24s cubic-bezier(0.25, 0.1, 0.25, 1)' : 'transform 0.26s cubic-bezier(0.32, 0.72, 0, 1)');
+        : (springOff
+            ? 'transform 0.24s cubic-bezier(0.25, 0.1, 0.25, 1), opacity 0.2s ease'
+            : 'transform 0.3s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.24s ease');
       modalToClose.style.transform = 'translate3d(0, 100%, 0)';
       backdrop.style.setProperty('--backdrop-alpha', '0');
       closeModal();
@@ -2417,8 +2434,53 @@ async function initApp() {
     }
   };
 
-  backdrop.addEventListener('touchend', () => finishDrag(false));
-  backdrop.addEventListener('touchcancel', () => finishDrag(true));
+  backdrop.addEventListener('touchstart', e => {
+    if (dragging) return;
+    if (e.target.closest('#cropViewport, #cropZoom, input[type="range"], .avatar-palette-panel, .avatar-sv-pad, .avatar-hue-slider, .modal-head button, .modal-head a, .modal-head input, .modal-head select, .modal-head textarea, .modal-head label')) return;
+
+    const modal = e.target.closest('.modal');
+    if (!modal || !backdrop.classList.contains('open') || e.touches.length !== 1) return;
+
+    const startedInHead = Boolean(e.target.closest('.modal-head'));
+    if (!startedInHead && modal.scrollTop > 0) return;
+
+    startDrag(modal, e.touches[0].clientY, 'touch');
+  }, { passive: true });
+
+  backdrop.addEventListener('touchmove', e => {
+    if (!dragging || dragMode !== 'touch' || e.touches.length !== 1) return;
+    moveDrag(e.touches[0].clientY, e);
+  }, { passive: false });
+
+  backdrop.addEventListener('touchend', () => {
+    if (dragging && dragMode === 'touch') finishDrag(false);
+  });
+  backdrop.addEventListener('touchcancel', () => {
+    if (dragging && dragMode === 'touch') finishDrag(true);
+  });
+
+  backdrop.addEventListener('mousedown', e => {
+    if (dragging || e.button !== 0) return;
+    if (!e.target.closest('.modal-head')) return;
+    if (e.target.closest('button, a, input, select, textarea, label')) return;
+
+    const modal = e.target.closest('.modal');
+    if (!modal || !backdrop.classList.contains('open')) return;
+
+    if (e.cancelable) e.preventDefault();
+    startDrag(modal, e.clientY, 'mouse');
+  });
+
+  window.addEventListener('mousemove', e => {
+    if (!dragging || dragMode !== 'mouse') return;
+    moveDrag(e.clientY, e);
+  });
+  window.addEventListener('mouseup', () => {
+    if (dragging && dragMode === 'mouse') finishDrag(false);
+  });
+  window.addEventListener('blur', () => {
+    if (dragging && dragMode === 'mouse') finishDrag(true);
+  });
 })();
 
 // --- Интерактивное перетаскивание капсулы нижнего таббара (как в iOS) ---

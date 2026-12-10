@@ -35,8 +35,10 @@
   --app-width: 520px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
   --ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
-  --ease-spring: cubic-bezier(0.22, 1.15, 0.36, 1);
+  --ease-spring: cubic-bezier(0.22, 1.12, 0.36, 1);
 }
 
 @media (prefers-color-scheme: dark) {

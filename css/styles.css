@@ -585,7 +585,7 @@ body:has(.slide-screen.open) .bottom-nav-wrap {
   border: 0.5px solid var(--dock-pill-border, rgba(255, 255, 255, 0.12));
   box-shadow: var(--dock-pill-shadow, none);
   transform: translate3d(calc(var(--idx, 0) * 100%), 0, 0);
-  transition: transform 0.36s cubic-bezier(0.32, 1.24, 0.56, 1), opacity 0.2s ease;
+  transition: transform 0.38s cubic-bezier(0.32, 1.08, 0.46, 1), opacity 0.22s ease;
   will-change: transform;
   pointer-events: none;
   z-index: 1;
@@ -675,7 +675,7 @@ body:has(.slide-screen.open) .bottom-nav-wrap {
   border-radius: 10px;
   background: var(--seg-active);
   transform: translate3d(calc(var(--idx, 0) * 100%), 0, 0);
-  transition: transform 0.42s cubic-bezier(0.34, 1.42, 0.64, 1), opacity 0.2s ease;
+  transition: transform 0.38s cubic-bezier(0.32, 1.08, 0.46, 1), opacity 0.22s ease;
   will-change: transform;
   pointer-events: none;
 }
@@ -2345,7 +2345,7 @@ body.top-menu-open {
   border-radius: 26px 26px 0 0;
   padding: 0 18px calc(22px + var(--safe-bottom, 0px));
   transform: translate3d(0, 100%, 0);
-  transition: transform 0.46s cubic-bezier(0.22, 1, 0.36, 1), height 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.38s cubic-bezier(0.32, 0.72, 0, 1), height 0.44s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .modal::before {
@@ -2354,7 +2354,7 @@ body.top-menu-open {
 
 .modal-backdrop.open .modal {
   transform: translate3d(0, 0, 0);
-  transition: transform 0.56s cubic-bezier(0.22, 1, 0.36, 1), height 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.46s cubic-bezier(0.32, 0.72, 0, 1), height 0.44s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .modal.dragging,
@@ -2378,6 +2378,13 @@ body.top-menu-open {
   padding: 20px 18px 14px;
   border-bottom: 0.5px solid var(--border);
   touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.modal.dragging .modal-head {
+  cursor: grabbing;
 }
 
 .modal-head::before {
@@ -2816,7 +2823,9 @@ body.top-menu-open {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: opacity 0.2s ease, visibility 0.2s ease;
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  transition: opacity 0.3s cubic-bezier(0.32, 0.72, 0, 1), visibility 0.3s ease;
 }
 
 .top-menu-backdrop.open {
@@ -2843,7 +2852,7 @@ body.top-menu-open {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: transform 0.3s var(--ease-spring, ease), opacity 0.2s ease, visibility 0.2s ease;
+  transition: transform 0.36s cubic-bezier(0.32, 1.12, 0.44, 1), opacity 0.24s cubic-bezier(0.32, 0.72, 0, 1), visibility 0.24s ease;
 }
 
 .top-menu.open {
@@ -4961,17 +4970,20 @@ a.attach-item:active {
 
 /* 4. Глубина модальных окон (масштабирование фона при открытии) */
 #appView {
-  transition: transform 0.38s cubic-bezier(0.32, 0.72, 0, 1), border-radius 0.38s ease, opacity 0.38s ease;
+  transition: transform 0.44s cubic-bezier(0.32, 0.72, 0, 1), border-radius 0.44s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.36s ease;
   transform-origin: center top;
+  will-change: transform;
 }
 
-body:has(.modal-backdrop.open) #appView {
+body:has(.modal-backdrop.open) #appView,
+body:has(.top-menu.open) #appView {
   transform: scale(0.955);
   border-radius: 18px;
 }
 
 :root[data-anim-depth="off"] body:has(.modal-backdrop.open) #appView,
-:root[data-anim-master="off"] body:has(.modal-backdrop.open) #appView {
+:root[data-anim-master="off"] body:has(.modal-backdrop.open) #appView,
+:root[data-anim-master="off"] body:has(.top-menu.open) #appView {
   transform: none !important;
   border-radius: 0 !important;
 }
@@ -7781,4 +7793,133 @@ body:has(.onboarding-overlay.open) .bottom-nav-wrap {
 
 .visit-log-details {
   color: var(--muted);
+}
+
+/* Адаптация к широким экранам и горизонтальной ориентации */
+.topbar-inner,
+.slide-topbar-inner,
+.container,
+.slide-body {
+  padding-left: max(16px, var(--safe-left, 0px));
+  padding-right: max(16px, var(--safe-right, 0px));
+}
+
+.onboarding-shell {
+  padding-left: max(18px, var(--safe-left, 0px));
+  padding-right: max(18px, var(--safe-right, 0px));
+}
+
+.bottom-nav-wrap {
+  padding-left: max(16px, var(--safe-left, 0px));
+  padding-right: max(16px, var(--safe-right, 0px));
+}
+
+.top-menu {
+  left: max(16px, var(--safe-left, 0px), calc((100vw - var(--app-width, 520px)) / 2 + 16px));
+}
+
+.top-menu-right {
+  left: auto;
+  right: max(16px, var(--safe-right, 0px), calc((100vw - var(--app-width, 520px)) / 2 + 16px));
+}
+
+@media (orientation: landscape) and (max-height: 560px) {
+  :root {
+    --app-width: min(640px, 100vw);
+  }
+
+  .topbar-inner,
+  .slide-topbar-inner {
+    padding-top: 7px;
+    padding-bottom: 7px;
+  }
+
+  .container {
+    padding-top: calc(58px + var(--safe-top, 0px));
+    padding-bottom: calc(82px + var(--safe-bottom, 0px));
+  }
+
+  .top-menu {
+    top: calc(48px + var(--safe-top, 0px));
+  }
+
+  .bottom-nav-wrap {
+    bottom: calc(8px + var(--safe-bottom, 0px)) !important;
+  }
+
+  .modal {
+    max-height: 92dvh;
+    max-width: min(var(--app-width, 640px), calc(100vw - var(--safe-left, 0px) - var(--safe-right, 0px)));
+  }
+
+  .auth-wrap {
+    align-items: flex-start;
+    padding-top: calc(14px + var(--safe-top, 0px));
+    padding-bottom: calc(14px + var(--safe-bottom, 0px));
+  }
+}
+
+@media (min-width: 768px) {
+  :root {
+    --app-width: 680px;
+  }
+
+  .modal-backdrop {
+    justify-content: center;
+    align-items: center;
+    padding: 24px;
+  }
+
+  .modal {
+    max-width: 540px;
+    max-height: 86dvh;
+    border-radius: 26px;
+    border: 0.5px solid var(--border);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.28);
+    padding: 0 18px 22px;
+    transform: translate3d(0, 20px, 0) scale(0.97);
+    opacity: 0;
+    transition: transform 0.44s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.26s ease, height 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .modal-backdrop.open .modal {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+    transition: transform 0.48s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease, height 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .auth-card {
+    max-width: 420px;
+  }
+
+  .photo-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+    align-items: start;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 560px) and (min-width: 768px) {
+  .modal-backdrop {
+    padding: 12px max(20px, var(--safe-right, 0px)) 12px max(20px, var(--safe-left, 0px));
+  }
+
+  .modal {
+    max-height: 92dvh;
+  }
+}
+
+@media (min-width: 1100px) {
+  :root {
+    --app-width: 740px;
+  }
+
+  .modal {
+    max-width: 580px;
+  }
+
+  .container {
+    padding-left: 24px;
+    padding-right: 24px;
+  }
 }

@@ -18,14 +18,14 @@ const ANIM_FEATURES = [
     attr: 'data-anim-spring',
     title: 'Пружинная физика',
     sub: 'Упругий отскок ползунков вкладок, дней недели и нижнего дока',
-    defaultOn: false
+    defaultOn: true
   },
   {
     key: 'depth',
     attr: 'data-anim-depth',
     title: 'Глубина модальных окон',
     sub: 'Отдаление и затемнение фона при открытии нижней шторки',
-    defaultOn: false
+    defaultOn: true
   },
   {
     key: 'micro',
