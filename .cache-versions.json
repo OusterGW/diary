@@ -4,7 +4,7 @@
   "js/config.js": "dbcad16ecbb4",
   "js/api.js": "8d08e50cf0a2",
   "js/auth.js": "2a9b644fd974",
-  "js/lessons.js": "ff49ac1ba4ff",
+  "js/lessons.js": "aa5bba5dbe50",
   "js/members.js": "5aa4908a2e59",
   "js/profile.js": "a5788f5c6b20",
   "js/bug.js": "3a5786e37ace",
@@ -13,5 +13,5 @@
   "js/settings.js": "73193f8167e6",
   "js/onboarding.js": "2bb644a8e54c",
   "js/tools.js": "69450bbcd26a",
-  "js/main.js": "ef4f3368b003"
+  "js/main.js": "dc03c879a0e3"
 }

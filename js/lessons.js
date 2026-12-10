@@ -1,16 +1,47 @@
+const SMART_DAY_SWITCH_OFFSET_MIN = 30;
+const FALLBACK_AFTER_SCHOOL_MIN = 15 * 60 + 30;
+let lessonsCache = [];
+
 function getTodayWeekday() {
   const d = new Date().getDay();
   return (d >= 1 && d <= 5) ? d : 1;
 }
 
-function getSmartDefaultDay() {
-  const now = new Date();
-  const dow = now.getDay(); // 0 = Вс, 1 = Пн, ..., 5 = Пт, 6 = Сб
-  const minutes = now.getHours() * 60 + now.getMinutes();
-  const afterSchool = minutes >= 15 * 60 + 30; // После 15:30 переключаем на следующий учебный день
+function getLastActiveLessonEndMinutes(dayId, lessonsSource = null) {
+  const source = Array.isArray(lessonsSource)
+    ? lessonsSource
+    : (lessonsCache.length
+      ? lessonsCache.filter(l => Number(l.day_of_week) === Number(dayId))
+      : (typeof DEFAULT_BASE_SCHEDULE !== 'undefined' && Array.isArray(DEFAULT_BASE_SCHEDULE[dayId])
+        ? DEFAULT_BASE_SCHEDULE[dayId]
+        : []));
 
-  if (dow === 0 || dow === 6 || (dow === 5 && afterSchool)) return 1;
-  if (afterSchool) return dow + 1;
+  let maxEndMin = null;
+  for (const l of source) {
+    if (!l || l.is_cancelled || isWindowLesson(l)) continue;
+    const timeStr = l.lesson_time || (typeof LESSON_TIMES !== 'undefined' ? LESSON_TIMES[l.lesson_number] : '');
+    const range = typeof parseLessonTimeRange === 'function' ? parseLessonTimeRange(timeStr) : null;
+    if (range && (maxEndMin === null || range.endMin > maxEndMin)) {
+      maxEndMin = range.endMin;
+    }
+  }
+  return maxEndMin;
+}
+
+function getSmartDefaultDay(nowDate = new Date(), lessonsSource = null) {
+  const now = nowDate instanceof Date ? nowDate : new Date();
+  const dow = now.getDay(); // 0 = Вс, 1 = Пн, ..., 5 = Пт, 6 = Сб
+  if (dow === 0 || dow === 6) return 1;
+
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  const lastEndMin = getLastActiveLessonEndMinutes(dow, lessonsSource);
+  const switchAtMin = lastEndMin !== null
+    ? (lastEndMin + SMART_DAY_SWITCH_OFFSET_MIN)
+    : FALLBACK_AFTER_SCHOOL_MIN;
+
+  if (minutes >= switchAtMin) {
+    return dow === 5 ? 1 : dow + 1;
+  }
   return dow;
 }
 
@@ -19,7 +50,6 @@ const MAX_LESSON_FILE_MB = 25;
 
 let selectedDay = getSmartDefaultDay();
 let editorType = 'lesson';
-let lessonsCache = [];
 let completedSet = new Set();
 let daysInitialized = false;
 let suppressNextClick = false;

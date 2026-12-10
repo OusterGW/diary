@@ -1871,20 +1871,27 @@ async function enterApp(user) {
   currentUser = user;
   selectedDay = typeof getSmartDefaultDay === 'function' ? getSmartDefaultDay() : 1;
   let restoredPage = 'hw';
+  let hasExplicitDay = false;
 
   try {
     const allowedPages = ['hw', 'members', 'profile', 'settings', 'bugs', 'requests', 'about'];
     const savedPage = sessionStorage.getItem('diary_restore_page');
     const savedDay = Number(sessionStorage.getItem('diary_restore_day'));
     if (savedPage && allowedPages.includes(savedPage)) restoredPage = savedPage;
-    if (savedDay >= 1 && savedDay <= 5) selectedDay = savedDay;
+    if (savedDay >= 1 && savedDay <= 5) {
+      selectedDay = savedDay;
+      hasExplicitDay = true;
+    }
     sessionStorage.removeItem('diary_restore_page');
     sessionStorage.removeItem('diary_restore_day');
 
     const urlParams = new URLSearchParams(location.search || '');
     const paramPage = urlParams.get('page');
     const paramDay = Number(urlParams.get('day'));
-    if (paramDay >= 1 && paramDay <= 5) selectedDay = paramDay;
+    if (paramDay >= 1 && paramDay <= 5) {
+      selectedDay = paramDay;
+      hasExplicitDay = true;
+    }
     if (paramPage && allowedPages.includes(paramPage)) restoredPage = paramPage;
     if ((paramPage || urlParams.get('day') || urlParams.has('code') || (typeof location !== 'undefined' && String(location.hash || '').includes('access_token='))) && typeof history !== 'undefined' && history.replaceState) {
       history.replaceState(null, '', location.pathname);
@@ -1904,6 +1911,9 @@ async function enterApp(user) {
     typeof loadAnnouncements === 'function' ? loadAnnouncements(true) : Promise.resolve(),
     typeof loadGradesFromServer === 'function' ? loadGradesFromServer(true) : Promise.resolve()
   ]);
+  if (!hasExplicitDay && typeof getSmartDefaultDay === 'function') {
+    selectedDay = getSmartDefaultDay();
+  }
   updateDaysUI();
   updateDayEditMenuUI();
   const isSuper = typeof isSuperAdmin === 'function' ? isSuperAdmin() : false;
@@ -2164,7 +2174,10 @@ async function retryReconnectFromBanner() {
 function enterAppOffline(user, snap) {
   currentUser = user;
   currentProfile = snap?.profile || { id: user.id, email: user.email, full_name: user.email, role: 'user' };
-  selectedDay = typeof getSmartDefaultDay === 'function' ? getSmartDefaultDay() : 1;
+  const offlineTodayLessons = Array.isArray(snap?.lessons)
+    ? snap.lessons.filter(l => Number(l.day_of_week) === new Date().getDay())
+    : null;
+  selectedDay = typeof getSmartDefaultDay === 'function' ? getSmartDefaultDay(new Date(), offlineTodayLessons) : 1;
 
   if (typeof applyRoleUI === 'function') {
     applyRoleUI({ skipRerender: true });
