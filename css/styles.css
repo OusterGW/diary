@@ -1857,8 +1857,31 @@ textarea {
 
 .bell-schedule-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 0.85fr);
   gap: 8px;
+  align-items: end;
+}
+
+.bell-schedule-grid .field {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.bell-schedule-grid input[type="time"],
+.bell-schedule-grid input[type="number"] {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  height: 42px;
+  box-sizing: border-box;
+  -webkit-appearance: none;
+  appearance: none;
+  padding: 0 10px;
+}
+
+.bell-schedule-grid input[type="time"]::-webkit-date-and-time-value {
+  text-align: center;
+  margin: 0;
 }
 
 .bell-schedule-list {
