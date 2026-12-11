@@ -1228,6 +1228,45 @@ function recordHomeworkToArchive(lessons = []) {
   } catch (e) {}
 }
 
+async function normalizeDayLessonNumbers(dayId, priorityLessonId = null, desiredNum = null, persistToDb = true) {
+  const dayLessons = lessonsCache
+    .filter(l => l && Number(l.day_of_week) === Number(dayId))
+    .sort((a, b) => Number(a.lesson_number) - Number(b.lesson_number) || Number(a.id) - Number(b.id));
+
+  if (!dayLessons.length) return;
+
+  if (priorityLessonId !== null && desiredNum !== null) {
+    const curIdx = dayLessons.findIndex(l => String(l.id) === String(priorityLessonId));
+    if (curIdx >= 0) {
+      const [moved] = dayLessons.splice(curIdx, 1);
+      const targetIdx = Math.max(0, Math.min(dayLessons.length, Math.round(Number(desiredNum)) - 1));
+      dayLessons.splice(targetIdx, 0, moved);
+    }
+  }
+
+  const updates = [];
+  dayLessons.forEach((lesson, idx) => {
+    const newNum = idx + 1;
+    const newTime = (typeof LESSON_TIMES !== 'undefined' && LESSON_TIMES[newNum])
+      ? LESSON_TIMES[newNum]
+      : (lesson.lesson_time || '');
+    if (Number(lesson.lesson_number) !== newNum || (newTime && lesson.lesson_time !== newTime)) {
+      lesson.lesson_number = newNum;
+      if (newTime) lesson.lesson_time = newTime;
+      updates.push({ id: lesson.id, lesson_number: newNum, lesson_time: lesson.lesson_time });
+    }
+  });
+
+  if (updates.length && persistToDb && typeof isAdmin === 'function' && isAdmin() && db && typeof db.from === 'function') {
+    await Promise.allSettled(
+      updates.map(u => db.from('lessons').update({
+        lesson_number: u.lesson_number,
+        lesson_time: u.lesson_time
+      }).eq('id', u.id))
+    );
+  }
+}
+
 async function loadHwData(silent = false) {
   try {
     const [lessonsRes, compRes] = await Promise.all([
@@ -1252,6 +1291,9 @@ async function loadHwData(silent = false) {
 
     lessonsCache = newLessons;
     completedSet = new Set(newCompArr);
+    for (let d = 1; d <= 5; d++) {
+      await normalizeDayLessonNumbers(d, null, null, true);
+    }
 
     if (changed) {
       if (typeof saveOfflineSnapshot === 'function' && currentUser?.id) {
@@ -1547,15 +1589,14 @@ async function applyDraggedOrder() {
   const originalIds = dayLessons.map(l => l.id);
   if (JSON.stringify(orderedIds) === JSON.stringify(originalIds)) return;
 
-  const slotNumbers = dayLessons.map(l => l.lesson_number).sort((a, b) => a - b);
   const updates = [];
 
   orderedIds.forEach((id, idx) => {
     const lesson = lessonsCache.find(l => l.id === id);
-    const newNum = slotNumbers[idx];
-    if (!lesson || lesson.lesson_number === newNum) return;
+    const newNum = idx + 1;
+    const newTime = LESSON_TIMES[newNum] || lesson?.lesson_time || '';
+    if (!lesson || (lesson.lesson_number === newNum && lesson.lesson_time === newTime)) return;
 
-    const newTime = LESSON_TIMES[newNum] || lesson.lesson_time;
     lesson.lesson_number = newNum;
     lesson.lesson_time = newTime;
     updates.push({ id, lesson_number: newNum, lesson_time: newTime });
@@ -2186,8 +2227,7 @@ function openLessonModal(lessonId) {
   pendingFiles = [];
 
   const dayLessons = lessonsCache.filter(x => x.day_of_week === selectedDay);
-  const maxNum = dayLessons.length ? Math.max(...dayLessons.map(x => x.lesson_number)) : 0;
-  const numVal = l ? l.lesson_number : maxNum + 1;
+  const numVal = l ? l.lesson_number : dayLessons.length + 1;
   const idArg = l ? l.id : 'null';
 
   document.getElementById('modalContent').innerHTML = `
@@ -2468,6 +2508,7 @@ async function saveLesson(lessonId) {
       const idx = lessonsCache.findIndex(x => x.id === savedRow.id);
       if (idx >= 0) lessonsCache[idx] = { ...lessonsCache[idx], ...savedRow };
       else lessonsCache.push(savedRow);
+      await normalizeDayLessonNumbers(day_of_week, savedRow.id, lesson_number, true);
       renderLessons();
     }
 
@@ -2506,8 +2547,11 @@ async function deleteLesson(lessonId) {
   const ok = await showIosConfirm('Удалить эту запись из расписания?', { title: 'Удаление записи', danger: true });
   if (!ok) return;
   const delObj = lessonsCache.find(x => x && x.id === lessonId);
+  const delDay = delObj?.day_of_week ?? selectedDay;
   const { error } = await db.from('lessons').delete().eq('id', lessonId);
   if (error) { await showIosAlert('Не удалось удалить: ' + error.message, 'Ошибка'); return; }
+  lessonsCache = lessonsCache.filter(x => x && x.id !== lessonId);
+  await normalizeDayLessonNumbers(delDay, null, null, true);
   if (typeof logAppActivity === 'function') logAppActivity('delete_lesson', delObj?.subject || `#${lessonId}`);
   closeModal();
   await loadHwData();
