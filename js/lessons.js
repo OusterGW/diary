@@ -2751,6 +2751,22 @@ function openArchivedHomeworkModal(entryId) {
   openModal();
 }
 
+function openArchiveDatePicker() {
+  const inp = document.getElementById('archiveDateInput');
+  if (!inp) return;
+  try {
+    if (typeof inp.showPicker === 'function') {
+      inp.showPicker();
+    } else {
+      inp.focus();
+      inp.click();
+    }
+  } catch (e) {
+    inp.focus();
+    inp.click();
+  }
+}
+
 function openSearchArchive() {
   const container = document.getElementById('slideScreenContent');
   if (!container) return;
@@ -2823,7 +2839,7 @@ function openSearchArchive() {
           <button type="button" class="req-chip" data-preset="yesterday" onclick="setArchiveDatePreset('yesterday')">Вчера</button>
           <button type="button" class="req-chip" data-preset="week" onclick="setArchiveDatePreset('week')">7 дней</button>
         </div>
-        <label id="archiveDatePickerBtn" class="req-chip archive-date-picker" title="Выбрать конкретную дату">
+        <button type="button" id="archiveDatePickerBtn" class="req-chip archive-date-picker" onclick="openArchiveDatePicker()" title="Выбрать конкретную дату">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="3" y="4" width="18" height="17" rx="3"></rect>
             <line x1="16" y1="2" x2="16" y2="6"></line>
@@ -2831,8 +2847,8 @@ function openSearchArchive() {
             <line x1="3" y1="10" x2="21" y2="10"></line>
           </svg>
           <span id="archiveDatePickerLabel">Дата</span>
-          <input id="archiveDateInput" type="date" value="" onchange="setArchiveExactDate(this.value)" aria-label="Выбрать дату" />
-        </label>
+          <input id="archiveDateInput" type="date" value="" onchange="setArchiveExactDate(this.value)" tabindex="-1" aria-label="Выбрать дату" />
+        </button>
       </div>
 
       <div id="archiveResultsList" class="stack"></div>

@@ -6118,7 +6118,9 @@ body:has(.onboarding-overlay.open) .bottom-nav-wrap {
   position: relative;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
+  white-space: nowrap;
   flex-shrink: 0;
   overflow: hidden;
   background: var(--surface-solid);
