@@ -36,13 +36,20 @@ function withTimeout(promise, ms, errText) {
   ]);
 }
 
-function compressImage(file, maxSide = 1280, quality = 0.78) {
+function compressImage(file, maxSide = 2048, quality = 0.88) {
   return new Promise((resolve, reject) => {
+    // Не пережимаем файлы легче 500 КБ, чтобы не терять чёткость
+    if (file.size <= 500 * 1024 && (file.type === 'image/jpeg' || file.type === 'image/webp')) {
+      return resolve(file);
+    }
+
     const img = new Image();
     const url = URL.createObjectURL(file);
+
     img.onload = () => {
       URL.revokeObjectURL(url);
       let { width, height } = img;
+
       if (width > maxSide || height > maxSide) {
         if (width >= height) {
           height = Math.round((height * maxSide) / width);
@@ -52,20 +59,33 @@ function compressImage(file, maxSide = 1280, quality = 0.78) {
           height = maxSide;
         }
       }
+
       const canvas = document.createElement('canvas');
       canvas.width = width;
       canvas.height = height;
-      canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(img, 0, 0, width, height);
+
       canvas.toBlob(
-        blob => blob ? resolve(blob) : reject(new Error('Не удалось сжать фото')),
+        blob => {
+          if (!blob) return reject(new Error('Не удалось сжать фото'));
+          resolve(blob.size < file.size ? blob : file);
+        },
         'image/jpeg',
         quality
       );
     };
+
     img.onerror = () => {
       URL.revokeObjectURL(url);
       reject(new Error('Не удалось прочитать изображение'));
     };
+
     img.src = url;
   });
 }

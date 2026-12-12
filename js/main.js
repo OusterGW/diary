@@ -447,12 +447,10 @@ function closeModal() {
 
   const root = document.documentElement;
   const masterOff = root.getAttribute('data-anim-master') === 'off';
-  const springOff = root.getAttribute('data-anim-spring') === 'off';
-  const depthOff = root.getAttribute('data-anim-depth') === 'off';
 
   backdrop.classList.remove('dragging');
 
-  if (modal && !modal.style.transform.includes('100%') && !modal.style.transform.includes('scale(0.96)')) {
+  if (modal) {
     if (modal._heightTimer) {
       clearTimeout(modal._heightTimer);
       modal._heightTimer = null;
@@ -460,24 +458,10 @@ function closeModal() {
     modal.style.height = '';
     modal.style.overflow = '';
     modal.classList.remove('dragging');
-    const isWideModal = typeof window !== 'undefined' && window.innerWidth >= 768;
-    modal.style.transition = masterOff
-      ? 'none'
-      : (isWideModal
-          ? (springOff
-              ? 'transform 0.24s cubic-bezier(0.25, 0.1, 0.25, 1), opacity 0.2s ease'
-              : 'transform 0.28s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.22s ease')
-          : (springOff
-              ? 'transform 0.24s cubic-bezier(0.25, 0.1, 0.25, 1), opacity 0.2s ease'
-              : 'transform 0.32s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.24s ease'));
-    modal.style.transform = isWideModal
-      ? 'translate3d(0, 24px, 0) scale(0.96)'
-      : 'translate3d(0, 100%, 0)';
   }
-  backdrop.style.setProperty('--backdrop-alpha', '0');
   backdrop.classList.remove('open');
 
-  const delay = masterOff ? 10 : (depthOff ? 340 : 360);
+  const delay = masterOff ? 10 : 440;
   if (backdrop._closeTimer) clearTimeout(backdrop._closeTimer);
   backdrop._closeTimer = setTimeout(() => {
     backdrop._closeTimer = null;

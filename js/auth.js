@@ -1,6 +1,6 @@
 let authMode = 'login';
 
-const AUTH_REQUEST_TIMEOUT_MS = 20000;
+const AUTH_REQUEST_TIMEOUT_MS = 45000;
 const AUTH_RESEND_COOLDOWN_SEC = 60;
 const AUTH_RESEND_STORAGE_KEY = 'diary_auth_resend_until';
 
@@ -484,8 +484,8 @@ async function handleAuthSubmit(e) {
     msg.textContent = translateAuthError(err?.message || String(err));
     if (authMode === 'signup' && email) {
       showEmailConfirmNotice(email, {
-        title: 'Аккаунт мог уже создаться',
-        bodyHtml: `Во время регистрации оборвалась связь. Если письмо для <b>${esc(email)}</b> не пришло, нажмите «Отправить письмо повторно» или попробуйте войти.`
+        title: 'Не удалось получить ответ от сервера',
+        bodyHtml: `Проверьте почту (включая «Спам») для <b>${esc(email)}</b>. Если письмо не пришло, нажмите «Отправить код повторно».`
       });
     }
   } finally {

@@ -2463,7 +2463,7 @@ async function saveLesson(lessonId) {
     closeModal();
     await loadHwData();
     if (typeof logAppActivity === 'function') {
-      logAppActivity('save_lesson', `${lessonId ? 'Изменил' : 'Добавил'}: ${subject || 'Урок'}`);
+      logAppActivity('save_lesson', `${lessonId ? 'Изменил' : 'Добавил'}: ${payload.subject || 'Урок'}`);
     }
     if (isWindowLesson(payload)) {
       showToast('Окно сохранено');

@@ -105,14 +105,14 @@ function getDayPhotoLayoutPref() {
   try {
     const val = localStorage.getItem('diary_day_photo_layout');
     if (['standard', 'thumbs', 'gallery'].includes(val)) return val;
-    return localStorage.getItem('diary_compact_day_layout') === 'true' ? 'thumbs' : 'standard';
+    return localStorage.getItem('diary_compact_day_layout') === 'false' ? 'standard' : 'thumbs';
   } catch (e) {
-    return 'standard';
+    return 'thumbs';
   }
 }
 
 function applyDayPhotoLayoutPref(mode = getDayPhotoLayoutPref()) {
-  const val = ['standard', 'thumbs', 'gallery'].includes(mode) ? mode : 'standard';
+  const val = ['standard', 'thumbs', 'gallery'].includes(mode) ? mode : 'thumbs';
   document.documentElement.setAttribute('data-day-layout', val);
   document.documentElement.setAttribute('data-compact-day', val === 'standard' ? 'off' : 'on');
 }
@@ -120,7 +120,7 @@ function applyDayPhotoLayoutPref(mode = getDayPhotoLayoutPref()) {
 applyDayPhotoLayoutPref();
 
 function setDayPhotoLayout(mode) {
-  const val = ['standard', 'thumbs', 'gallery'].includes(mode) ? mode : 'standard';
+  const val = ['standard', 'thumbs', 'gallery'].includes(mode) ? mode : 'thumbs';
   try {
     localStorage.setItem('diary_day_photo_layout', val);
     localStorage.setItem('diary_compact_day_layout', val !== 'standard' ? 'true' : 'false');
