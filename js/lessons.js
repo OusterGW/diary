@@ -2439,7 +2439,7 @@ async function saveLesson(lessonId) {
 
     try {
       for (const item of pendingFiles) {
-        const compressed = await compressImage(item.file, 1280, 0.78);
+        const compressed = await compressImage(item.file, 2560, 0.92);
         const path = `${Date.now()}_${Math.random().toString(36).slice(2)}.jpg`;
         const { error: upErr } = await db.storage.from('diary-photos').upload(path, compressed, {
           contentType: 'image/jpeg'
