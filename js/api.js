@@ -36,10 +36,10 @@ function withTimeout(promise, ms, errText) {
   ]);
 }
 
-function compressImage(file, maxSide = 2048, quality = 0.88) {
+function compressImage(file, maxSide = 2560, quality = 0.92) {
   return new Promise((resolve, reject) => {
-    // Не пережимаем файлы легче 500 КБ, чтобы не терять чёткость
-    if (file.size <= 500 * 1024 && (file.type === 'image/jpeg' || file.type === 'image/webp')) {
+    // Файлы легче 1.2 МБ вообще не трогаем — оставляем в оригинале
+    if (file.size <= 1.2 * 1024 * 1024 && (file.type === 'image/jpeg' || file.type === 'image/webp')) {
       return resolve(file);
     }
 
