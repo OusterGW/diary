@@ -932,6 +932,15 @@ function isExcludedFromSearch(item) {
   return s.includes('разговор о важном') || s.includes('разговоры о важном') || s.includes('мои горизонты');
 }
 
+function getActualLessonTimeStr(lesson) {
+  if (!lesson) return '';
+  const num = Number(lesson.lesson_number);
+  if (typeof LESSON_TIMES !== 'undefined' && Number.isFinite(num) && LESSON_TIMES[num]) {
+    return LESSON_TIMES[num];
+  }
+  return lesson.lesson_time || '';
+}
+
 function parseLessonTimeRange(timeStr = '') {
   const m = String(timeStr || '').match(/(\d{1,2}):(\d{2})\s*[-–—]\s*(\d{1,2}):(\d{2})/);
   if (!m) return null;
@@ -945,7 +954,7 @@ function getCurrentLessonLiveInfo(lesson, nowDate = new Date()) {
   if (!lesson || lesson.is_cancelled || isWindowLesson(lesson)) return null;
   const dow = nowDate.getDay();
   if (dow < 1 || dow > 5 || Number(lesson.day_of_week) !== dow) return null;
-  const range = parseLessonTimeRange(lesson.lesson_time);
+  const range = parseLessonTimeRange(getActualLessonTimeStr(lesson));
   if (!range) return null;
 
   const nowSec = nowDate.getHours() * 3600 + nowDate.getMinutes() * 60 + nowDate.getSeconds();
@@ -972,21 +981,23 @@ function getNextLessonBreakInfo(dayLessons = [], nowDate = new Date()) {
   let nextCandidate = null;
 
   for (const l of dayLessons) {
-    if (!l || l.is_cancelled) continue;
-    const range = parseLessonTimeRange(l.lesson_time);
+    if (!l) continue;
+    const range = parseLessonTimeRange(getActualLessonTimeStr(l));
     if (!range) continue;
     const startSec = range.startMin * 60;
     const endSec = range.endMin * 60;
 
     if (endSec <= nowSec) {
-      hasFinishedSlot = true;
+      if (!l.is_cancelled) {
+        hasFinishedSlot = true;
+      }
       if (endSec > prevEndSec) prevEndSec = endSec;
       continue;
     }
 
-    if (isWindowLesson(l)) {
+    if (isWindowLesson(l) || l.is_cancelled) {
       if (startSec <= nowSec && nowSec < endSec) {
-        activeWindow = { lesson: l, startSec, endSec };
+        activeWindow = { lesson: l, startSec, endSec, isCancelled: Boolean(l.is_cancelled) };
       }
       continue;
     }
@@ -1000,7 +1011,7 @@ function getNextLessonBreakInfo(dayLessons = [], nowDate = new Date()) {
   const minutesLeft = Math.max(1, Math.ceil((nextCandidate.startSec - nowSec) / 60));
   if (!hasFinishedSlot && !activeWindow && minutesLeft > 60) return null;
 
-  const isRealBreak = !activeWindow && hasFinishedSlot && minutesLeft <= 35;
+  const isRealBreak = !activeWindow && hasFinishedSlot;
   const breakWindowMin = prevEndSec && !activeWindow
     ? Math.max(5, Math.round((nextCandidate.startSec - prevEndSec) / 60))
     : 15;
@@ -1010,7 +1021,7 @@ function getNextLessonBreakInfo(dayLessons = [], nowDate = new Date()) {
   const isSoon = !activeWindow && minutesLeft <= 3;
 
   const label = activeWindow
-    ? `Окно · до урока ${minutesLeft} мин`
+    ? (activeWindow.isCancelled ? `Урок отменён · до след. ${minutesLeft} мин` : `Окно · до урока ${minutesLeft} мин`)
     : (isRealBreak ? `Перемена · ${minutesLeft} мин` : `До урока ${minutesLeft} мин`);
 
   return {
@@ -1021,7 +1032,7 @@ function getNextLessonBreakInfo(dayLessons = [], nowDate = new Date()) {
     urgency,
     isSoon,
     label,
-    signature: `brk:${nextCandidate.lesson.id}:${minutesLeft}:${activeWindow ? 'w' : 'b'}`
+    signature: `brk:${nextCandidate.lesson.id}:${minutesLeft}:${activeWindow ? 'w' : (isRealBreak ? 'b' : 'p')}`
   };
 }
 
@@ -1087,15 +1098,15 @@ function updateLiveLessonTimersInPlace(nowDate = new Date()) {
     .filter(l => l.day_of_week === selectedDay)
     .sort((a, b) => a.lesson_number - b.lesson_number || a.id - b.id);
   const breakInfo = getNextLessonBreakInfo(dayLessons, nowDate);
-  const byId = new Map(dayLessons.map(l => [Number(l.id), l]));
+  const byId = new Map(dayLessons.map(l => [String(l.id), l]));
 
   for (const card of cards) {
-    const lessonId = Number(card.dataset?.lessonId);
+    const lessonId = String(card.dataset?.lessonId ?? '');
     const lesson = byId.get(lessonId);
     if (!lesson || isWindowLesson(lesson)) continue;
 
     const liveInfo = getCurrentLessonLiveInfo(lesson, nowDate);
-    const isNextTarget = !liveInfo && Boolean(breakInfo && breakInfo.lessonId === lesson.id);
+    const isNextTarget = !liveInfo && Boolean(breakInfo && String(breakInfo.lessonId) === String(lesson.id));
 
     card.classList.toggle('is-current-lesson', Boolean(liveInfo));
     card.classList.toggle('is-next-lesson', isNextTarget);
@@ -1165,7 +1176,7 @@ function startLiveLessonClock() {
     if (sig !== lastLiveLessonSig) {
       updateLiveLessonTimersInPlace(now);
     }
-  }, 15000);
+  }, 2000);
 }
 
 function loadHomeworkArchive() {
@@ -1217,6 +1228,45 @@ function recordHomeworkToArchive(lessons = []) {
   } catch (e) {}
 }
 
+async function normalizeDayLessonNumbers(dayId, priorityLessonId = null, desiredNum = null, persistToDb = true) {
+  const dayLessons = lessonsCache
+    .filter(l => l && Number(l.day_of_week) === Number(dayId))
+    .sort((a, b) => Number(a.lesson_number) - Number(b.lesson_number) || Number(a.id) - Number(b.id));
+
+  if (!dayLessons.length) return;
+
+  if (priorityLessonId !== null && desiredNum !== null) {
+    const curIdx = dayLessons.findIndex(l => String(l.id) === String(priorityLessonId));
+    if (curIdx >= 0) {
+      const [moved] = dayLessons.splice(curIdx, 1);
+      const targetIdx = Math.max(0, Math.min(dayLessons.length, Math.round(Number(desiredNum)) - 1));
+      dayLessons.splice(targetIdx, 0, moved);
+    }
+  }
+
+  const updates = [];
+  dayLessons.forEach((lesson, idx) => {
+    const newNum = idx + 1;
+    const newTime = (typeof LESSON_TIMES !== 'undefined' && LESSON_TIMES[newNum])
+      ? LESSON_TIMES[newNum]
+      : (lesson.lesson_time || '');
+    if (Number(lesson.lesson_number) !== newNum || (newTime && lesson.lesson_time !== newTime)) {
+      lesson.lesson_number = newNum;
+      if (newTime) lesson.lesson_time = newTime;
+      updates.push({ id: lesson.id, lesson_number: newNum, lesson_time: lesson.lesson_time });
+    }
+  });
+
+  if (updates.length && persistToDb && typeof isAdmin === 'function' && isAdmin() && db && typeof db.from === 'function') {
+    await Promise.allSettled(
+      updates.map(u => db.from('lessons').update({
+        lesson_number: u.lesson_number,
+        lesson_time: u.lesson_time
+      }).eq('id', u.id))
+    );
+  }
+}
+
 async function loadHwData(silent = false) {
   try {
     const [lessonsRes, compRes] = await Promise.all([
@@ -1241,6 +1291,9 @@ async function loadHwData(silent = false) {
 
     lessonsCache = newLessons;
     completedSet = new Set(newCompArr);
+    for (let d = 1; d <= 5; d++) {
+      await normalizeDayLessonNumbers(d, null, null, true);
+    }
 
     if (changed) {
       if (typeof saveOfflineSnapshot === 'function' && currentUser?.id) {
@@ -1336,7 +1389,7 @@ function renderLessonsHtmlForDay(dayId, nowDate = new Date(), allowEmptyAction =
             <div class="lesson-num">${l.lesson_number}</div>
             <div class="lesson-info">
               <div class="lesson-title"><span>Нет урока</span></div>
-              ${l.lesson_time ? `<div class="lesson-time">${esc(l.lesson_time)}</div>` : ''}
+              ${getActualLessonTimeStr(l) ? `<div class="lesson-time">${esc(getActualLessonTimeStr(l))}</div>` : ''}
             </div>
             ${adminMode ? `<div class="drag-handle" title="Потяните, чтобы поменять номер">${ICON.grip}</div>` : ''}
           </div>
@@ -1346,7 +1399,7 @@ function renderLessonsHtmlForDay(dayId, nowDate = new Date(), allowEmptyAction =
 
     const done = completedSet.has(l.id);
     const liveInfo = getCurrentLessonLiveInfo(l, nowDate);
-    const isNextTarget = !liveInfo && Boolean(breakInfo && breakInfo.lessonId === l.id);
+    const isNextTarget = !liveInfo && Boolean(breakInfo && String(breakInfo.lessonId) === String(l.id));
     const photos = Array.isArray(l.photo_urls) ? l.photo_urls : [];
     const photosCount = photos.length;
     const filesCount = Array.isArray(l.attachments) ? l.attachments.length : 0;
@@ -1381,7 +1434,7 @@ function renderLessonsHtmlForDay(dayId, nowDate = new Date(), allowEmptyAction =
             <div class="lesson-title">
               <span class="lesson-subject">${esc(l.subject)}</span>
             </div>
-            ${l.lesson_time ? `<div class="lesson-time">${esc(l.lesson_time)}</div>` : ''}
+            ${getActualLessonTimeStr(l) ? `<div class="lesson-time">${esc(getActualLessonTimeStr(l))}</div>` : ''}
             ${l.homework ? `<div class="lesson-preview">${esc(l.homework)}</div>` : ''}
             ${hasBadges ? `
               <div class="lesson-badges-row">
@@ -1536,15 +1589,14 @@ async function applyDraggedOrder() {
   const originalIds = dayLessons.map(l => l.id);
   if (JSON.stringify(orderedIds) === JSON.stringify(originalIds)) return;
 
-  const slotNumbers = dayLessons.map(l => l.lesson_number).sort((a, b) => a - b);
   const updates = [];
 
   orderedIds.forEach((id, idx) => {
     const lesson = lessonsCache.find(l => l.id === id);
-    const newNum = slotNumbers[idx];
-    if (!lesson || lesson.lesson_number === newNum) return;
+    const newNum = idx + 1;
+    const newTime = LESSON_TIMES[newNum] || lesson?.lesson_time || '';
+    if (!lesson || (lesson.lesson_number === newNum && lesson.lesson_time === newTime)) return;
 
-    const newTime = LESSON_TIMES[newNum] || lesson.lesson_time;
     lesson.lesson_number = newNum;
     lesson.lesson_time = newTime;
     updates.push({ id, lesson_number: newNum, lesson_time: newTime });
@@ -2135,7 +2187,7 @@ function openLessonModal(lessonId) {
       </div>
     `).join('');
     const attachmentsHtml = renderLessonAttachmentsHTML(l.attachments);
-    const meta = l.lesson_time ? esc(l.lesson_time) : '';
+    const meta = getActualLessonTimeStr(l) ? esc(getActualLessonTimeStr(l)) : '';
 
     const studentPhotosCount = (l.photo_urls || []).length;
     document.getElementById('modalContent').innerHTML = `
@@ -2175,8 +2227,7 @@ function openLessonModal(lessonId) {
   pendingFiles = [];
 
   const dayLessons = lessonsCache.filter(x => x.day_of_week === selectedDay);
-  const maxNum = dayLessons.length ? Math.max(...dayLessons.map(x => x.lesson_number)) : 0;
-  const numVal = l ? l.lesson_number : maxNum + 1;
+  const numVal = l ? l.lesson_number : dayLessons.length + 1;
   const idArg = l ? l.id : 'null';
 
   document.getElementById('modalContent').innerHTML = `
@@ -2457,13 +2508,14 @@ async function saveLesson(lessonId) {
       const idx = lessonsCache.findIndex(x => x.id === savedRow.id);
       if (idx >= 0) lessonsCache[idx] = { ...lessonsCache[idx], ...savedRow };
       else lessonsCache.push(savedRow);
+      await normalizeDayLessonNumbers(day_of_week, savedRow.id, lesson_number, true);
       renderLessons();
     }
 
     closeModal();
     await loadHwData();
     if (typeof logAppActivity === 'function') {
-      logAppActivity('save_lesson', `${lessonId ? 'Изменил' : 'Добавил'}: ${payload.subject || 'Урок'}`);
+      logAppActivity('save_lesson', `${lessonId ? 'Изменил' : 'Добавил'}: ${subject || 'Урок'}`);
     }
     if (isWindowLesson(payload)) {
       showToast('Окно сохранено');
@@ -2495,8 +2547,11 @@ async function deleteLesson(lessonId) {
   const ok = await showIosConfirm('Удалить эту запись из расписания?', { title: 'Удаление записи', danger: true });
   if (!ok) return;
   const delObj = lessonsCache.find(x => x && x.id === lessonId);
+  const delDay = delObj?.day_of_week ?? selectedDay;
   const { error } = await db.from('lessons').delete().eq('id', lessonId);
   if (error) { await showIosAlert('Не удалось удалить: ' + error.message, 'Ошибка'); return; }
+  lessonsCache = lessonsCache.filter(x => x && x.id !== lessonId);
+  await normalizeDayLessonNumbers(delDay, null, null, true);
   if (typeof logAppActivity === 'function') logAppActivity('delete_lesson', delObj?.subject || `#${lessonId}`);
   closeModal();
   await loadHwData();
