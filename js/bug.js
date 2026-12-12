@@ -577,7 +577,7 @@ async function submitBugReport() {
       let contentType = item.file.type || 'application/octet-stream';
 
       if (item.type === 'image') {
-        bodyToUpload = await compressImage(item.file, 1280, 0.78);
+        bodyToUpload = await compressImage(item.file, 2560, 0.92);
         ext = 'jpg';
         contentType = 'image/jpeg';
       }

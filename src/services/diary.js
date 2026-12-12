@@ -155,18 +155,19 @@ export async function uploadLessonPhotos(files = []) {
   const db = await getDb();
   const uploaded = [];
   for (const file of files) {
-    const compressed = await compressImage(file, 1280, 0.8);
-    const path = `${Date.now()}_${Math.random().toString(36).slice(2)}.jpg`;
+    const compressed = await compressImage(file, 2560, 0.92);
+    const mime = compressed.type || 'image/jpeg';
+    const ext = mime === 'image/webp' ? 'webp' : (mime === 'image/png' ? 'png' : 'jpg');
+    const path = `${Date.now()}_${Math.random().toString(36).slice(2)}.${ext}`;
     const { error: upErr } = await db.storage
       .from('diary-photos')
-      .upload(path, compressed, { contentType: 'image/jpeg' });
+      .upload(path, compressed, { contentType: mime });
     if (upErr) throw upErr;
     const { data: pub } = db.storage.from('diary-photos').getPublicUrl(path);
     if (pub?.publicUrl) uploaded.push(pub.publicUrl);
   }
   return uploaded;
 }
-
 export async function saveLesson({
   id = null,
   day_of_week,
