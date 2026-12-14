@@ -919,7 +919,7 @@ export default function SchedulePage({
 
   const handleSwipeStart = e => {
     if (editMode || draggingId) return;
-    if (e.target.closest('button, a, input, textarea, select, .sheet-backdrop, .lightbox, .crop-overlay')) return;
+    if (e.target.closest('input, textarea, select, .sheet-backdrop, .lightbox, .crop-overlay')) return;
     const t = e.touches?.[0];
     if (!t) return;
 
