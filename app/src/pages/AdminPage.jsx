@@ -87,6 +87,8 @@ export default function AdminPage({
   const [selectedLogUserId, setSelectedLogUserId] = useState('all');
   const [showAllLogs, setShowAllLogs] = useState(false);
   const [hideSelf, setHideSelf] = useState(false);
+  const [confirmClearLogsOpen, setConfirmClearLogsOpen] = useState(false);
+  const [clearingLogs, setClearingLogs] = useState(false);
 
   // Bell editor state
   const [bellDraft, setBellDraft] = useState(() => bellConfig || getBellScheduleConfig());
@@ -138,6 +140,25 @@ export default function AdminPage({
       }
       return next;
     });
+  };
+
+  const handleClearActivityLogs = async () => {
+    if (!isSuperAdmin || clearingLogs) return;
+    setClearingLogs(true);
+    try {
+      const { error } = await supabase.from('app_activity_logs').delete().gte('id', 0);
+      if (error) {
+        onShowToast('Ошибка: ' + error.message);
+        return;
+      }
+      setActivityLogs([]);
+      statsCache = { ...statsCache, activityLogs: [] };
+      setShowAllLogs(false);
+      setConfirmClearLogsOpen(false);
+      onShowToast('Журнал действий очищен');
+    } finally {
+      setClearingLogs(false);
+    }
   };
 
   const memberOptions = useMemo(() => {
@@ -424,24 +445,34 @@ export default function AdminPage({
 
               {statsSummary.totalActions > 0 && (
                 <>
-                  <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                  <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <div className="ios-section-label" style={{ paddingBottom: 0 }}>
                       Последние действия ({statsSummary.filteredActionsCount})
                     </div>
-                    <select
-                      className="select"
-                      style={{ width: 'auto', maxWidth: 200, padding: '7px 12px', fontSize: 13 }}
-                      value={selectedLogUserId}
-                      onChange={e => setSelectedLogUserId(e.target.value)}
-                      aria-label="Фильтр по участнику"
-                    >
-                      <option value="all">Все участники</option>
-                      {memberOptions.map(m => (
-                        <option key={m.id} value={m.id}>
-                          {safeFullName(m)}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="row" style={{ gap: 8, marginLeft: 'auto' }}>
+                      <select
+                        className="select"
+                        style={{ width: 'auto', maxWidth: 170, padding: '7px 12px', fontSize: 13 }}
+                        value={selectedLogUserId}
+                        onChange={e => setSelectedLogUserId(e.target.value)}
+                        aria-label="Фильтр по участнику"
+                      >
+                        <option value="all">Все участники</option>
+                        {memberOptions.map(m => (
+                          <option key={m.id} value={m.id}>
+                            {safeFullName(m)}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="btn sm danger-soft"
+                        onClick={() => setConfirmClearLogsOpen(true)}
+                      >
+                        <Trash2 size={14} />
+                        <span>Очистить</span>
+                      </button>
+                    </div>
                   </div>
 
                   {statsSummary.recentLogs.length === 0 ? (
@@ -783,6 +814,39 @@ export default function AdminPage({
             </div>
           );
         })()}
+      </BottomSheet>
+
+      {/* Confirm Clear Activity Logs Sheet */}
+      <BottomSheet
+        open={confirmClearLogsOpen}
+        onClose={() => !clearingLogs && setConfirmClearLogsOpen(false)}
+        title="Очистить журнал?"
+      >
+        <div className="stack">
+          <div style={{ fontSize: 14.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+            Все записи последних действий из таблицы журнала будут удалены без возможности восстановления.
+          </div>
+          <div className="row" style={{ gap: 10 }}>
+            <button
+              type="button"
+              className="btn soft"
+              style={{ flex: 1 }}
+              disabled={clearingLogs}
+              onClick={() => setConfirmClearLogsOpen(false)}
+            >
+              Отмена
+            </button>
+            <button
+              type="button"
+              className="btn danger-soft"
+              style={{ flex: 1 }}
+              disabled={clearingLogs}
+              onClick={handleClearActivityLogs}
+            >
+              {clearingLogs ? 'Удаление...' : 'Очистить журнал'}
+            </button>
+          </div>
+        </div>
       </BottomSheet>
     </div>
   );
