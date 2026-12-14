@@ -15,6 +15,7 @@
   --text-secondary: #3c3c43;
   --muted: #8e8e93;
   --hairline: rgba(60, 60, 67, 0.05);
+  --photo-border: rgba(60, 60, 67, 0.12);
 
   --accent: #007aff;
   --accent-soft: rgba(0, 122, 255, 0.12);
@@ -62,6 +63,7 @@
     --text-secondary: #ebebf5;
     --muted: #8e8e93;
     --hairline: rgba(255, 255, 255, 0.055);
+    --photo-border: rgba(255, 255, 255, 0.1);
 
     --accent: #0a84ff;
     --accent-soft: rgba(10, 132, 255, 0.18);
@@ -95,6 +97,7 @@
   --text-secondary: #ebebf5;
   --muted: #8e8e93;
   --hairline: rgba(255, 255, 255, 0.055);
+  --photo-border: rgba(255, 255, 255, 0.1);
 
   --accent: #0a84ff;
   --accent-soft: rgba(10, 132, 255, 0.18);

@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Camera, MoreHorizontal, RefreshCw, ShieldCheck, ShieldOff, Trash2, UserCog } from 'lucide-react';
 import Avatar from '../components/Avatar';
 import BottomSheet from '../components/BottomSheet';
-import { AVATAR_COLORS, compressImage, pickAvatarColor, safeFullName, supabase } from '../lib/supabase';
+import ImageCropModal from '../components/ImageCropModal';
+import { AVATAR_COLORS, pickAvatarColor, safeFullName, supabase } from '../lib/supabase';
 import { triggerRoleChangedPush } from '../services/push';
 
 export default function MembersPage({
@@ -18,8 +19,10 @@ export default function MembersPage({
   const [editingMember, setEditingMember] = useState(null);
   const [draftName, setDraftName] = useState('');
   const [draftColor, setDraftColor] = useState('');
+  const [draftAvatar, setDraftAvatar] = useState(null); // { blob, preview }
+  const [draftAvatarRemoved, setDraftAvatarRemoved] = useState(false);
+  const [cropFileSrc, setCropFileSrc] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   const isSuperAdmin = currentProfile?.role === 'super_admin';
@@ -59,70 +62,48 @@ export default function MembersPage({
 
   const openEditSheet = member => {
     setOpenMenuId(null);
+    if (draftAvatar?.preview) URL.revokeObjectURL(draftAvatar.preview);
+    if (cropFileSrc) URL.revokeObjectURL(cropFileSrc);
+    setDraftAvatar(null);
+    setDraftAvatarRemoved(false);
+    setCropFileSrc(null);
     setEditingMember(member);
     setDraftName(safeFullName(member));
     setDraftColor(pickAvatarColor(member.id, member.avatar_color));
   };
 
-  const handleUploadUserAvatar = async file => {
-    if (!file || !editingMember?.id || uploadingPhoto) return;
-    setUploadingPhoto(true);
-    try {
-      const compressed = await compressImage(file, 512, 0.88);
-      const fileName = `${Date.now()}.jpg`;
-      let path = `${editingMember.id}/${fileName}`;
-      let { error: upErr } = await supabase.storage.from('avatars').upload(path, compressed, {
-        contentType: 'image/jpeg',
-        cacheControl: '3600',
-        upsert: true
-      });
-      if (upErr && currentUser?.id && editingMember.id !== currentUser.id) {
-        path = `${currentUser.id}/member_${editingMember.id}_${fileName}`;
-        const retry = await supabase.storage.from('avatars').upload(path, compressed, {
-          contentType: 'image/jpeg',
-          cacheControl: '3600',
-          upsert: true
-        });
-        upErr = retry.error;
-      }
-      if (upErr) throw upErr;
-      const { data: pub } = supabase.storage.from('avatars').getPublicUrl(path);
-      const { error: dbErr } = await supabase
-        .from('profiles')
-        .update({ avatar_url: pub.publicUrl })
-        .eq('id', editingMember.id);
-      if (dbErr) throw dbErr;
-      setEditingMember(prev => (prev ? { ...prev, avatar_url: pub.publicUrl } : null));
-      onShowToast('Фото профиля обновлено');
-      await onReloadMembers();
-    } catch (err) {
-      onShowToast('Ошибка загрузки фото: ' + (err?.message || 'проверьте права'));
-    } finally {
-      setUploadingPhoto(false);
-    }
+  const closeEditSheet = () => {
+    if (draftAvatar?.preview) URL.revokeObjectURL(draftAvatar.preview);
+    if (cropFileSrc) URL.revokeObjectURL(cropFileSrc);
+    setDraftAvatar(null);
+    setDraftAvatarRemoved(false);
+    setCropFileSrc(null);
+    setEditingMember(null);
   };
 
-  const handleDeleteUserAvatar = async () => {
-    if (!editingMember?.id || uploadingPhoto) return;
-    setUploadingPhoto(true);
-    try {
-      const { error } = await supabase
-        .from('profiles')
-        .update({ avatar_url: null })
-        .eq('id', editingMember.id);
-      if (error) throw error;
-      setEditingMember(prev => (prev ? { ...prev, avatar_url: null } : null));
-      onShowToast('Фото удалено');
-      await onReloadMembers();
-    } catch (err) {
-      onShowToast('Ошибка удаления фото: ' + (err?.message || 'проверьте права'));
-    } finally {
-      setUploadingPhoto(false);
-    }
+  const handlePickUserAvatar = file => {
+    if (!file) return;
+    if (cropFileSrc) URL.revokeObjectURL(cropFileSrc);
+    setCropFileSrc(URL.createObjectURL(file));
+  };
+
+  const handleConfirmUserCrop = blob => {
+    if (cropFileSrc) URL.revokeObjectURL(cropFileSrc);
+    setCropFileSrc(null);
+    if (!blob) return;
+    if (draftAvatar?.preview) URL.revokeObjectURL(draftAvatar.preview);
+    setDraftAvatar({ blob, preview: URL.createObjectURL(blob) });
+    setDraftAvatarRemoved(false);
+  };
+
+  const handleMarkDeleteUserAvatar = () => {
+    if (draftAvatar?.preview) URL.revokeObjectURL(draftAvatar.preview);
+    setDraftAvatar(null);
+    setDraftAvatarRemoved(true);
   };
 
   const handleSaveProfile = async () => {
-    if (!editingMember || saving || uploadingPhoto) return;
+    if (!editingMember || saving) return;
     const cleanName = draftName.trim();
     if (!cleanName) {
       onShowToast('Имя не может быть пустым');
@@ -130,21 +111,50 @@ export default function MembersPage({
     }
     setSaving(true);
     try {
+      const updatePayload = { full_name: cleanName, avatar_color: draftColor };
+
+      if (draftAvatar?.blob) {
+        const fileName = `${Date.now()}.jpg`;
+        let path = `${editingMember.id}/${fileName}`;
+        let { error: upErr } = await supabase.storage.from('avatars').upload(path, draftAvatar.blob, {
+          contentType: 'image/jpeg',
+          cacheControl: '3600',
+          upsert: true
+        });
+        if (upErr && currentUser?.id && editingMember.id !== currentUser.id) {
+          path = `${currentUser.id}/member_${editingMember.id}_${fileName}`;
+          const retry = await supabase.storage.from('avatars').upload(path, draftAvatar.blob, {
+            contentType: 'image/jpeg',
+            cacheControl: '3600',
+            upsert: true
+          });
+          upErr = retry.error;
+        }
+        if (upErr) throw upErr;
+        const { data: pub } = supabase.storage.from('avatars').getPublicUrl(path);
+        updatePayload.avatar_url = pub.publicUrl;
+      } else if (draftAvatarRemoved) {
+        updatePayload.avatar_url = null;
+      }
+
       let { error } = await supabase
         .from('profiles')
-        .update({ full_name: cleanName, avatar_color: draftColor })
+        .update(updatePayload)
         .eq('id', editingMember.id);
       if (error && /avatar_color|column/i.test(error.message || '')) {
-        const res = await supabase.from('profiles').update({ full_name: cleanName }).eq('id', editingMember.id);
+        const { avatar_color: _ignored, ...fallbackPayload } = updatePayload;
+        const res = await supabase.from('profiles').update(fallbackPayload).eq('id', editingMember.id);
         error = res.error;
       }
       if (error) {
         onShowToast('Нет прав или ошибка: ' + error.message);
         return;
       }
-      setEditingMember(null);
+      closeEditSheet();
       onShowToast('Профиль обновлён');
       await onReloadMembers();
+    } catch (err) {
+      onShowToast('Ошибка загрузки: ' + (err?.message || 'проверьте права'));
     } finally {
       setSaving(false);
     }
@@ -174,20 +184,26 @@ export default function MembersPage({
         </div>
       </div>
 
-      <div className="stack">
-        {sorted.map(u => {
+      <div className="members-grid">
+        {sorted.map((u, idx) => {
           const isMe = u.id === currentUser?.id;
           const canToggleRole = isSuperAdmin && !isMe && u.role !== 'super_admin';
           const canEditUser = isAdmin && !isMe && (isSuperAdmin || u.role === 'user');
           const hasActions = isMe || canToggleRole || canEditUser;
           const isUnconfirmed = isAdmin && unconfirmedIds?.has(u.id);
           const name = safeFullName(u);
+          const openUp = sorted.length > 2 && idx >= sorted.length - 2;
+          const alignLeft = idx % 2 === 0;
 
           return (
-            <div key={u.id} className="member-card">
+            <div
+              key={u.id}
+              className="member-card"
+              style={{ zIndex: openMenuId === u.id ? 85 : undefined }}
+            >
               <Avatar
                 profile={u}
-                size={44}
+                size={68}
                 onClick={u.avatar_url ? () => onOpenLightbox([u.avatar_url], 0) : undefined}
               />
               <div className="member-info">
@@ -219,7 +235,10 @@ export default function MembersPage({
               )}
 
               {openMenuId === u.id && (
-                <div className="context-menu" onClick={e => e.stopPropagation()}>
+                <div
+                  className={`context-menu ${openUp ? 'open-up' : ''} ${alignLeft ? 'menu-align-left' : ''}`}
+                  onClick={e => e.stopPropagation()}
+                >
                   {canToggleRole && (
                     <button
                       type="button"
@@ -253,10 +272,10 @@ export default function MembersPage({
 
       <BottomSheet
         open={Boolean(editingMember)}
-        onClose={() => setEditingMember(null)}
+        onClose={closeEditSheet}
         title={editingMember?.id === currentUser?.id ? 'Мой профиль' : 'Профиль участника'}
         rightExtra={
-          <button type="button" className="sheet-save-btn" onClick={handleSaveProfile} disabled={saving || uploadingPhoto}>
+          <button type="button" className="sheet-save-btn" onClick={handleSaveProfile} disabled={saving}>
             {saving ? '...' : 'Сохранить'}
           </button>
         }
@@ -264,24 +283,32 @@ export default function MembersPage({
         {editingMember && (
           <div className="stack">
             <div className="row" style={{ gap: 14, paddingBottom: 4 }}>
-              <Avatar profile={editingMember} size={64} />
+              <Avatar
+                profile={{
+                  ...editingMember,
+                  full_name: draftName || editingMember.full_name,
+                  avatar_color: draftColor || editingMember.avatar_color,
+                  avatar_url: draftAvatarRemoved ? null : (draftAvatar?.preview || editingMember.avatar_url)
+                }}
+                size={64}
+              />
               <div className="stack" style={{ gap: 8, flex: 1 }}>
                 <label className="btn sm accent-soft" style={{ cursor: 'pointer' }}>
                   <Camera size={15} />
-                  <span>{uploadingPhoto ? 'Загрузка...' : 'Выбрать фото'}</span>
+                  <span>Выбрать фото</span>
                   <input
                     type="file"
                     accept="image/*"
                     className="hidden"
                     onChange={e => {
                       const f = e.target.files?.[0];
-                      if (f) handleUploadUserAvatar(f);
+                      if (f) handlePickUserAvatar(f);
                       e.target.value = '';
                     }}
                   />
                 </label>
-                {editingMember.avatar_url && (
-                  <button type="button" className="btn sm danger-soft" onClick={handleDeleteUserAvatar} disabled={uploadingPhoto}>
+                {!draftAvatarRemoved && (draftAvatar?.preview || editingMember.avatar_url) && (
+                  <button type="button" className="btn sm danger-soft" onClick={handleMarkDeleteUserAvatar}>
                     <Trash2 size={14} />
                     <span>Удалить фото</span>
                   </button>
@@ -324,6 +351,17 @@ export default function MembersPage({
           </div>
         )}
       </BottomSheet>
+      <ImageCropModal
+        open={Boolean(cropFileSrc)}
+        src={cropFileSrc || ''}
+        aspect={1}
+        title="Фото профиля"
+        onCancel={() => {
+          if (cropFileSrc) URL.revokeObjectURL(cropFileSrc);
+          setCropFileSrc(null);
+        }}
+        onConfirm={handleConfirmUserCrop}
+      />
     </div>
   );
 }

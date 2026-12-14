@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  Crop,
   Edit3,
   FileText,
   GripVertical,
@@ -15,6 +16,8 @@ import {
   X
 } from 'lucide-react';
 import BottomSheet from '../components/BottomSheet';
+import HwRequestsList from '../components/HwRequestsList';
+import ImageCropModal from '../components/ImageCropModal';
 import IosSwitch from '../components/IosSwitch';
 import {
   compressImage,
@@ -71,6 +74,7 @@ export default function SchedulePage({
   announcements,
   completedIds,
   lessonTimes,
+  members = [],
   hwRequests = [],
   requestsSheetOpen = false,
   onCloseRequestsSheet,
@@ -99,6 +103,7 @@ export default function SchedulePage({
   const [edSaving, setEdSaving] = useState(false);
   const [edFilesUploading, setEdFilesUploading] = useState(false);
   const [edMsg, setEdMsg] = useState('');
+  const [cropTarget, setCropTarget] = useState(null); // { kind: 'saved' | 'pending', index, src }
 
   // Announcements state
   const [annEditorOpen, setAnnEditorOpen] = useState(false);
@@ -122,6 +127,7 @@ export default function SchedulePage({
   const [reqComment, setReqComment] = useState('');
   const [reqTargetLesson, setReqTargetLesson] = useState(null);
   const [reqSending, setReqSending] = useState(false);
+  const [cancellingReq, setCancellingReq] = useState(false);
 
   // Drag-and-drop reordering state
   const [draggingId, setDraggingId] = useState(null);
@@ -147,6 +153,9 @@ export default function SchedulePage({
   const trackRef = useRef(null);
   const swipeTimerRef = useRef(null);
   const swipeLockRef = useRef(false);
+  const pendingSwipeTargetRef = useRef(null);
+  const prevSelectedDayRef = useRef(selectedDay);
+  const swipeScrolledTopRef = useRef(false);
   const swipeRef = useRef({ active: false, axis: null, startX: 0, startY: 0, startTime: 0, width: 375, lastDx: 0 });
   const latestSwipeMetaRef = useRef({ prevDayId: 1, nextDayId: 2, onSelectDay });
 
@@ -362,7 +371,30 @@ export default function SchedulePage({
   const closeEditor = () => {
     pendingPhotos.forEach(p => p.preview && URL.revokeObjectURL(p.preview));
     setPendingPhotos([]);
+    setCropTarget(null);
     setEditorOpen(false);
+  };
+
+  const handleConfirmHwCrop = blob => {
+    if (!cropTarget || !blob) {
+      setCropTarget(null);
+      return;
+    }
+    const file = new File([blob], `hw-crop-${Date.now()}.jpg`, { type: 'image/jpeg' });
+    const preview = URL.createObjectURL(blob);
+    if (cropTarget.kind === 'pending') {
+      setPendingPhotos(prev =>
+        prev.map((item, idx) => {
+          if (idx !== cropTarget.index) return item;
+          if (item.preview) URL.revokeObjectURL(item.preview);
+          return { file, preview };
+        })
+      );
+    } else if (cropTarget.kind === 'saved') {
+      setEdPhotos(prev => prev.filter((_, idx) => idx !== cropTarget.index));
+      setPendingPhotos(prev => [...prev, { file, preview }]);
+    }
+    setCropTarget(null);
   };
 
   const handlePickPhotos = fileList => {
@@ -747,28 +779,38 @@ export default function SchedulePage({
     window.open(tgUrl, '_blank', 'noopener,noreferrer');
   };
 
+  const myActiveDayReq = useMemo(
+    () =>
+      hwRequests.find(
+        r =>
+          r.user_id === currentUser?.id &&
+          Number(r.day_of_week) === Number(selectedDay) &&
+          (r.status === 'pending' || r.status === 'in_progress')
+      ) || null,
+    [hwRequests, currentUser?.id, selectedDay]
+  );
+
   const submitHwRequest = async () => {
     if (!reqTargetLesson || reqSending) return;
     setReqSending(true);
     try {
+      const payload = {
+        lesson_id: null,
+        user_id: currentUser.id,
+        day_of_week: reqTargetLesson.day_of_week,
+        lesson_number: null,
+        subject: 'Запрос ДЗ',
+        comment: reqComment.trim(),
+        status: 'pending'
+      };
       const { data, error } = await supabase
         .from('homework_requests')
-        .insert([
-          {
-            lesson_id: reqTargetLesson.id,
-            user_id: currentUser.id,
-            day_of_week: reqTargetLesson.day_of_week,
-            lesson_number: reqTargetLesson.lesson_number,
-            subject: reqTargetLesson.subject,
-            comment: reqComment.trim(),
-            status: 'pending'
-          }
-        ])
+        .insert([payload])
         .select('id')
         .single();
       if (error) throw error;
       if (data?.id) triggerHwPushNotification(data.id);
-      logAppActivity(currentUser.id, 'hw_request', reqTargetLesson.subject);
+      logAppActivity(currentUser.id, 'hw_request', payload.subject);
       setReqTargetLesson(null);
       setReqComment('');
       onShowToast('Запрос отправлен админам');
@@ -780,17 +822,19 @@ export default function SchedulePage({
     }
   };
 
-  const updateRequestStatus = async (reqId, status) => {
-    const { error } = await supabase
-      .from('homework_requests')
-      .update({ status, handled_by: currentUser.id })
-      .eq('id', reqId);
-    if (error) {
-      onShowToast('Ошибка: ' + error.message);
-      return;
+  const cancelMyHwRequest = async reqId => {
+    if (cancellingReq) return;
+    setCancellingReq(true);
+    try {
+      const { error } = await supabase.from('homework_requests').delete().eq('id', reqId);
+      if (error) throw error;
+      onShowToast('Запрос отменён');
+      await onReloadAll();
+    } catch (err) {
+      onShowToast('Ошибка: ' + err.message);
+    } finally {
+      setCancellingReq(false);
     }
-    triggerHwPushNotification(reqId);
-    await onReloadAll();
   };
 
   const curDayIdx = Math.max(0, DAYS.findIndex(d => d.id === selectedDay));
@@ -801,14 +845,29 @@ export default function SchedulePage({
 
   latestSwipeMetaRef.current = { prevDayId, nextDayId, onSelectDay };
 
-  // Re-center 3-pane track cleanly when selectedDay commits
+  // Re-center 3-pane track & smoothly return to top when selectedDay commits
   useLayoutEffect(() => {
+    if (prevSelectedDayRef.current !== selectedDay) {
+      prevSelectedDayRef.current = selectedDay;
+      if (swipeScrolledTopRef.current) {
+        swipeScrolledTopRef.current = false;
+      } else if (window.scrollY > 0) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    }
     clearTimeout(swipeTimerRef.current);
     swipeLockRef.current = false;
+    pendingSwipeTargetRef.current = null;
     setVisualBarDay(null);
     if (trackRef.current) {
+      const activeDx = swipeRef.current.active && swipeRef.current.axis === 'x' ? swipeRef.current.lastDx : 0;
+      if (!activeDx) {
+        viewportRef.current?.classList.remove('is-swiping');
+      }
       trackRef.current.style.transition = 'none';
-      trackRef.current.style.transform = 'translate3d(-33.333333%, 0, 0)';
+      trackRef.current.style.transform = activeDx
+        ? `translate3d(calc(-33.333333% + ${activeDx}px), 0, 0)`
+        : 'translate3d(-33.333333%, 0, 0)';
     }
   }, [selectedDay]);
 
@@ -832,6 +891,7 @@ export default function SchedulePage({
       }
       if (st.axis === 'x') {
         if (e.cancelable) e.preventDefault();
+        viewportRef.current?.classList.add('is-swiping');
         const clampedDx = Math.max(-st.width, Math.min(st.width, dx));
         st.lastDx = clampedDx;
         if (trackRef.current) {
@@ -846,10 +906,32 @@ export default function SchedulePage({
   }, []);
 
   const handleSwipeStart = e => {
-    if (editMode || draggingId || swipeLockRef.current) return;
+    if (editMode || draggingId) return;
     if (e.target.closest('button, a, input, textarea, select')) return;
     const t = e.touches?.[0];
     if (!t) return;
+
+    clearTimeout(swipeTimerRef.current);
+
+    // Allow instant consecutive swipes without waiting for snap animation to finish
+    if (swipeLockRef.current && pendingSwipeTargetRef.current) {
+      clearTimeout(swipeTimerRef.current);
+      const jumpedDay = pendingSwipeTargetRef.current;
+      pendingSwipeTargetRef.current = null;
+      swipeLockRef.current = false;
+      const jIdx = Math.max(0, DAYS.findIndex(d => d.id === jumpedDay));
+      latestSwipeMetaRef.current = {
+        ...latestSwipeMetaRef.current,
+        prevDayId: DAYS[(jIdx - 1 + DAYS.length) % DAYS.length].id,
+        nextDayId: DAYS[(jIdx + 1) % DAYS.length].id
+      };
+      if (trackRef.current) {
+        trackRef.current.style.transition = 'none';
+        trackRef.current.style.transform = 'translate3d(-33.333333%, 0, 0)';
+      }
+      latestSwipeMetaRef.current.onSelectDay?.(jumpedDay);
+    }
+
     const width = viewportRef.current?.clientWidth || window.innerWidth || 375;
     swipeRef.current = {
       active: true,
@@ -872,15 +954,22 @@ export default function SchedulePage({
     swipeRef.current = { active: false, axis: null, startX: 0, startY: 0, startTime: 0, width: 375, lastDx: 0 };
 
     const track = trackRef.current;
-    if (axis !== 'x' || !track) return;
+    if (axis !== 'x' || !track) {
+      viewportRef.current?.classList.remove('is-swiping');
+      return;
+    }
 
-    const threshold = Math.min(72, width * 0.2);
-    const isFlick = Math.abs(dx) > 28 && Math.abs(dx) / elapsed > 0.35;
+    const threshold = Math.min(68, width * 0.18);
+    const isFlick = Math.abs(dx) > 26 && Math.abs(dx) / elapsed > 0.32;
     const shouldSwitch = Math.abs(dx) >= threshold || isFlick;
 
     if (!shouldSwitch) {
-      track.style.transition = 'transform 0.24s cubic-bezier(0.32, 0.72, 0, 1)';
+      track.style.transition = 'transform 0.18s cubic-bezier(0.32, 0.72, 0, 1)';
       track.style.transform = 'translate3d(-33.333333%, 0, 0)';
+      clearTimeout(swipeTimerRef.current);
+      swipeTimerRef.current = setTimeout(() => {
+        viewportRef.current?.classList.remove('is-swiping');
+      }, 185);
       return;
     }
 
@@ -888,15 +977,21 @@ export default function SchedulePage({
     const targetDay = dx < 0 ? nId : pId;
     const targetPct = dx < 0 ? '-66.666667%' : '0%';
     swipeLockRef.current = true;
+    pendingSwipeTargetRef.current = targetDay;
     setVisualBarDay(targetDay);
-    track.style.transition = 'transform 0.24s cubic-bezier(0.32, 0.72, 0, 1)';
+    if (window.scrollY > 0) {
+      swipeScrolledTopRef.current = true;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    track.style.transition = 'transform 0.16s cubic-bezier(0.32, 0.72, 0, 1)';
     track.style.transform = `translate3d(${targetPct}, 0, 0)`;
 
     clearTimeout(swipeTimerRef.current);
     swipeTimerRef.current = setTimeout(() => {
       swipeLockRef.current = false;
+      pendingSwipeTargetRef.current = null;
       pickDay(targetDay);
-    }, 245);
+    }, 165);
   };
 
   const renderDayPane = (dayId, isActivePane) => {
@@ -906,7 +1001,7 @@ export default function SchedulePage({
     const paneBreakInfo = getNextLessonBreakInfo(paneLessons, lessonTimes, nowDate);
 
     return (
-      <div className="days-pane">
+      <div key={dayId} className={`days-pane ${isActivePane ? '' : 'is-inactive'}`}>
         {paneAnnouncements.length > 0 && (
           <div className="ann-banner">
             {paneAnnouncements.map(ann => (
@@ -1027,7 +1122,7 @@ export default function SchedulePage({
                       <div className="lesson-media-strip">
                         {photos.map((url, pIdx) => (
                           <button
-                            key={pIdx}
+                            key={url}
                             type="button"
                             className="lesson-thumb-btn"
                             onClick={e => {
@@ -1036,7 +1131,7 @@ export default function SchedulePage({
                             }}
                             aria-label={`Фото ${pIdx + 1}`}
                           >
-                            <img src={url} alt="" loading="lazy" />
+                            <img src={url} alt="" decoding="async" />
                           </button>
                         ))}
                       </div>
@@ -1139,6 +1234,57 @@ export default function SchedulePage({
         ))}
       </div>
 
+      {/* Day-level Request Homework button or active request status */}
+      {!editMode && (
+        myActiveDayReq ? (
+          <div
+            className="ios-group"
+            style={{
+              marginBottom: 12,
+              padding: '8px 12px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10
+            }}
+          >
+            <div className="row" style={{ gap: 8, minWidth: 0 }}>
+              <span className={`badge ${myActiveDayReq.status === 'in_progress' ? 'blue' : 'orange'}`}>
+                {myActiveDayReq.status === 'in_progress' ? 'В работе' : 'Ожидает'}
+              </span>
+              <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                Запрос ДЗ отправлен
+              </span>
+            </div>
+            {myActiveDayReq.status === 'pending' && (
+              <button
+                type="button"
+                className="btn sm danger-soft"
+                disabled={cancellingReq}
+                onClick={() => cancelMyHwRequest(myActiveDayReq.id)}
+              >
+                Отменить
+              </button>
+            )}
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="btn sm soft"
+            style={{ width: '100%', marginBottom: 12 }}
+            onClick={() =>
+              setReqTargetLesson({
+                day_of_week: selectedDay,
+                subject: dayInfo.full
+              })
+            }
+          >
+            <Send size={15} />
+            <span>Запросить ДЗ</span>
+          </button>
+        )
+      )}
+
       {/* In-context Admin Edit Toolbar */}
       {isAdmin && editMode && (
         <div className="edit-toolbar">
@@ -1173,7 +1319,6 @@ export default function SchedulePage({
         <div
           ref={trackRef}
           className="days-track"
-          style={{ transform: 'translate3d(-33.333333%, 0, 0)' }}
         >
           {renderDayPane(prevDayId, false)}
           {renderDayPane(selectedDay, true)}
@@ -1269,18 +1414,6 @@ export default function SchedulePage({
                 <Send size={15} />
                 <span>Поделиться в Telegram</span>
               </button>
-              {!detailLesson.homework && (
-                <button
-                  type="button"
-                  className="btn accent-soft sm"
-                  onClick={() => {
-                    setReqTargetLesson(detailLesson);
-                    setDetailLesson(null);
-                  }}
-                >
-                  Запросить ДЗ
-                </button>
-              )}
             </div>
           </div>
           );
@@ -1389,8 +1522,16 @@ export default function SchedulePage({
                 <label>Фотографии к ДЗ</label>
                 <div className="photo-grid">
                   {edPhotos.map((url, idx) => (
-                    <div key={`saved-${idx}`} className="photo-item">
+                    <div key={`saved-${url}`} className="photo-item">
                       <img src={url} alt="" onClick={() => onOpenLightbox(edPhotos, idx)} />
+                      <button
+                        type="button"
+                        className="photo-crop-btn"
+                        onClick={() => setCropTarget({ kind: 'saved', index: idx, src: url })}
+                      >
+                        <Crop size={13} />
+                        <span>Обрезать</span>
+                      </button>
                       <button
                         type="button"
                         className="photo-del-btn"
@@ -1402,8 +1543,16 @@ export default function SchedulePage({
                     </div>
                   ))}
                   {pendingPhotos.map((item, idx) => (
-                    <div key={`pending-${idx}`} className="photo-item">
+                    <div key={`pending-${item.preview}`} className="photo-item">
                       <img src={item.preview} alt="" onClick={() => onOpenLightbox([item.preview], 0)} />
+                      <button
+                        type="button"
+                        className="photo-crop-btn"
+                        onClick={() => setCropTarget({ kind: 'pending', index: idx, src: item.preview })}
+                      >
+                        <Crop size={13} />
+                        <span>Обрезать</span>
+                      </button>
                       <button
                         type="button"
                         className="photo-del-btn"
@@ -1635,41 +1784,24 @@ export default function SchedulePage({
         onClose={onCloseRequestsSheet}
         title="Запросы ДЗ"
       >
-        <div className="stack">
-          {hwRequests.length === 0 ? (
-            <div className="empty-state">Запросов пока нет</div>
-          ) : (
-            hwRequests.map(req => {
-              const reqDay = DAYS.find(d => d.id === Number(req.day_of_week))?.short || '';
-              return (
-                <div key={req.id} className="ios-group" style={{ marginBottom: 0, padding: 14 }}>
-                  <div className="row" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
-                    <strong>
-                      {req.subject} · {reqDay}
-                    </strong>
-                    <span className={`badge ${req.status === 'done' ? 'green' : req.status === 'in_progress' ? 'blue' : 'orange'}`}>
-                      {req.status === 'done' ? 'Добавлено' : req.status === 'in_progress' ? 'В работе' : 'Ожидает'}
-                    </span>
-                  </div>
-                  {req.comment && <div style={{ fontSize: 14, color: 'var(--text-secondary)' }}>{req.comment}</div>}
-                  {isAdmin && req.status !== 'done' && (
-                    <div className="row" style={{ marginTop: 10 }}>
-                      {req.status === 'pending' && (
-                        <button type="button" className="btn sm soft" onClick={() => updateRequestStatus(req.id, 'in_progress')}>
-                          Взять в работу
-                        </button>
-                      )}
-                      <button type="button" className="btn sm" onClick={() => updateRequestStatus(req.id, 'done')}>
-                        Отметить выполненным
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })
-          )}
-        </div>
+        <HwRequestsList
+          hwRequests={hwRequests}
+          members={members}
+          currentUser={currentUser}
+          isAdmin={isAdmin}
+          onReloadAll={onReloadAll}
+          onShowToast={onShowToast}
+        />
       </BottomSheet>
+
+      <ImageCropModal
+        open={Boolean(cropTarget)}
+        src={cropTarget?.src || ''}
+        aspect={null}
+        title="Обрезать фото"
+        onCancel={() => setCropTarget(null)}
+        onConfirm={handleConfirmHwCrop}
+      />
     </div>
   );
 }

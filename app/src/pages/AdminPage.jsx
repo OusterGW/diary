@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronRight, RefreshCw, Send, Trash2 } from 'lucide-react';
+import { ChevronRight, EyeOff, RefreshCw, Send, Trash2 } from 'lucide-react';
 import Avatar from '../components/Avatar';
 import BottomSheet from '../components/BottomSheet';
+import HwRequestsList from '../components/HwRequestsList';
 import {
   computeLessonTimes,
   getBellScheduleConfig,
@@ -49,6 +50,7 @@ export default function AdminPage({
   currentProfile,
   members,
   lessons,
+  hwRequests = [],
   bugs,
   bugComments,
   bellConfig,
@@ -60,16 +62,18 @@ export default function AdminPage({
   onShowToast
 }) {
   const isSuperAdmin = currentProfile?.role === 'super_admin';
+  const pendingReqCount = useMemo(() => hwRequests.filter(r => r.status === 'pending').length, [hwRequests]);
   const availableTabs = useMemo(
     () =>
       isSuperAdmin
         ? [
             { id: 'stats', label: 'Статистика' },
+            { id: 'requests', label: pendingReqCount > 0 ? `Запросы (${pendingReqCount})` : 'Запросы' },
             { id: 'bells', label: 'Звонки' },
             { id: 'bugs', label: 'Баги' }
           ]
         : [{ id: 'bugs', label: 'Баги и отзывы' }],
-    [isSuperAdmin]
+    [isSuperAdmin, pendingReqCount]
   );
 
   const [activeTab, setActiveTab] = useState(isSuperAdmin ? 'stats' : 'bugs');
@@ -81,6 +85,8 @@ export default function AdminPage({
   const [statsLoading, setStatsLoading] = useState(() => isSuperAdmin && !statsCache.loaded);
   const [statsRefreshing, setStatsRefreshing] = useState(false);
   const [selectedLogUserId, setSelectedLogUserId] = useState('all');
+  const [showAllLogs, setShowAllLogs] = useState(false);
+  const [hideSelf, setHideSelf] = useState(false);
 
   // Bell editor state
   const [bellDraft, setBellDraft] = useState(() => bellConfig || getBellScheduleConfig());
@@ -124,9 +130,21 @@ export default function AdminPage({
     }
   }, [isSuperAdmin, activeTab]);
 
+  const toggleHideSelf = () => {
+    setHideSelf(prev => {
+      const next = !prev;
+      if (next && selectedLogUserId === currentUser?.id) {
+        setSelectedLogUserId('all');
+      }
+      return next;
+    });
+  };
+
   const memberOptions = useMemo(() => {
-    return [...members].sort((a, b) => safeFullName(a).localeCompare(safeFullName(b), 'ru'));
-  }, [members]);
+    return [...members]
+      .filter(m => !(hideSelf && currentUser?.id && m.id === currentUser.id))
+      .sort((a, b) => safeFullName(a).localeCompare(safeFullName(b), 'ru'));
+  }, [members, hideSelf, currentUser?.id]);
 
   const selectedBug = useMemo(() => bugs.find(b => b.id === selectedBugId) || null, [bugs, selectedBugId]);
 
@@ -136,6 +154,7 @@ export default function AdminPage({
     const startWeek = startToday - 6 * 86400000;
 
     const filteredVisits = visits.filter(v => {
+      if (hideSelf && currentUser?.id && v.user_id === currentUser.id) return false;
       const ts = new Date(v.visited_at || 0).getTime();
       if (period === 'today') return ts >= startToday;
       if (period === 'week') return ts >= startWeek;
@@ -143,6 +162,7 @@ export default function AdminPage({
     });
 
     const filteredLogs = activityLogs.filter(l => {
+      if (hideSelf && currentUser?.id && l.user_id === currentUser.id) return false;
       const ts = new Date(l.created_at || 0).getTime();
       if (period === 'today') return ts >= startToday;
       if (period === 'week') return ts >= startWeek;
@@ -182,7 +202,7 @@ export default function AdminPage({
       recentLogs: filteredUserLogs.slice(0, 80),
       membersMap
     };
-  }, [visits, activityLogs, members, period, selectedLogUserId]);
+  }, [visits, activityLogs, members, period, selectedLogUserId, hideSelf, currentUser?.id]);
 
   const previewBellTimes = useMemo(() => computeLessonTimes(bellDraft), [bellDraft]);
 
@@ -309,7 +329,10 @@ export default function AdminPage({
       </div>
 
       {availableTabs.length > 1 && (
-        <div className="segmented" style={{ '--cols': availableTabs.length, marginBottom: 16 }}>
+        <div
+          className={`segmented ${availableTabs.length >= 4 ? 'compact' : ''}`}
+          style={{ '--cols': availableTabs.length, marginBottom: 16 }}
+        >
           <div className="seg-slider" style={{ '--idx': tabIdx }} />
           {availableTabs.map(t => (
             <button
@@ -337,6 +360,17 @@ export default function AdminPage({
             </button>
             <button type="button" className={`seg-btn ${period === 'all' ? 'active' : ''}`} onClick={() => setPeriod('all')}>
               Всё время
+            </button>
+          </div>
+
+          <div className="row" style={{ justifyContent: 'flex-start' }}>
+            <button
+              type="button"
+              className={`btn sm ${hideSelf ? '' : 'soft'}`}
+              onClick={toggleHideSelf}
+            >
+              <EyeOff size={15} />
+              <span>Не показывать себя</span>
             </button>
           </div>
 
@@ -415,29 +449,59 @@ export default function AdminPage({
                       У выбранного участника нет действий за этот период
                     </div>
                   ) : (
-                    <div className="ios-group">
-                      {statsSummary.recentLogs.map(log => {
+                    <div className="ios-group" style={{ marginBottom: 0 }}>
+                      {(showAllLogs ? statsSummary.recentLogs : statsSummary.recentLogs.slice(0, 15)).map(log => {
                         const prof = statsSummary.membersMap.get(log.user_id) || { id: log.user_id, full_name: 'Участник' };
                         return (
-                          <div key={log.id} className="ios-row">
+                          <div key={log.id} className="ios-row activity-log-row">
                             <div className="ios-row-text">
-                              <div className="ios-row-title" style={{ fontSize: 14.5 }}>
-                                {safeFullName(prof)} · {ACTIVITY_LABELS[log.action] || log.action}
+                              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+                                <span style={{ fontSize: 13, fontWeight: 500, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {safeFullName(prof)} · {ACTIVITY_LABELS[log.action] || log.action}
+                                </span>
+                                <span style={{ fontSize: 12, color: 'var(--muted)', fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
+                                  {new Date(log.created_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}
+                                </span>
                               </div>
-                              <div className="ios-row-sub">
-                                {log.details ? `${log.details} · ` : ''}
-                                {new Date(log.created_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}
-                              </div>
+                              {log.details && (
+                                <div style={{ fontSize: 12, color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {log.details}
+                                </div>
+                              )}
                             </div>
                           </div>
                         );
                       })}
+                      {statsSummary.recentLogs.length > 15 && (
+                        <button
+                          type="button"
+                          className="ios-row activity-log-row"
+                          style={{ justifyContent: 'center', color: 'var(--accent)', fontSize: 13, fontWeight: 600 }}
+                          onClick={() => setShowAllLogs(v => !v)}
+                        >
+                          {showAllLogs ? 'Свернуть' : `Показать все (${statsSummary.recentLogs.length})`}
+                        </button>
+                      )}
                     </div>
                   )}
                 </>
               )}
             </div>
           )}
+        </div>
+      )}
+
+      {/* REQUESTS TAB */}
+      {activeTab === 'requests' && isSuperAdmin && (
+        <div key="requests" className="stack fade-in-soft">
+          <HwRequestsList
+            hwRequests={hwRequests}
+            members={members}
+            currentUser={currentUser}
+            isAdmin={true}
+            onReloadAll={onReloadAll}
+            onShowToast={onShowToast}
+          />
         </div>
       )}
 

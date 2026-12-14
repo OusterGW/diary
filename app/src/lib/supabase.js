@@ -277,6 +277,9 @@ export function getDateForWeekday(dayOfWeek, now = new Date()) {
   else monday.setDate(ref.getDate() - (dow - 1));
   const targetDow = Math.min(6, Math.max(1, Number(dayOfWeek) || (dow === 0 ? 1 : dow)));
   monday.setDate(monday.getDate() + (targetDow - 1));
+  if (dow >= 1 && dow <= 5 && targetDow < dow) {
+    monday.setDate(monday.getDate() + 7);
+  }
   return monday;
 }
 

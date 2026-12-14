@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import Avatar from '../components/Avatar';
 import BottomSheet from '../components/BottomSheet';
+import ImageCropModal from '../components/ImageCropModal';
 import IosSwitch from '../components/IosSwitch';
 import {
   AVATAR_COLORS,
@@ -56,8 +57,10 @@ export default function SettingsPage({
   const [profileSheetOpen, setProfileSheetOpen] = useState(false);
   const [draftName, setDraftName] = useState('');
   const [draftColor, setDraftColor] = useState('');
+  const [draftAvatar, setDraftAvatar] = useState(null); // { blob, preview }
+  const [draftAvatarRemoved, setDraftAvatarRemoved] = useState(false);
+  const [cropFileSrc, setCropFileSrc] = useState(null);
   const [savingProfile, setSavingProfile] = useState(false);
-  const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
   const [pushState, setPushState] = useState({ supported: true, permission: 'default', subscribed: false });
   const [pushBusy, setPushBusy] = useState(false);
@@ -82,44 +85,44 @@ export default function SettingsPage({
   }, []);
 
   const openProfileSheet = () => {
+    if (draftAvatar?.preview) URL.revokeObjectURL(draftAvatar.preview);
+    if (cropFileSrc) URL.revokeObjectURL(cropFileSrc);
+    setDraftAvatar(null);
+    setDraftAvatarRemoved(false);
+    setCropFileSrc(null);
     setDraftName(safeFullName(currentProfile));
     setDraftColor(pickAvatarColor(currentUser?.id, currentProfile?.avatar_color));
     setProfileSheetOpen(true);
   };
 
-  const handleUploadAvatar = async file => {
-    if (!file || !currentUser?.id) return;
-    setUploadingAvatar(true);
-    try {
-      const compressed = await compressImage(file, 512, 0.88);
-      const path = `${currentUser.id}/${Date.now()}.jpg`;
-      const { error: upErr } = await supabase.storage.from('avatars').upload(path, compressed, {
-        contentType: 'image/jpeg',
-        cacheControl: '3600',
-        upsert: true
-      });
-      if (upErr) throw upErr;
-      const { data: pub } = supabase.storage.from('avatars').getPublicUrl(path);
-      const { error: dbErr } = await supabase.from('profiles').update({ avatar_url: pub.publicUrl }).eq('id', currentUser.id);
-      if (dbErr) throw dbErr;
-      await onReloadProfile();
-      onShowToast('Фото профиля обновлено');
-    } catch (err) {
-      onShowToast('Ошибка загрузки фото: ' + err.message);
-    } finally {
-      setUploadingAvatar(false);
-    }
+  const closeProfileSheet = () => {
+    if (draftAvatar?.preview) URL.revokeObjectURL(draftAvatar.preview);
+    if (cropFileSrc) URL.revokeObjectURL(cropFileSrc);
+    setDraftAvatar(null);
+    setDraftAvatarRemoved(false);
+    setCropFileSrc(null);
+    setProfileSheetOpen(false);
   };
 
-  const handleDeleteAvatar = async () => {
-    if (!currentUser?.id) return;
-    const { error } = await supabase.from('profiles').update({ avatar_url: null }).eq('id', currentUser.id);
-    if (error) {
-      onShowToast('Ошибка: ' + error.message);
-      return;
-    }
-    await onReloadProfile();
-    onShowToast('Фото удалено');
+  const handlePickAvatarFile = file => {
+    if (!file) return;
+    if (cropFileSrc) URL.revokeObjectURL(cropFileSrc);
+    setCropFileSrc(URL.createObjectURL(file));
+  };
+
+  const handleConfirmAvatarCrop = blob => {
+    if (cropFileSrc) URL.revokeObjectURL(cropFileSrc);
+    setCropFileSrc(null);
+    if (!blob) return;
+    if (draftAvatar?.preview) URL.revokeObjectURL(draftAvatar.preview);
+    setDraftAvatar({ blob, preview: URL.createObjectURL(blob) });
+    setDraftAvatarRemoved(false);
+  };
+
+  const handleMarkDeleteAvatar = () => {
+    if (draftAvatar?.preview) URL.revokeObjectURL(draftAvatar.preview);
+    setDraftAvatar(null);
+    setDraftAvatarRemoved(true);
   };
 
   const handleSaveProfile = async () => {
@@ -130,16 +133,33 @@ export default function SettingsPage({
     }
     setSavingProfile(true);
     try {
+      const updatePayload = { full_name: clean, avatar_color: draftColor };
+
+      if (draftAvatar?.blob && currentUser?.id) {
+        const path = `${currentUser.id}/${Date.now()}.jpg`;
+        const { error: upErr } = await supabase.storage.from('avatars').upload(path, draftAvatar.blob, {
+          contentType: 'image/jpeg',
+          cacheControl: '3600',
+          upsert: true
+        });
+        if (upErr) throw upErr;
+        const { data: pub } = supabase.storage.from('avatars').getPublicUrl(path);
+        updatePayload.avatar_url = pub.publicUrl;
+      } else if (draftAvatarRemoved) {
+        updatePayload.avatar_url = null;
+      }
+
       let { error } = await supabase
         .from('profiles')
-        .update({ full_name: clean, avatar_color: draftColor })
+        .update(updatePayload)
         .eq('id', currentUser.id);
       if (error && /avatar_color|column/i.test(error.message || '')) {
-        const res = await supabase.from('profiles').update({ full_name: clean }).eq('id', currentUser.id);
+        const { avatar_color: _ignored, ...fallbackPayload } = updatePayload;
+        const res = await supabase.from('profiles').update(fallbackPayload).eq('id', currentUser.id);
         error = res.error;
       }
       if (error) throw error;
-      setProfileSheetOpen(false);
+      closeProfileSheet();
       await onReloadProfile();
       onShowToast('Профиль сохранён');
     } catch (err) {
@@ -430,34 +450,42 @@ export default function SettingsPage({
       {/* Profile Edit Sheet */}
       <BottomSheet
         open={profileSheetOpen}
-        onClose={() => setProfileSheetOpen(false)}
+        onClose={closeProfileSheet}
         title="Редактировать профиль"
         rightExtra={
-          <button type="button" className="sheet-save-btn" onClick={handleSaveProfile} disabled={savingProfile || uploadingAvatar}>
+          <button type="button" className="sheet-save-btn" onClick={handleSaveProfile} disabled={savingProfile}>
             {savingProfile ? '...' : 'Сохранить'}
           </button>
         }
       >
         <div className="stack">
           <div className="row" style={{ gap: 14, paddingBottom: 4 }}>
-            <Avatar profile={currentProfile} size={64} />
+            <Avatar
+              profile={{
+                ...currentProfile,
+                full_name: draftName || currentProfile?.full_name,
+                avatar_color: draftColor || currentProfile?.avatar_color,
+                avatar_url: draftAvatarRemoved ? null : (draftAvatar?.preview || currentProfile?.avatar_url)
+              }}
+              size={64}
+            />
             <div className="stack" style={{ gap: 8, flex: 1 }}>
               <label className="btn sm accent-soft" style={{ cursor: 'pointer' }}>
                 <Camera size={15} />
-                <span>{uploadingAvatar ? 'Загрузка...' : 'Выбрать фото'}</span>
+                <span>Выбрать фото</span>
                 <input
                   type="file"
                   accept="image/*"
                   className="hidden"
                   onChange={e => {
                     const f = e.target.files?.[0];
-                    if (f) handleUploadAvatar(f);
+                    if (f) handlePickAvatarFile(f);
                     e.target.value = '';
                   }}
                 />
               </label>
-              {currentProfile?.avatar_url && (
-                <button type="button" className="btn sm danger-soft" onClick={handleDeleteAvatar}>
+              {!draftAvatarRemoved && (draftAvatar?.preview || currentProfile?.avatar_url) && (
+                <button type="button" className="btn sm danger-soft" onClick={handleMarkDeleteAvatar}>
                   <Trash2 size={14} />
                   <span>Удалить фото</span>
                 </button>
@@ -778,6 +806,17 @@ export default function SettingsPage({
           </div>
         </div>
       </BottomSheet>
+      <ImageCropModal
+        open={Boolean(cropFileSrc)}
+        src={cropFileSrc || ''}
+        aspect={1}
+        title="Фото профиля"
+        onCancel={() => {
+          if (cropFileSrc) URL.revokeObjectURL(cropFileSrc);
+          setCropFileSrc(null);
+        }}
+        onConfirm={handleConfirmAvatarCrop}
+      />
     </div>
   );
 }

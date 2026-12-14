@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, Shield, Settings, Users } from 'lucide-react';
+import { CalendarDays, Inbox, Shield, Settings, Users } from 'lucide-react';
 import BottomSheet from './components/BottomSheet';
 import Lightbox from './components/Lightbox';
 import OnboardingOverlay from './components/OnboardingOverlay';
@@ -17,12 +17,13 @@ import {
 import AdminPage from './pages/AdminPage';
 import AuthPage from './pages/AuthPage';
 import MembersPage from './pages/MembersPage';
+import RequestsPage from './pages/RequestsPage';
 import SchedulePage from './pages/SchedulePage';
 import SettingsPage from './pages/SettingsPage';
 import { logAppActivity, recordAppVisit } from './services/analytics';
 import { ensureServiceWorker, getPushStatus, subscribeDeviceToPush } from './services/push';
 
-const VALID_TABS = new Set(['schedule', 'members', 'admin', 'settings']);
+const VALID_TABS = new Set(['schedule', 'members', 'requests', 'admin', 'settings']);
 
 function readInitialTab() {
   try {
@@ -203,7 +204,7 @@ export default function App() {
         navigateTab('schedule');
         setRequestsSheetOpen(true);
       } else if (data?.page === 'bugs') {
-        navigateTab(profile?.role === 'admin' || profile?.role === 'super_admin' ? 'admin' : 'settings');
+        navigateTab(profile?.role === 'super_admin' ? 'admin' : 'settings');
       } else if (data?.page === 'members') {
         navigateTab('members');
       } else if (data?.page === 'hw') {
@@ -388,23 +389,34 @@ export default function App() {
   }, [user?.id, loadScheduleData]);
 
   const lessonTimes = useMemo(() => computeLessonTimes(bellConfig), [bellConfig]);
-  const isAdmin = profile?.role === 'admin' || profile?.role === 'super_admin';
+  const isSuperAdmin = profile?.role === 'super_admin';
+  const isRegularAdmin = profile?.role === 'admin';
 
-  // Ensure non-admins never stick on admin tab
-  const effectiveTab = tab === 'admin' && !isAdmin ? 'schedule' : tab;
+  // Ensure users only access tabs permitted for their role
+  const effectiveTab =
+    tab === 'admin' && !isSuperAdmin
+      ? 'schedule'
+      : tab === 'requests' && !isRegularAdmin
+        ? isSuperAdmin
+          ? 'admin'
+          : 'schedule'
+        : tab;
 
   const tabs = useMemo(() => {
     const list = [
       { id: 'schedule', label: 'Дневник', icon: CalendarDays },
       { id: 'members', label: 'Класс', icon: Users }
     ];
-    if (isAdmin) {
+    const pendingRequests = hwRequests.filter(r => r.status === 'pending').length;
+    if (isSuperAdmin) {
       const pendingBugs = bugs.filter(b => b.status === 'pending').length;
-      list.push({ id: 'admin', label: 'Админ', icon: Shield, badge: pendingBugs });
+      list.push({ id: 'admin', label: 'Админ', icon: Shield, badge: pendingBugs + pendingRequests });
+    } else if (isRegularAdmin) {
+      list.push({ id: 'requests', label: 'Запросы', icon: Inbox, badge: pendingRequests });
     }
     list.push({ id: 'settings', label: 'Настройки', icon: Settings });
     return list;
-  }, [isAdmin, bugs]);
+  }, [isSuperAdmin, isRegularAdmin, bugs, hwRequests]);
 
   const activeTabIdx = Math.max(0, tabs.findIndex(t => t.id === effectiveTab));
   const myBugs = useMemo(() => bugs.filter(b => b.user_id === user?.id), [bugs, user?.id]);
@@ -469,6 +481,7 @@ export default function App() {
                 announcements={announcements}
                 completedIds={completedIds}
                 lessonTimes={lessonTimes}
+                members={members}
                 hwRequests={hwRequests}
                 requestsSheetOpen={requestsSheetOpen}
                 onCloseRequestsSheet={() => setRequestsSheetOpen(false)}
@@ -490,12 +503,24 @@ export default function App() {
               />
             )}
 
-            {effectiveTab === 'admin' && isAdmin && (
+            {effectiveTab === 'requests' && isRegularAdmin && (
+              <RequestsPage
+                hwRequests={hwRequests}
+                members={members}
+                currentUser={user}
+                currentProfile={profile}
+                onReloadAll={reloadAll}
+                onShowToast={showToast}
+              />
+            )}
+
+            {effectiveTab === 'admin' && isSuperAdmin && (
               <AdminPage
                 currentUser={user}
                 currentProfile={profile}
                 members={members}
                 lessons={lessons}
+                hwRequests={hwRequests}
                 bugs={bugs}
                 bugComments={bugComments}
                 bellConfig={bellConfig}
