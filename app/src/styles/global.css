@@ -1012,20 +1012,19 @@ body.sheet-open .dock-wrap {
   border: 0.5px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
   position: relative;
+  overflow: hidden;
 }
 
 .dock-pill {
   position: absolute;
   top: 4px;
-  left: 4px;
+  left: calc(4px + var(--active-idx, 0) * ((100% - 8px) / var(--tabs, 3)));
   width: calc((100% - 8px) / var(--tabs, 3));
   height: calc(100% - 8px);
   border-radius: 26px;
   background: var(--accent-soft);
   border: 0.5px solid rgba(0, 122, 255, 0.08);
-  transform: translate3d(calc(var(--active-idx, 0) * 100%), 0, 0);
-  transition: transform 0.38s cubic-bezier(0.32, 1.08, 0.46, 1);
-  will-change: transform;
+  transition: left 0.34s cubic-bezier(0.32, 1.08, 0.46, 1);
   pointer-events: none;
 }
 
