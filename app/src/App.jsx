@@ -7,6 +7,7 @@ import Toast from './components/Toast';
 import {
   computeLessonTimes,
   getBellScheduleConfig,
+  getSchoolWeekInfo,
   getSmartDefaultDay,
   normalizeBellSchedule,
   saveBellScheduleConfigLocal,
@@ -256,7 +257,7 @@ export default function App() {
       try {
         const [lessRes, compRes, annRes, bellRes, reqRes] = await Promise.all([
           supabase.from('lessons').select('*').order('lesson_number', { ascending: true }).order('id', { ascending: true }),
-          supabase.from('user_completions').select('lesson_id').eq('user_id', userId).eq('completed', true),
+          supabase.from('user_completions').select('*').eq('user_id', userId).eq('completed', true),
           supabase.from('announcements').select('*').order('created_at', { ascending: false }),
           supabase.from('app_settings').select('value').eq('key', 'bell_schedule').maybeSingle(),
           supabase.from('homework_requests').select('*').order('created_at', { ascending: false }).limit(60)
@@ -276,7 +277,53 @@ export default function App() {
           }
         }
         if (!compRes.error && Array.isArray(compRes.data)) {
-          setCompletedIds(new Set(compRes.data.map(r => r.lesson_id)));
+          const { weekKey, cycleStartMs } = getSchoolWeekInfo();
+          const storageKey = `diary_completions_week_${userId}`;
+          let savedWeekKey = '';
+          try {
+            savedWeekKey = localStorage.getItem(storageKey) || '';
+          } catch (e) {}
+
+          let activeRows = compRes.data;
+          let synced = true;
+
+          if (savedWeekKey && savedWeekKey !== weekKey) {
+            if (activeRows.length > 0) {
+              const { error: delErr } = await supabase.from('user_completions').delete().eq('user_id', userId);
+              if (!delErr) activeRows = [];
+              else synced = false;
+            }
+          } else {
+            const staleIds = activeRows
+              .filter(r => {
+                const ts = r.updated_at || r.created_at;
+                if (!ts) return false;
+                const ms = new Date(ts).getTime();
+                return Number.isFinite(ms) && ms < cycleStartMs;
+              })
+              .map(r => r.lesson_id);
+
+            if (staleIds.length > 0) {
+              const { error: delErr } = await supabase
+                .from('user_completions')
+                .delete()
+                .eq('user_id', userId)
+                .in('lesson_id', staleIds);
+              if (!delErr) {
+                const staleSet = new Set(staleIds);
+                activeRows = activeRows.filter(r => !staleSet.has(r.lesson_id));
+              } else {
+                synced = false;
+              }
+            }
+          }
+
+          if (synced) {
+            try {
+              localStorage.setItem(storageKey, weekKey);
+            } catch (e) {}
+          }
+          setCompletedIds(new Set(activeRows.map(r => r.lesson_id)));
         }
         if (!annRes.error && Array.isArray(annRes.data)) {
           setAnnouncements(annRes.data);

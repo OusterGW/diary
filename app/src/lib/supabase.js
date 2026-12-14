@@ -283,6 +283,30 @@ export function getDateForWeekday(dayOfWeek, now = new Date()) {
   return monday;
 }
 
+export function getSchoolWeekInfo(now = new Date()) {
+  const ref = now instanceof Date && !Number.isNaN(now.getTime()) ? new Date(now.getTime()) : new Date();
+  ref.setHours(0, 0, 0, 0);
+  const dow = ref.getDay();
+  const monday = new Date(ref);
+  if (dow === 6) monday.setDate(ref.getDate() + 2);
+  else if (dow === 0) monday.setDate(ref.getDate() + 1);
+  else monday.setDate(ref.getDate() - (dow - 1));
+  monday.setHours(0, 0, 0, 0);
+
+  const cycleStart = new Date(monday);
+  cycleStart.setDate(monday.getDate() - 2);
+  cycleStart.setHours(0, 0, 0, 0);
+
+  const yyyy = monday.getFullYear();
+  const mm = String(monday.getMonth() + 1).padStart(2, '0');
+  const dd = String(monday.getDate()).padStart(2, '0');
+
+  return {
+    weekKey: `${yyyy}-${mm}-${dd}`,
+    cycleStartMs: cycleStart.getTime()
+  };
+}
+
 export function formatDayDateRu(date) {
   if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '';
   try {
