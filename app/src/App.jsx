@@ -65,6 +65,7 @@ export default function App() {
 
   // App Data
   const [lessons, setLessons] = useState([]);
+  const [scheduleLoaded, setScheduleLoaded] = useState(false);
   const [announcements, setAnnouncements] = useState([]);
   const [completedIds, setCompletedIds] = useState(new Set());
   const [bellConfig, setBellConfig] = useState(() => getBellScheduleConfig());
@@ -233,35 +234,39 @@ export default function App() {
   const loadScheduleData = useCallback(
     async userId => {
       if (!userId) return;
-      const [lessRes, compRes, annRes, bellRes, reqRes] = await Promise.all([
-        supabase.from('lessons').select('*').order('lesson_number', { ascending: true }).order('id', { ascending: true }),
-        supabase.from('user_completions').select('lesson_id').eq('user_id', userId).eq('completed', true),
-        supabase.from('announcements').select('*').order('created_at', { ascending: false }),
-        supabase.from('app_settings').select('value').eq('key', 'bell_schedule').maybeSingle(),
-        supabase.from('homework_requests').select('*').order('created_at', { ascending: false }).limit(60)
-      ]);
+      try {
+        const [lessRes, compRes, annRes, bellRes, reqRes] = await Promise.all([
+          supabase.from('lessons').select('*').order('lesson_number', { ascending: true }).order('id', { ascending: true }),
+          supabase.from('user_completions').select('lesson_id').eq('user_id', userId).eq('completed', true),
+          supabase.from('announcements').select('*').order('created_at', { ascending: false }),
+          supabase.from('app_settings').select('value').eq('key', 'bell_schedule').maybeSingle(),
+          supabase.from('homework_requests').select('*').order('created_at', { ascending: false }).limit(60)
+        ]);
 
-      let nextBell = bellConfig;
-      if (!bellRes.error && bellRes.data?.value) {
-        nextBell = normalizeBellSchedule(bellRes.data.value);
-        saveBellScheduleConfigLocal(nextBell);
-        setBellConfig(nextBell);
-      }
-      const nextLessons = Array.isArray(lessRes.data) ? lessRes.data : [];
-      if (!lessRes.error) {
-        setLessons(nextLessons);
-        if (!dayPickedExplicitRef.current) {
-          setSelectedDay(getSmartDefaultDay(nextLessons, computeLessonTimes(nextBell)));
+        let nextBell = bellConfig;
+        if (!bellRes.error && bellRes.data?.value) {
+          nextBell = normalizeBellSchedule(bellRes.data.value);
+          saveBellScheduleConfigLocal(nextBell);
+          setBellConfig(nextBell);
         }
-      }
-      if (!compRes.error && Array.isArray(compRes.data)) {
-        setCompletedIds(new Set(compRes.data.map(r => r.lesson_id)));
-      }
-      if (!annRes.error && Array.isArray(annRes.data)) {
-        setAnnouncements(annRes.data);
-      }
-      if (!reqRes.error && Array.isArray(reqRes.data)) {
-        setHwRequests(reqRes.data);
+        const nextLessons = Array.isArray(lessRes.data) ? lessRes.data : [];
+        if (!lessRes.error) {
+          setLessons(nextLessons);
+          if (!dayPickedExplicitRef.current) {
+            setSelectedDay(getSmartDefaultDay(nextLessons, computeLessonTimes(nextBell)));
+          }
+        }
+        if (!compRes.error && Array.isArray(compRes.data)) {
+          setCompletedIds(new Set(compRes.data.map(r => r.lesson_id)));
+        }
+        if (!annRes.error && Array.isArray(annRes.data)) {
+          setAnnouncements(annRes.data);
+        }
+        if (!reqRes.error && Array.isArray(reqRes.data)) {
+          setHwRequests(reqRes.data);
+        }
+      } finally {
+        setScheduleLoaded(true);
       }
     },
     [bellConfig]
@@ -352,6 +357,7 @@ export default function App() {
       } else if (!nextUser) {
         setProfile(null);
         setLessons([]);
+        setScheduleLoaded(false);
         setAnnouncements([]);
         setMembers([]);
         setBugs([]);
@@ -478,6 +484,7 @@ export default function App() {
                   })
                 }
                 lessons={lessons}
+                scheduleLoaded={scheduleLoaded}
                 announcements={announcements}
                 completedIds={completedIds}
                 lessonTimes={lessonTimes}

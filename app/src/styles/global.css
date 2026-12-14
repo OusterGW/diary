@@ -420,6 +420,17 @@ body.sheet-open {
   }
 }
 
+@keyframes lessonAppear {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.985);
+  }
+  to {
+    opacity: var(--card-opacity, 1);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
 .lesson-card {
   position: relative;
   display: flex;
@@ -434,11 +445,17 @@ body.sheet-open {
   user-select: none;
 }
 
+.lesson-card.is-entering {
+  animation: lessonAppear 0.42s var(--ease-ios) both;
+  animation-delay: var(--enter-delay, 0ms);
+}
+
 .lesson-card:active:not(.is-dragging) {
   transform: scale(0.985);
 }
 
 .lesson-card.is-window {
+  --card-opacity: 0.72;
   background: transparent;
   border: 1.5px dashed rgba(142, 142, 147, 0.36);
   box-shadow: none;
@@ -454,6 +471,7 @@ body.sheet-open {
 }
 
 .lesson-card.is-done {
+  --card-opacity: 0.62;
   opacity: 0.62;
 }
 
@@ -964,7 +982,7 @@ button.ios-row:active {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: calc(10px + var(--safe-bottom));
+  bottom: max(8px, calc(var(--safe-bottom) - 16px));
   z-index: 50;
   display: flex;
   justify-content: center;

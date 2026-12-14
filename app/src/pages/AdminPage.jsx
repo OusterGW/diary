@@ -142,20 +142,24 @@ export default function AdminPage({
     });
   };
 
-  const handleClearActivityLogs = async () => {
+  const handleClearStats = async () => {
     if (!isSuperAdmin || clearingLogs) return;
     setClearingLogs(true);
     try {
-      const { error } = await supabase.from('app_activity_logs').delete().gte('id', 0);
-      if (error) {
-        onShowToast('Ошибка: ' + error.message);
+      const [visitsRes, logsRes] = await Promise.all([
+        supabase.from('app_visits').delete().gte('id', 0),
+        supabase.from('app_activity_logs').delete().gte('id', 0)
+      ]);
+      if (visitsRes.error || logsRes.error) {
+        onShowToast('Ошибка: ' + (visitsRes.error?.message || logsRes.error?.message));
         return;
       }
+      setVisits([]);
       setActivityLogs([]);
-      statsCache = { ...statsCache, activityLogs: [] };
+      statsCache = { visits: [], activityLogs: [], loaded: true };
       setShowAllLogs(false);
       setConfirmClearLogsOpen(false);
-      onShowToast('Журнал действий очищен');
+      onShowToast('Вся статистика очищена');
     } finally {
       setClearingLogs(false);
     }
@@ -384,7 +388,7 @@ export default function AdminPage({
             </button>
           </div>
 
-          <div className="row" style={{ justifyContent: 'flex-start' }}>
+          <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <button
               type="button"
               className={`btn sm ${hideSelf ? '' : 'soft'}`}
@@ -393,6 +397,16 @@ export default function AdminPage({
               <EyeOff size={15} />
               <span>Не показывать себя</span>
             </button>
+            {(visits.length > 0 || activityLogs.length > 0) && (
+              <button
+                type="button"
+                className="btn sm danger-soft"
+                onClick={() => setConfirmClearLogsOpen(true)}
+              >
+                <Trash2 size={14} />
+                <span>Очистить</span>
+              </button>
+            )}
           </div>
 
           {statsLoading && !statsCache.loaded ? (
@@ -445,34 +459,24 @@ export default function AdminPage({
 
               {statsSummary.totalActions > 0 && (
                 <>
-                  <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
                     <div className="ios-section-label" style={{ paddingBottom: 0 }}>
                       Последние действия ({statsSummary.filteredActionsCount})
                     </div>
-                    <div className="row" style={{ gap: 8, marginLeft: 'auto' }}>
-                      <select
-                        className="select"
-                        style={{ width: 'auto', maxWidth: 170, padding: '7px 12px', fontSize: 13 }}
-                        value={selectedLogUserId}
-                        onChange={e => setSelectedLogUserId(e.target.value)}
-                        aria-label="Фильтр по участнику"
-                      >
-                        <option value="all">Все участники</option>
-                        {memberOptions.map(m => (
-                          <option key={m.id} value={m.id}>
-                            {safeFullName(m)}
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        className="btn sm danger-soft"
-                        onClick={() => setConfirmClearLogsOpen(true)}
-                      >
-                        <Trash2 size={14} />
-                        <span>Очистить</span>
-                      </button>
-                    </div>
+                    <select
+                      className="select"
+                      style={{ width: 'auto', maxWidth: 200, padding: '7px 12px', fontSize: 13 }}
+                      value={selectedLogUserId}
+                      onChange={e => setSelectedLogUserId(e.target.value)}
+                      aria-label="Фильтр по участнику"
+                    >
+                      <option value="all">Все участники</option>
+                      {memberOptions.map(m => (
+                        <option key={m.id} value={m.id}>
+                          {safeFullName(m)}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   {statsSummary.recentLogs.length === 0 ? (
@@ -816,15 +820,15 @@ export default function AdminPage({
         })()}
       </BottomSheet>
 
-      {/* Confirm Clear Activity Logs Sheet */}
+      {/* Confirm Clear All Stats Sheet */}
       <BottomSheet
         open={confirmClearLogsOpen}
         onClose={() => !clearingLogs && setConfirmClearLogsOpen(false)}
-        title="Очистить журнал?"
+        title="Очистить всю статистику?"
       >
         <div className="stack">
           <div style={{ fontSize: 14.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-            Все записи последних действий из таблицы журнала будут удалены без возможности восстановления.
+            Все записи о заходах и журнал последних действий будут удалены без возможности восстановления.
           </div>
           <div className="row" style={{ gap: 10 }}>
             <button
@@ -841,9 +845,9 @@ export default function AdminPage({
               className="btn danger-soft"
               style={{ flex: 1 }}
               disabled={clearingLogs}
-              onClick={handleClearActivityLogs}
+              onClick={handleClearStats}
             >
-              {clearingLogs ? 'Удаление...' : 'Очистить журнал'}
+              {clearingLogs ? 'Удаление...' : 'Очистить всё'}
             </button>
           </div>
         </div>

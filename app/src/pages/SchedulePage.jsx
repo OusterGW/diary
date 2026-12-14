@@ -44,6 +44,8 @@ import {
   triggerLessonHwPush
 } from '../services/push';
 
+let initialLessonsAnimated = false;
+
 function renderLinkedText(text) {
   const str = String(text || '');
   const parts = str.split(/(https?:\/\/[^\s]+)/gi);
@@ -71,6 +73,7 @@ export default function SchedulePage({
   onSelectDay,
   onSetCompletedLocal,
   lessons,
+  scheduleLoaded = true,
   announcements,
   completedIds,
   lessonTimes,
@@ -87,6 +90,7 @@ export default function SchedulePage({
   const [editMode, setEditMode] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [detailLesson, setDetailLesson] = useState(null);
+  const [animateEnter, setAnimateEnter] = useState(!initialLessonsAnimated);
 
   // Lesson Editor state
   const [editorOpen, setEditorOpen] = useState(false);
@@ -163,6 +167,13 @@ export default function SchedulePage({
     const id = setInterval(() => setNowTick(Date.now()), 15000);
     return () => clearInterval(id);
   }, []);
+
+  useEffect(() => {
+    if (!scheduleLoaded || lessons.length === 0 || !animateEnter) return;
+    initialLessonsAnimated = true;
+    const t = setTimeout(() => setAnimateEnter(false), 650);
+    return () => clearTimeout(t);
+  }, [scheduleLoaded, lessons.length, animateEnter]);
 
   const dayInfo = DAYS.find(d => d.id === selectedDay) || DAYS[0];
   const dayDateStr = useMemo(() => formatDayDateRu(getDateForWeekday(selectedDay)), [selectedDay]);
@@ -1024,7 +1035,13 @@ export default function SchedulePage({
           </div>
         )}
 
-        {paneLessons.length === 0 ? (
+        {isActivePane && !scheduleLoaded && paneLessons.length === 0 ? (
+          <div className="lesson-list">
+            {[0, 1, 2, 3, 4].map(n => (
+              <div key={n} className="skeleton-block" style={{ height: 74 }} />
+            ))}
+          </div>
+        ) : paneLessons.length === 0 ? (
           <div className="empty-state">
             На {paneDayInfo.full.toLowerCase()} уроки пока не добавлены.
             {isAdmin && !editMode && ' Нажмите «Править», чтобы заполнить день.'}
@@ -1039,12 +1056,13 @@ export default function SchedulePage({
               const timeLabel = lessonTimes[l.lesson_number] || l.lesson_time || '';
               const liveInfo = getCurrentLessonLiveInfo(l, lessonTimes, nowDate);
               const nextBreak = !liveInfo && paneBreakInfo?.lessonId === l.id ? paneBreakInfo : null;
+              const isEntering = isActivePane && animateEnter && !editMode && !draggingId;
 
-              let dragStyle;
+              let cardStyle = isEntering ? { '--enter-delay': `${Math.min(idx, 8) * 38}ms` } : undefined;
               if (isActivePane && dragVisual) {
                 const { draggedId: dId, originIndex, overIndex, deltaY, stepSize } = dragVisual;
                 if (l.id === dId) {
-                  dragStyle = {
+                  cardStyle = {
                     transform: `translate3d(0, ${deltaY}px, 0) scale(1.02)`,
                     zIndex: 30,
                     transition: 'none'
@@ -1053,7 +1071,7 @@ export default function SchedulePage({
                   let shiftY = 0;
                   if (originIndex < overIndex && idx > originIndex && idx <= overIndex) shiftY = -stepSize;
                   else if (overIndex < originIndex && idx >= overIndex && idx < originIndex) shiftY = stepSize;
-                  dragStyle = {
+                  cardStyle = {
                     transform: `translate3d(0, ${shiftY}px, 0)`,
                     transition: 'transform 0.2s var(--ease-ios)'
                   };
@@ -1064,9 +1082,10 @@ export default function SchedulePage({
                 <div
                   key={l.id}
                   data-lesson-id={l.id}
-                  style={dragStyle}
+                  style={cardStyle}
                   className={[
                     'lesson-card',
+                    isEntering ? 'is-entering' : '',
                     win ? 'is-window' : '',
                     liveInfo ? 'is-live' : '',
                     l.is_cancelled ? 'is-cancelled' : '',
