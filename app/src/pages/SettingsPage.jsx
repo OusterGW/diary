@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Crop,
   ExternalLink,
+  Eye,
   ImagePlus,
   Info,
   LogOut,
@@ -45,6 +46,9 @@ const BUG_STATUS_META = {
 export default function SettingsPage({
   currentUser,
   currentProfile,
+  canToggleAdminView = false,
+  viewAsUser = false,
+  onToggleViewAsUser,
   themeMode,
   onChangeTheme,
   myBugs,
@@ -299,8 +303,9 @@ export default function SettingsPage({
     await supabase.auth.signOut();
   };
 
-  const roleText =
-    currentProfile?.role === 'super_admin'
+  const roleText = viewAsUser
+    ? 'Ученик (режим просмотра)'
+    : currentProfile?.role === 'super_admin'
       ? 'Главный админ'
       : currentProfile?.role === 'admin'
         ? 'Админ'
@@ -330,6 +335,29 @@ export default function SettingsPage({
           </div>
           <ChevronRight size={18} color="var(--muted)" />
         </button>
+
+        {canToggleAdminView && (
+          <div className="ios-row">
+            <div className="ios-row-left">
+              <div className="ios-row-icon" style={{ background: '#5856d6' }}>
+                <Eye size={16} />
+              </div>
+              <div className="ios-row-text">
+                <div className="ios-row-title">Режим участника</div>
+                <div className="ios-row-sub">
+                  {viewAsUser
+                    ? 'Вы смотрите как обычный ученик (права сохранены)'
+                    : 'Скрыть права админа для просмотра'}
+                </div>
+              </div>
+            </div>
+            <IosSwitch
+              checked={viewAsUser}
+              onChange={onToggleViewAsUser}
+              label="Режим участника"
+            />
+          </div>
+        )}
       </div>
 
       {/* Appearance */}

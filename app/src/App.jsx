@@ -91,12 +91,31 @@ export default function App() {
   const [recoverySaving, setRecoverySaving] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [dockHidden, setDockHidden] = useState(false);
+  const [viewAsUser, setViewAsUser] = useState(() => {
+    try {
+      return localStorage.getItem('diary_view_as_user') === '1';
+    } catch (e) {
+      return false;
+    }
+  });
 
   const showToast = useCallback(msg => {
     setToastMsg(String(msg || ''));
     clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => setToastMsg(''), 2800);
   }, []);
+
+  const handleToggleViewAsUser = useCallback(
+    next => {
+      const enabled = Boolean(next);
+      setViewAsUser(enabled);
+      try {
+        localStorage.setItem('diary_view_as_user', enabled ? '1' : '0');
+      } catch (e) {}
+      showToast(enabled ? 'Режим обычного участника включён' : 'Права администратора возвращены');
+    },
+    [showToast]
+  );
 
   const openLightbox = useCallback((images, index = 0) => {
     if (!Array.isArray(images) || !images.length) return;
@@ -395,8 +414,14 @@ export default function App() {
   }, [user?.id, loadScheduleData]);
 
   const lessonTimes = useMemo(() => computeLessonTimes(bellConfig), [bellConfig]);
-  const isSuperAdmin = profile?.role === 'super_admin';
-  const isRegularAdmin = profile?.role === 'admin';
+  const realIsAdmin = profile?.role === 'admin' || profile?.role === 'super_admin';
+  const isViewingAsUser = realIsAdmin && viewAsUser;
+  const effectiveProfile = useMemo(
+    () => (isViewingAsUser && profile ? { ...profile, role: 'user' } : profile),
+    [isViewingAsUser, profile]
+  );
+  const isSuperAdmin = effectiveProfile?.role === 'super_admin';
+  const isRegularAdmin = effectiveProfile?.role === 'admin';
 
   // Ensure users only access tabs permitted for their role
   const effectiveTab =
@@ -469,7 +494,7 @@ export default function App() {
             {effectiveTab === 'schedule' && (
               <SchedulePage
                 currentUser={user}
-                currentProfile={profile}
+                currentProfile={effectiveProfile}
                 selectedDay={selectedDay}
                 onSelectDay={day => {
                   dayPickedExplicitRef.current = true;
@@ -501,7 +526,7 @@ export default function App() {
             {effectiveTab === 'members' && (
               <MembersPage
                 currentUser={user}
-                currentProfile={profile}
+                currentProfile={effectiveProfile}
                 members={members}
                 unconfirmedIds={unconfirmedIds}
                 onReloadMembers={() => loadMembersData(profile)}
@@ -515,7 +540,7 @@ export default function App() {
                 hwRequests={hwRequests}
                 members={members}
                 currentUser={user}
-                currentProfile={profile}
+                currentProfile={effectiveProfile}
                 onReloadAll={reloadAll}
                 onShowToast={showToast}
               />
@@ -524,7 +549,7 @@ export default function App() {
             {effectiveTab === 'admin' && isSuperAdmin && (
               <AdminPage
                 currentUser={user}
-                currentProfile={profile}
+                currentProfile={effectiveProfile}
                 members={members}
                 lessons={lessons}
                 hwRequests={hwRequests}
@@ -545,7 +570,10 @@ export default function App() {
             {effectiveTab === 'settings' && (
               <SettingsPage
                 currentUser={user}
-                currentProfile={profile}
+                currentProfile={effectiveProfile}
+                canToggleAdminView={realIsAdmin}
+                viewAsUser={isViewingAsUser}
+                onToggleViewAsUser={handleToggleViewAsUser}
                 themeMode={themeMode}
                 onChangeTheme={setThemeMode}
                 myBugs={myBugs}
