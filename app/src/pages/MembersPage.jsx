@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Camera, MoreHorizontal, RefreshCw, ShieldCheck, ShieldOff, Trash2, UserCog } from 'lucide-react';
+import { Camera, Crop, MoreHorizontal, RefreshCw, ShieldCheck, ShieldOff, Trash2, UserCog } from 'lucide-react';
 import Avatar from '../components/Avatar';
 import BottomSheet from '../components/BottomSheet';
 import ImageCropModal from '../components/ImageCropModal';
@@ -60,10 +60,16 @@ export default function MembersPage({
     await onReloadMembers();
   };
 
+  const safeRevokeCropSrc = (url, previewUrl) => {
+    if (url && url.startsWith('blob:') && url !== previewUrl) {
+      URL.revokeObjectURL(url);
+    }
+  };
+
   const openEditSheet = member => {
     setOpenMenuId(null);
+    safeRevokeCropSrc(cropFileSrc, draftAvatar?.preview);
     if (draftAvatar?.preview) URL.revokeObjectURL(draftAvatar.preview);
-    if (cropFileSrc) URL.revokeObjectURL(cropFileSrc);
     setDraftAvatar(null);
     setDraftAvatarRemoved(false);
     setCropFileSrc(null);
@@ -73,8 +79,8 @@ export default function MembersPage({
   };
 
   const closeEditSheet = () => {
+    safeRevokeCropSrc(cropFileSrc, draftAvatar?.preview);
     if (draftAvatar?.preview) URL.revokeObjectURL(draftAvatar.preview);
-    if (cropFileSrc) URL.revokeObjectURL(cropFileSrc);
     setDraftAvatar(null);
     setDraftAvatarRemoved(false);
     setCropFileSrc(null);
@@ -83,12 +89,12 @@ export default function MembersPage({
 
   const handlePickUserAvatar = file => {
     if (!file) return;
-    if (cropFileSrc) URL.revokeObjectURL(cropFileSrc);
+    safeRevokeCropSrc(cropFileSrc, draftAvatar?.preview);
     setCropFileSrc(URL.createObjectURL(file));
   };
 
   const handleConfirmUserCrop = blob => {
-    if (cropFileSrc) URL.revokeObjectURL(cropFileSrc);
+    safeRevokeCropSrc(cropFileSrc, draftAvatar?.preview);
     setCropFileSrc(null);
     if (!blob) return;
     if (draftAvatar?.preview) URL.revokeObjectURL(draftAvatar.preview);
@@ -308,10 +314,26 @@ export default function MembersPage({
                   />
                 </label>
                 {!draftAvatarRemoved && (draftAvatar?.preview || editingMember.avatar_url) && (
-                  <button type="button" className="btn sm danger-soft" onClick={handleMarkDeleteUserAvatar}>
-                    <Trash2 size={14} />
-                    <span>Удалить фото</span>
-                  </button>
+                  <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn sm soft"
+                      style={{ flex: 1 }}
+                      onClick={() => setCropFileSrc(draftAvatar?.preview || editingMember.avatar_url)}
+                    >
+                      <Crop size={14} />
+                      <span>Обрезать</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn sm danger-soft"
+                      style={{ flex: 1 }}
+                      onClick={handleMarkDeleteUserAvatar}
+                    >
+                      <Trash2 size={14} />
+                      <span>Удалить фото</span>
+                    </button>
+                  </div>
                 )}
               </div>
             </div>
@@ -357,7 +379,7 @@ export default function MembersPage({
         aspect={1}
         title="Фото профиля"
         onCancel={() => {
-          if (cropFileSrc) URL.revokeObjectURL(cropFileSrc);
+          safeRevokeCropSrc(cropFileSrc, draftAvatar?.preview);
           setCropFileSrc(null);
         }}
         onConfirm={handleConfirmUserCrop}

@@ -4,6 +4,7 @@ import {
   Bug,
   Camera,
   ChevronRight,
+  Crop,
   ExternalLink,
   ImagePlus,
   Info,
@@ -84,9 +85,15 @@ export default function SettingsPage({
     getPushStatus().then(setPushState);
   }, []);
 
+  const safeRevokeCropSrc = (url, previewUrl) => {
+    if (url && url.startsWith('blob:') && url !== previewUrl) {
+      URL.revokeObjectURL(url);
+    }
+  };
+
   const openProfileSheet = () => {
+    safeRevokeCropSrc(cropFileSrc, draftAvatar?.preview);
     if (draftAvatar?.preview) URL.revokeObjectURL(draftAvatar.preview);
-    if (cropFileSrc) URL.revokeObjectURL(cropFileSrc);
     setDraftAvatar(null);
     setDraftAvatarRemoved(false);
     setCropFileSrc(null);
@@ -96,8 +103,8 @@ export default function SettingsPage({
   };
 
   const closeProfileSheet = () => {
+    safeRevokeCropSrc(cropFileSrc, draftAvatar?.preview);
     if (draftAvatar?.preview) URL.revokeObjectURL(draftAvatar.preview);
-    if (cropFileSrc) URL.revokeObjectURL(cropFileSrc);
     setDraftAvatar(null);
     setDraftAvatarRemoved(false);
     setCropFileSrc(null);
@@ -106,12 +113,12 @@ export default function SettingsPage({
 
   const handlePickAvatarFile = file => {
     if (!file) return;
-    if (cropFileSrc) URL.revokeObjectURL(cropFileSrc);
+    safeRevokeCropSrc(cropFileSrc, draftAvatar?.preview);
     setCropFileSrc(URL.createObjectURL(file));
   };
 
   const handleConfirmAvatarCrop = blob => {
-    if (cropFileSrc) URL.revokeObjectURL(cropFileSrc);
+    safeRevokeCropSrc(cropFileSrc, draftAvatar?.preview);
     setCropFileSrc(null);
     if (!blob) return;
     if (draftAvatar?.preview) URL.revokeObjectURL(draftAvatar.preview);
@@ -485,10 +492,26 @@ export default function SettingsPage({
                 />
               </label>
               {!draftAvatarRemoved && (draftAvatar?.preview || currentProfile?.avatar_url) && (
-                <button type="button" className="btn sm danger-soft" onClick={handleMarkDeleteAvatar}>
-                  <Trash2 size={14} />
-                  <span>Удалить фото</span>
-                </button>
+                <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn sm soft"
+                    style={{ flex: 1 }}
+                    onClick={() => setCropFileSrc(draftAvatar?.preview || currentProfile.avatar_url)}
+                  >
+                    <Crop size={14} />
+                    <span>Обрезать</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn sm danger-soft"
+                    style={{ flex: 1 }}
+                    onClick={handleMarkDeleteAvatar}
+                  >
+                    <Trash2 size={14} />
+                    <span>Удалить фото</span>
+                  </button>
+                </div>
               )}
             </div>
           </div>
@@ -812,7 +835,7 @@ export default function SettingsPage({
         aspect={1}
         title="Фото профиля"
         onCancel={() => {
-          if (cropFileSrc) URL.revokeObjectURL(cropFileSrc);
+          safeRevokeCropSrc(cropFileSrc, draftAvatar?.preview);
           setCropFileSrc(null);
         }}
         onConfirm={handleConfirmAvatarCrop}
