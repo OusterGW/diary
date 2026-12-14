@@ -138,13 +138,14 @@ export async function subscribeDeviceToPush(userId) {
 
   const ua = getDeviceUserAgent();
   if (ua.includes('|dev:')) {
-    await supabase
-      .from('push_subscriptions')
-      .delete()
-      .eq('user_id', userId)
-      .eq('user_agent', ua)
-      .neq('endpoint', endpoint)
-      .catch(() => {});
+    try {
+      await supabase
+        .from('push_subscriptions')
+        .delete()
+        .eq('user_id', userId)
+        .eq('user_agent', ua)
+        .neq('endpoint', endpoint);
+    } catch (e) {}
   }
 
   const { error } = await supabase.rpc('upsert_push_subscription', {

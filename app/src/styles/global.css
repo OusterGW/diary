@@ -41,21 +41,10 @@ a {
 .app-shell {
   min-height: 100dvh;
   background: var(--bg);
-  transition: transform 0.42s var(--ease-ios), border-radius 0.42s var(--ease-ios), filter 0.42s var(--ease-ios);
-  transform-origin: center top;
-  will-change: transform;
 }
 
 body.sheet-open {
   overflow: hidden;
-  background: #000000;
-}
-
-body.sheet-open .app-shell {
-  transform: scale(0.955);
-  border-radius: 20px;
-  overflow: hidden;
-  filter: brightness(0.86);
 }
 
 .page-wrap {
@@ -116,7 +105,7 @@ body.sheet-open .app-shell {
   background: var(--glass-bg-strong);
   backdrop-filter: saturate(180%) blur(18px);
   -webkit-backdrop-filter: saturate(180%) blur(18px);
-  border: 0.5px solid var(--hairline);
+  border: none;
   box-shadow: var(--card-shadow);
   display: inline-flex;
   align-items: center;
@@ -156,9 +145,9 @@ body.sheet-open .app-shell {
   width: calc((100% - 8px) / 5);
   height: calc(100% - 8px);
   border-radius: 14px;
-  background: var(--surface-solid);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
-  transition: transform 0.36s var(--ease-ios);
+  background: var(--accent);
+  box-shadow: 0 3px 12px rgba(0, 122, 255, 0.28);
+  transition: transform 0.34s var(--ease-ios);
   pointer-events: none;
 }
 
@@ -177,7 +166,8 @@ body.sheet-open .app-shell {
 }
 
 .days-bar-btn.active {
-  color: var(--text);
+  color: var(--accent-text);
+  font-weight: 700;
 }
 
 /* Segmented Control (generic) */
@@ -277,7 +267,7 @@ body.sheet-open .app-shell {
 /* Announcements banner */
 .ann-banner {
   background: var(--accent-soft);
-  border: 0.5px solid rgba(0, 122, 255, 0.2);
+  border: none;
   border-radius: 18px;
   padding: 12px 14px;
   margin-bottom: 12px;
@@ -336,11 +326,70 @@ body.sheet-open .app-shell {
   }
 }
 
+/* Live Day Swipe Pager */
+.days-viewport {
+  overflow: hidden;
+  margin: 0 -16px;
+}
+
+.days-track {
+  display: flex;
+  width: 300%;
+  will-change: transform;
+}
+
+.days-pane {
+  width: 33.333333%;
+  flex-shrink: 0;
+  padding: 0 16px 4px;
+}
+
+@media (min-width: 1100px) {
+  .days-viewport {
+    margin: 0 -24px;
+  }
+
+  .days-pane {
+    padding: 0 24px 4px;
+  }
+}
+
 /* Lesson Cards */
 .lesson-list {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  touch-action: pan-y;
+}
+
+.lesson-list.day-slide-next {
+  animation: daySlideNext 0.28s var(--ease-ios);
+}
+
+.lesson-list.day-slide-prev {
+  animation: daySlidePrev 0.28s var(--ease-ios);
+}
+
+@keyframes daySlideNext {
+  from {
+    opacity: 0;
+    transform: translate3d(26px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes daySlidePrev {
+  from {
+    opacity: 0;
+    transform: translate3d(-26px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
 }
 
 .lesson-card {
@@ -349,28 +398,31 @@ body.sheet-open .app-shell {
   align-items: flex-start;
   gap: 12px;
   background: var(--surface-solid);
-  border: 0.5px solid var(--hairline);
+  border: none;
   border-radius: var(--radius-card);
   padding: 14px;
   box-shadow: var(--card-shadow);
-  transition: transform 0.22s var(--ease-ios), opacity 0.22s ease, background-color 0.22s ease, box-shadow 0.22s ease;
+  transition: transform 0.18s var(--ease-ios), opacity 0.2s ease, background-color 0.2s ease;
   user-select: none;
 }
 
 .lesson-card:active:not(.is-dragging) {
-  transform: scale(0.988);
+  transform: scale(0.985);
 }
 
 .lesson-card.is-window {
   background: transparent;
-  border-style: dashed;
+  border: 1.5px dashed rgba(142, 142, 147, 0.36);
   box-shadow: none;
   opacity: 0.72;
 }
 
+.lesson-card.is-live {
+  box-shadow: 0 0 0 1px rgba(0, 122, 255, 0.32), var(--card-shadow);
+}
+
 .lesson-card.is-cancelled {
   background: var(--red-soft);
-  border-color: rgba(255, 59, 48, 0.28);
 }
 
 .lesson-card.is-done {
@@ -385,12 +437,30 @@ body.sheet-open .app-shell {
 .lesson-card.is-dragging {
   z-index: 30;
   transform: scale(1.025);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.18);
-  border-color: var(--accent);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.18), 0 0 0 1.5px var(--accent);
 }
 
-.lesson-card.is-drag-target {
-  border-color: var(--accent);
+.live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.live-pill.is-break {
+  background: var(--subtle);
+  color: var(--text-secondary);
+}
+
+.live-pill.is-soon {
+  background: var(--orange-soft);
+  color: var(--orange);
 }
 
 .check-circle {
@@ -483,7 +553,7 @@ body.sheet-open .app-shell {
   border-radius: 12px;
   overflow: hidden;
   background: var(--subtle);
-  border: 0.5px solid var(--hairline);
+  border: none;
   padding: 0;
   flex-shrink: 0;
   transition: transform 0.16s var(--ease-ios);
@@ -592,7 +662,7 @@ body.sheet-open .app-shell {
 
 .ios-group {
   background: var(--surface-solid);
-  border: 0.5px solid var(--hairline);
+  border: none;
   border-radius: var(--radius-card);
   overflow: hidden;
   box-shadow: var(--card-shadow);
@@ -719,7 +789,7 @@ button.ios-row:active {
   gap: 12px;
   padding: 12px 14px;
   background: var(--surface-solid);
-  border: 0.5px solid var(--hairline);
+  border: none;
   border-radius: 20px;
   box-shadow: var(--card-shadow);
 }
@@ -824,6 +894,13 @@ button.ios-row:active {
   justify-content: center;
   padding: 0 calc(16px + var(--safe-right)) 0 calc(16px + var(--safe-left));
   pointer-events: none;
+  transition: bottom 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dock-wrap.dock-hidden,
+body.sheet-open .dock-wrap {
+  bottom: calc(-104px - var(--safe-bottom));
+  pointer-events: none;
 }
 
 .dock {
@@ -832,11 +909,11 @@ button.ios-row:active {
   max-width: 440px;
   display: grid;
   grid-template-columns: repeat(var(--tabs, 3), minmax(0, 1fr));
-  padding: 5px;
+  padding: 4px;
   border-radius: 30px;
   background: var(--glass-bg);
-  backdrop-filter: saturate(190%) blur(26px);
-  -webkit-backdrop-filter: saturate(190%) blur(26px);
+  backdrop-filter: saturate(195%) blur(24px);
+  -webkit-backdrop-filter: saturate(195%) blur(24px);
   border: 0.5px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
   position: relative;
@@ -844,14 +921,16 @@ button.ios-row:active {
 
 .dock-pill {
   position: absolute;
-  top: 5px;
-  left: 5px;
-  width: calc((100% - 10px) / var(--tabs, 3));
-  height: calc(100% - 10px);
-  border-radius: 25px;
-  background: var(--subtle);
-  transform: translateX(calc(var(--active-idx, 0) * 100%));
-  transition: transform 0.38s var(--ease-ios);
+  top: 4px;
+  left: 4px;
+  width: calc((100% - 8px) / var(--tabs, 3));
+  height: calc(100% - 8px);
+  border-radius: 26px;
+  background: var(--accent-soft);
+  border: 0.5px solid rgba(0, 122, 255, 0.08);
+  transform: translate3d(calc(var(--active-idx, 0) * 100%), 0, 0);
+  transition: transform 0.38s cubic-bezier(0.32, 1.08, 0.46, 1);
+  will-change: transform;
   pointer-events: none;
 }
 
@@ -863,11 +942,12 @@ button.ios-row:active {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  font-size: 10.5px;
+  gap: 2px;
+  font-size: 11px;
   font-weight: 600;
+  letter-spacing: -0.01em;
   color: var(--muted);
-  transition: color 0.2s ease, transform 0.16s var(--ease-ios);
+  transition: color 0.16s ease, transform 0.14s var(--ease-ios);
 }
 
 .dock-item:active {
@@ -895,25 +975,21 @@ button.ios-row:active {
   justify-content: center;
 }
 
-/* Bottom Sheet Modal (always slides from bottom) */
+/* Bottom Sheet Modal (always slides from bottom, no blur for 60/120fps) */
 .sheet-backdrop {
   position: fixed;
   inset: 0;
   z-index: 100;
   background: rgba(0, 0, 0, 0);
-  backdrop-filter: blur(0px);
-  -webkit-backdrop-filter: blur(0px);
   display: flex;
   align-items: flex-end;
   justify-content: center;
   pointer-events: none;
-  transition: background-color 0.36s var(--ease-ios), backdrop-filter 0.36s var(--ease-ios);
+  transition: background-color 0.38s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .sheet-backdrop.open {
-  background: rgba(0, 0, 0, 0.44);
-  backdrop-filter: blur(3px);
-  -webkit-backdrop-filter: blur(3px);
+  background: rgba(0, 0, 0, 0.42);
   pointer-events: auto;
 }
 
@@ -928,7 +1004,7 @@ button.ios-row:active {
   box-shadow: var(--sheet-shadow);
   padding: 0 18px calc(22px + var(--safe-bottom));
   transform: translate3d(0, 100%, 0);
-  transition: transform 0.42s var(--ease-ios);
+  transition: transform 0.46s cubic-bezier(0.19, 1, 0.22, 1);
   will-change: transform;
 }
 
@@ -946,9 +1022,9 @@ button.ios-row:active {
   z-index: 10;
   background: var(--surface-solid);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   margin: 0 -18px 14px;
   padding: 20px 18px 13px;
   border-bottom: 0.5px solid var(--hairline);
@@ -981,11 +1057,14 @@ button.ios-row:active {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .sheet-head-title {
   grid-column: 2;
   margin: 0;
+  width: 100%;
+  min-width: 0;
   font-size: 16px;
   font-weight: 700;
   line-height: 1.2;
@@ -993,7 +1072,6 @@ button.ios-row:active {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 62vw;
 }
 
 .sheet-head-right {
@@ -1002,6 +1080,7 @@ button.ios-row:active {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .sheet-circle-btn {
@@ -1156,7 +1235,7 @@ button.ios-row:active {
   height: 46px;
   padding: 0 14px;
   border-radius: 14px;
-  border: 1px dashed var(--hairline);
+  border: 1px dashed rgba(142, 142, 147, 0.32);
   background: var(--bg);
   color: var(--muted);
   font-size: 14px;
@@ -1186,7 +1265,7 @@ button.ios-row:active {
   padding: 10px 12px;
   border-radius: 14px;
   background: var(--bg);
-  border: 0.5px solid var(--hairline);
+  border: none;
 }
 
 /* Auth Screen */
@@ -1202,7 +1281,7 @@ button.ios-row:active {
   width: 100%;
   max-width: 410px;
   background: var(--surface-solid);
-  border: 0.5px solid var(--hairline);
+  border: none;
   border-radius: 28px;
   padding: 24px 20px;
   box-shadow: var(--card-shadow);
@@ -1233,12 +1312,14 @@ button.ios-row:active {
   left: 50%;
   transform: translate3d(-50%, -20px, 0) scale(0.95);
   z-index: 200;
+  width: max-content;
   max-width: calc(100vw - 32px);
+  text-align: center;
   padding: 10px 16px;
   border-radius: var(--radius-pill);
   background: var(--glass-bg-strong);
-  backdrop-filter: saturate(190%) blur(24px);
-  -webkit-backdrop-filter: saturate(190%) blur(24px);
+  backdrop-filter: saturate(180%) blur(18px);
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
   border: 0.5px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
   color: var(--text);
@@ -1246,7 +1327,7 @@ button.ios-row:active {
   font-weight: 600;
   opacity: 0;
   pointer-events: none;
-  transition: transform 0.34s var(--ease-spring), opacity 0.24s ease;
+  transition: transform 0.32s var(--ease-spring), opacity 0.22s ease;
 }
 
 .toast.open {
@@ -1321,7 +1402,7 @@ button.ios-row:active {
 
 .stat-card {
   background: var(--surface-solid);
-  border: 0.5px solid var(--hairline);
+  border: none;
   border-radius: 18px;
   padding: 14px;
   box-shadow: var(--card-shadow);
@@ -1345,8 +1426,48 @@ button.ios-row:active {
   color: var(--muted);
   font-size: 15px;
   background: var(--surface-solid);
-  border: 0.5px solid var(--hairline);
+  border: none;
   border-radius: var(--radius-card);
+  box-shadow: var(--card-shadow);
+}
+
+/* Smooth Loading Skeletons */
+.skeleton-block {
+  border-radius: var(--radius-card);
+  background: var(--surface-solid);
+  position: relative;
+  overflow: hidden;
+  box-shadow: var(--card-shadow);
+}
+
+.skeleton-block::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--subtle), transparent);
+  transform: translateX(-100%);
+  animation: skeletonShimmer 1.35s ease-in-out infinite;
+}
+
+@keyframes skeletonShimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+.fade-in-soft {
+  animation: fadeInSoft 0.28s var(--ease-ios);
+}
+
+@keyframes fadeInSoft {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 /* Spinner */
@@ -1363,6 +1484,10 @@ button.ios-row:active {
   to {
     transform: rotate(360deg);
   }
+}
+
+.spin-icon {
+  animation: spin 0.7s linear infinite;
 }
 
 .hidden {

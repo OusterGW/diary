@@ -267,6 +267,103 @@ export function getSmartDefaultDay(lessonsList = [], lessonTimes = computeLesson
   return dow;
 }
 
+export function getDateForWeekday(dayOfWeek, now = new Date()) {
+  const ref = now instanceof Date && !Number.isNaN(now.getTime()) ? new Date(now.getTime()) : new Date();
+  ref.setHours(12, 0, 0, 0);
+  const dow = ref.getDay();
+  const monday = new Date(ref);
+  if (dow === 6) monday.setDate(ref.getDate() + 2);
+  else if (dow === 0) monday.setDate(ref.getDate() + 1);
+  else monday.setDate(ref.getDate() - (dow - 1));
+  const targetDow = Math.min(6, Math.max(1, Number(dayOfWeek) || (dow === 0 ? 1 : dow)));
+  monday.setDate(monday.getDate() + (targetDow - 1));
+  return monday;
+}
+
+export function formatDayDateRu(date) {
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '';
+  try {
+    return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
+  } catch (e) {
+    return '';
+  }
+}
+
+export function getCurrentLessonLiveInfo(lesson, lessonTimes = {}, nowDate = new Date()) {
+  if (!lesson || lesson.is_cancelled || isWindowLesson(lesson)) return null;
+  const dow = nowDate.getDay();
+  if (dow < 1 || dow > 5 || Number(lesson.day_of_week) !== dow) return null;
+  const range = parseLessonTimeRange(lessonTimes[lesson.lesson_number] || lesson.lesson_time || '');
+  if (!range) return null;
+
+  const nowSec = nowDate.getHours() * 3600 + nowDate.getMinutes() * 60 + nowDate.getSeconds();
+  const startSec = range.startMin * 60;
+  const endSec = range.endMin * 60;
+  if (nowSec < startSec || nowSec >= endSec) return null;
+
+  const remainingMin = Math.max(1, Math.ceil((endSec - nowSec) / 60));
+  return {
+    remainingMin,
+    signature: `${lesson.id}:${remainingMin}`
+  };
+}
+
+export function getNextLessonBreakInfo(dayLessons = [], lessonTimes = {}, nowDate = new Date()) {
+  const dow = nowDate.getDay();
+  if (dow < 1 || dow > 5) return null;
+  if (dayLessons.some(l => getCurrentLessonLiveInfo(l, lessonTimes, nowDate))) return null;
+
+  const nowSec = nowDate.getHours() * 3600 + nowDate.getMinutes() * 60 + nowDate.getSeconds();
+  let hasFinishedSlot = false;
+  let activeWindow = null;
+  let nextCandidate = null;
+
+  for (const l of dayLessons) {
+    if (!l || Number(l.day_of_week) !== dow) continue;
+    const range = parseLessonTimeRange(lessonTimes[l.lesson_number] || l.lesson_time || '');
+    if (!range) continue;
+    const startSec = range.startMin * 60;
+    const endSec = range.endMin * 60;
+
+    if (endSec <= nowSec) {
+      if (!l.is_cancelled) hasFinishedSlot = true;
+      continue;
+    }
+
+    if (isWindowLesson(l) || l.is_cancelled) {
+      if (startSec <= nowSec && nowSec < endSec) {
+        activeWindow = { lesson: l, startSec, endSec, isCancelled: Boolean(l.is_cancelled) };
+      }
+      continue;
+    }
+
+    if (startSec > nowSec && (!nextCandidate || startSec < nextCandidate.startSec)) {
+      nextCandidate = { lesson: l, startSec };
+    }
+  }
+
+  if (!nextCandidate) return null;
+  const minutesLeft = Math.max(1, Math.ceil((nextCandidate.startSec - nowSec) / 60));
+  if (!hasFinishedSlot && !activeWindow && minutesLeft > 60) return null;
+
+  const isRealBreak = !activeWindow && hasFinishedSlot;
+  const isSoon = !activeWindow && minutesLeft <= 3;
+
+  const label = activeWindow
+    ? (activeWindow.isCancelled ? `Урок отменён · до след. ${minutesLeft} мин` : `Окно · до урока ${minutesLeft} мин`)
+    : (isRealBreak ? `Перемена · ${minutesLeft} мин` : `До урока ${minutesLeft} мин`);
+
+  return {
+    lessonId: nextCandidate.lesson.id,
+    minutesLeft,
+    isBreak: isRealBreak,
+    isWindowActive: Boolean(activeWindow),
+    isSoon,
+    label,
+    signature: `brk:${nextCandidate.lesson.id}:${minutesLeft}:${activeWindow ? 'w' : (isRealBreak ? 'b' : 'p')}`
+  };
+}
+
 export function safeFullName(profile) {
   const name = String(profile?.full_name || '').trim();
   if (name) return name;

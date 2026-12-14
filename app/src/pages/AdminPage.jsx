@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { RefreshCw, Send, Trash2 } from 'lucide-react';
+import { ChevronRight, RefreshCw, Send, Trash2 } from 'lucide-react';
 import Avatar from '../components/Avatar';
+import BottomSheet from '../components/BottomSheet';
 import {
   computeLessonTimes,
   getBellScheduleConfig,
@@ -10,6 +11,12 @@ import {
   supabase
 } from '../lib/supabase';
 import { triggerBugStatusPush } from '../services/push';
+
+let statsCache = {
+  visits: [],
+  activityLogs: [],
+  loaded: false
+};
 
 const PLATFORM_LABELS = {
   'ios-pwa': 'iPhone (PWA)',
@@ -46,6 +53,7 @@ export default function AdminPage({
   bugComments,
   bellConfig,
   onBellConfigSaved,
+  onUpdateBugStatusLocal,
   onReloadBugs,
   onReloadAll,
   onOpenLightbox,
@@ -68,16 +76,21 @@ export default function AdminPage({
 
   // Stats state
   const [period, setPeriod] = useState('today'); // 'today' | 'week' | 'all'
-  const [visits, setVisits] = useState([]);
-  const [activityLogs, setActivityLogs] = useState([]);
-  const [statsLoading, setStatsLoading] = useState(false);
+  const [visits, setVisits] = useState(() => statsCache.visits);
+  const [activityLogs, setActivityLogs] = useState(() => statsCache.activityLogs);
+  const [statsLoading, setStatsLoading] = useState(() => isSuperAdmin && !statsCache.loaded);
+  const [statsRefreshing, setStatsRefreshing] = useState(false);
+  const [selectedLogUserId, setSelectedLogUserId] = useState('all');
 
   // Bell editor state
   const [bellDraft, setBellDraft] = useState(() => bellConfig || getBellScheduleConfig());
   const [savingBells, setSavingBells] = useState(false);
 
-  // Bugs comment inputs
+  // Bugs detail & comment inputs
+  const [selectedBugId, setSelectedBugId] = useState(null);
   const [commentInputs, setCommentInputs] = useState({});
+  const [updatingBugId, setUpdatingBugId] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
     if (bellConfig) setBellDraft(normalizeBellSchedule(bellConfig));
@@ -85,16 +98,23 @@ export default function AdminPage({
 
   const loadStats = async () => {
     if (!isSuperAdmin) return;
-    setStatsLoading(true);
+    if (!statsCache.loaded) setStatsLoading(true);
+    else setStatsRefreshing(true);
     try {
       const [visitsRes, logsRes] = await Promise.all([
         supabase.from('app_visits').select('id, user_id, visited_at, platform').order('visited_at', { ascending: false }).limit(2000),
         supabase.from('app_activity_logs').select('id, user_id, action, details, created_at').order('created_at', { ascending: false }).limit(400)
       ]);
-      if (!visitsRes.error && Array.isArray(visitsRes.data)) setVisits(visitsRes.data);
-      if (!logsRes.error && Array.isArray(logsRes.data)) setActivityLogs(logsRes.data);
+      const nextVisits = !visitsRes.error && Array.isArray(visitsRes.data) ? visitsRes.data : statsCache.visits;
+      const nextLogs = !logsRes.error && Array.isArray(logsRes.data) ? logsRes.data : statsCache.activityLogs;
+      if (!visitsRes.error && Array.isArray(visitsRes.data)) setVisits(nextVisits);
+      if (!logsRes.error && Array.isArray(logsRes.data)) setActivityLogs(nextLogs);
+      if (!visitsRes.error || !logsRes.error) {
+        statsCache = { visits: nextVisits, activityLogs: nextLogs, loaded: true };
+      }
     } finally {
       setStatsLoading(false);
+      setStatsRefreshing(false);
     }
   };
 
@@ -103,6 +123,12 @@ export default function AdminPage({
       loadStats();
     }
   }, [isSuperAdmin, activeTab]);
+
+  const memberOptions = useMemo(() => {
+    return [...members].sort((a, b) => safeFullName(a).localeCompare(safeFullName(b), 'ru'));
+  }, [members]);
+
+  const selectedBug = useMemo(() => bugs.find(b => b.id === selectedBugId) || null, [bugs, selectedBugId]);
 
   const statsSummary = useMemo(() => {
     const now = new Date();
@@ -122,6 +148,9 @@ export default function AdminPage({
       if (period === 'week') return ts >= startWeek;
       return true;
     });
+
+    const filteredUserLogs =
+      selectedLogUserId === 'all' ? filteredLogs : filteredLogs.filter(l => l.user_id === selectedLogUserId);
 
     const byUser = new Map();
     for (const v of filteredVisits) {
@@ -148,11 +177,12 @@ export default function AdminPage({
       totalVisits: filteredVisits.length,
       activeUsers: userRows.length,
       totalActions: filteredLogs.length,
+      filteredActionsCount: filteredUserLogs.length,
       userRows,
-      recentLogs: filteredLogs.slice(0, 60),
+      recentLogs: filteredUserLogs.slice(0, 80),
       membersMap
     };
-  }, [visits, activityLogs, members, period]);
+  }, [visits, activityLogs, members, period, selectedLogUserId]);
 
   const previewBellTimes = useMemo(() => computeLessonTimes(bellDraft), [bellDraft]);
 
@@ -191,14 +221,33 @@ export default function AdminPage({
   };
 
   const handleBugStatus = async (bugId, status) => {
-    const { error } = await supabase.from('bug_reports').update({ status }).eq('id', bugId);
-    if (error) {
-      onShowToast('Ошибка: ' + error.message);
-      return;
+    const current = bugs.find(b => b.id === bugId);
+    if (!current || current.status === status || updatingBugId === bugId) return;
+    setUpdatingBugId(bugId);
+    onUpdateBugStatusLocal?.(bugId, status);
+    try {
+      const { data, error } = await supabase
+        .from('bug_reports')
+        .update({ status })
+        .eq('id', bugId)
+        .select('id, status');
+      if (error) {
+        onUpdateBugStatusLocal?.(bugId, current.status);
+        onShowToast('Ошибка: ' + error.message);
+        return;
+      }
+      if (!Array.isArray(data) || !data.length) {
+        onUpdateBugStatusLocal?.(bugId, current.status);
+        onShowToast('Нет прав на изменение статуса');
+        return;
+      }
+      triggerBugStatusPush(bugId);
+      const lbl = BUG_STATUS_OPTIONS.find(o => o.value === status)?.label || status;
+      onShowToast(`Статус: ${lbl}`);
+      await onReloadBugs();
+    } finally {
+      setUpdatingBugId(null);
     }
-    triggerBugStatusPush(bugId);
-    onShowToast('Статус обновлён');
-    await onReloadBugs();
   };
 
   const handleDeleteBug = async bugId => {
@@ -207,6 +256,7 @@ export default function AdminPage({
       onShowToast('Ошибка: ' + error.message);
       return;
     }
+    if (selectedBugId === bugId) setSelectedBugId(null);
     onShowToast('Отчёт удалён');
     await onReloadBugs();
   };
@@ -223,6 +273,19 @@ export default function AdminPage({
     await onReloadBugs();
   };
 
+  const handleRefresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await Promise.all([
+        activeTab === 'stats' ? loadStats() : onReloadAll?.(),
+        new Promise(r => setTimeout(r, 450))
+      ]);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   const tabIdx = Math.max(0, availableTabs.findIndex(t => t.id === activeTab));
   const periodIdx = period === 'week' ? 1 : period === 'all' ? 2 : 0;
 
@@ -237,10 +300,10 @@ export default function AdminPage({
           <button
             type="button"
             className="icon-pill-btn"
-            onClick={() => (activeTab === 'stats' ? loadStats() : onReloadAll())}
+            onClick={handleRefresh}
             aria-label="Обновить"
           >
-            <RefreshCw size={16} />
+            <RefreshCw size={16} className={refreshing || statsRefreshing ? 'spin-icon' : ''} />
           </button>
         </div>
       </div>
@@ -263,7 +326,7 @@ export default function AdminPage({
 
       {/* STATS TAB */}
       {activeTab === 'stats' && isSuperAdmin && (
-        <div className="stack">
+        <div key="stats" className="stack fade-in-soft">
           <div className="segmented" style={{ '--cols': 3 }}>
             <div className="seg-slider" style={{ '--idx': periodIdx }} />
             <button type="button" className={`seg-btn ${period === 'today' ? 'active' : ''}`} onClick={() => setPeriod('today')}>
@@ -277,75 +340,110 @@ export default function AdminPage({
             </button>
           </div>
 
-          <div className="stats-grid" style={{ marginBottom: 4 }}>
-            <div className="stat-card">
-              <div className="stat-value">{statsSummary.activeUsers}</div>
-              <div className="stat-label">Участников зашло</div>
-            </div>
-            <div className="stat-card">
-              <div className="stat-value">{statsSummary.totalVisits}</div>
-              <div className="stat-label">Всего заходов</div>
-            </div>
-          </div>
-
-          {statsLoading && !statsSummary.userRows.length ? (
-            <div className="empty-state">Загрузка статистики...</div>
-          ) : statsSummary.userRows.length === 0 ? (
-            <div className="empty-state">За выбранный период записей о заходах нет</div>
-          ) : (
-            <div className="ios-group">
-              {statsSummary.userRows.map(row => (
-                <div key={row.userId} className="ios-row">
-                  <div className="ios-row-left">
-                    <Avatar profile={row.profile} size={38} />
-                    <div className="ios-row-text">
-                      <div className="ios-row-title">{safeFullName(row.profile)}</div>
-                      <div className="ios-row-sub">
-                        {PLATFORM_LABELS[row.platform] || 'Веб'} ·{' '}
-                        {new Date(row.lastAt).toLocaleString('ru-RU', {
-                          day: 'numeric',
-                          month: 'short',
-                          hour: '2-digit',
-                          minute: '2-digit'
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                  <span className="badge blue">{row.count}</span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {statsSummary.recentLogs.length > 0 && (
-            <>
-              <div className="ios-section-label">Последние действия ({statsSummary.totalActions})</div>
-              <div className="ios-group">
-                {statsSummary.recentLogs.map(log => {
-                  const prof = statsSummary.membersMap.get(log.user_id) || { id: log.user_id, full_name: 'Участник' };
-                  return (
-                    <div key={log.id} className="ios-row">
-                      <div className="ios-row-text">
-                        <div className="ios-row-title" style={{ fontSize: 14.5 }}>
-                          {safeFullName(prof)} · {ACTIVITY_LABELS[log.action] || log.action}
-                        </div>
-                        <div className="ios-row-sub">
-                          {log.details ? `${log.details} · ` : ''}
-                          {new Date(log.created_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
+          {statsLoading && !statsCache.loaded ? (
+            <div className="stack fade-in-soft">
+              <div className="stats-grid" style={{ marginBottom: 4 }}>
+                <div className="skeleton-block" style={{ height: 78 }} />
+                <div className="skeleton-block" style={{ height: 78 }} />
               </div>
-            </>
+              <div className="skeleton-block" style={{ height: 196 }} />
+            </div>
+          ) : (
+            <div className="stack fade-in-soft">
+              <div className="stats-grid" style={{ marginBottom: 4 }}>
+                <div className="stat-card">
+                  <div className="stat-value">{statsSummary.activeUsers}</div>
+                  <div className="stat-label">Участников зашло</div>
+                </div>
+                <div className="stat-card">
+                  <div className="stat-value">{statsSummary.totalVisits}</div>
+                  <div className="stat-label">Всего заходов</div>
+                </div>
+              </div>
+
+              {statsSummary.userRows.length === 0 ? (
+                <div className="empty-state">За выбранный период записей о заходах нет</div>
+              ) : (
+                <div className="ios-group">
+                  {statsSummary.userRows.map(row => (
+                    <div key={row.userId} className="ios-row">
+                      <div className="ios-row-left">
+                        <Avatar profile={row.profile} size={38} />
+                        <div className="ios-row-text">
+                          <div className="ios-row-title">{safeFullName(row.profile)}</div>
+                          <div className="ios-row-sub">
+                            {PLATFORM_LABELS[row.platform] || 'Веб'} ·{' '}
+                            {new Date(row.lastAt).toLocaleString('ru-RU', {
+                              day: 'numeric',
+                              month: 'short',
+                              hour: '2-digit',
+                              minute: '2-digit'
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="badge blue">{row.count}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {statsSummary.totalActions > 0 && (
+                <>
+                  <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                    <div className="ios-section-label" style={{ paddingBottom: 0 }}>
+                      Последние действия ({statsSummary.filteredActionsCount})
+                    </div>
+                    <select
+                      className="select"
+                      style={{ width: 'auto', maxWidth: 200, padding: '7px 12px', fontSize: 13 }}
+                      value={selectedLogUserId}
+                      onChange={e => setSelectedLogUserId(e.target.value)}
+                      aria-label="Фильтр по участнику"
+                    >
+                      <option value="all">Все участники</option>
+                      {memberOptions.map(m => (
+                        <option key={m.id} value={m.id}>
+                          {safeFullName(m)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {statsSummary.recentLogs.length === 0 ? (
+                    <div className="empty-state" style={{ padding: 24 }}>
+                      У выбранного участника нет действий за этот период
+                    </div>
+                  ) : (
+                    <div className="ios-group">
+                      {statsSummary.recentLogs.map(log => {
+                        const prof = statsSummary.membersMap.get(log.user_id) || { id: log.user_id, full_name: 'Участник' };
+                        return (
+                          <div key={log.id} className="ios-row">
+                            <div className="ios-row-text">
+                              <div className="ios-row-title" style={{ fontSize: 14.5 }}>
+                                {safeFullName(prof)} · {ACTIVITY_LABELS[log.action] || log.action}
+                              </div>
+                              <div className="ios-row-sub">
+                                {log.details ? `${log.details} · ` : ''}
+                                {new Date(log.created_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
           )}
         </div>
       )}
 
       {/* BELL SCHEDULE TAB */}
       {activeTab === 'bells' && isSuperAdmin && (
-        <div className="stack">
+        <div key="bells" className="stack fade-in-soft">
           <div className="ios-group" style={{ padding: 16 }}>
             <div className="stack">
               <div className="row">
@@ -433,122 +531,195 @@ export default function AdminPage({
 
       {/* BUGS & FEEDBACK TAB */}
       {activeTab === 'bugs' && (
-        <div className="stack">
+        <div key="bugs" className="stack fade-in-soft">
           {bugs.length === 0 ? (
             <div className="empty-state">Баг-репортов и отзывов пока нет</div>
           ) : (
-            bugs.map(bug => {
-              const media = Array.isArray(bug.media_urls) ? bug.media_urls : [];
-              const comments = bugComments[bug.id] || [];
-              const statusObj = BUG_STATUS_OPTIONS.find(s => s.value === bug.status) || {
-                label: bug.status === 'cancelled' ? 'Отменён' : 'Новое',
-                badge: 'gray'
-              };
+            <div className="ios-group" style={{ marginBottom: 0 }}>
+              {bugs.map(bug => {
+                const comments = bugComments[bug.id] || [];
+                const statusObj = BUG_STATUS_OPTIONS.find(s => s.value === bug.status) || {
+                  label: bug.status === 'cancelled' ? 'Отменён' : 'Новое',
+                  badge: 'gray'
+                };
 
-              return (
-                <div key={bug.id} className="ios-group" style={{ padding: 16, marginBottom: 0 }}>
-                  <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
-                    <div className="row" style={{ minWidth: 0 }}>
+                return (
+                  <button
+                    key={bug.id}
+                    type="button"
+                    className="ios-row"
+                    onClick={() => setSelectedBugId(bug.id)}
+                  >
+                    <div className="ios-row-left">
                       <Avatar profile={bug.profiles} size={34} />
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: 15, fontWeight: 700 }}>{bug.title}</div>
-                        <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                      <div className="ios-row-text">
+                        <div
+                          className="ios-row-title"
+                          style={{
+                            fontSize: 15,
+                            fontWeight: 600,
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis'
+                          }}
+                        >
+                          {bug.title}
+                        </div>
+                        <div className="ios-row-sub">
                           {safeFullName(bug.profiles)} ·{' '}
-                          {new Date(bug.created_at).toLocaleString('ru-RU', {
-                            day: 'numeric',
-                            month: 'short',
-                            hour: '2-digit',
-                            minute: '2-digit'
-                          })}
+                          {new Date(bug.created_at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}
+                          {comments.length > 0 ? ` · ${comments.length} комм.` : ''}
                         </div>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      className="sheet-circle-btn danger"
-                      onClick={() => handleDeleteBug(bug.id)}
-                      aria-label="Удалить отчёт"
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
-
-                  {bug.description && (
-                    <div style={{ fontSize: 14.5, color: 'var(--text-secondary)', whiteSpace: 'pre-wrap', marginBottom: 8 }}>
-                      {bug.description}
+                    <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+                      <span className={`badge ${statusObj.badge}`}>{statusObj.label}</span>
+                      <ChevronRight size={17} color="var(--muted)" />
                     </div>
-                  )}
-                  {bug.steps && (
-                    <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 10 }}>Шаги: {bug.steps}</div>
-                  )}
-
-                  {media.length > 0 && (
-                    <div className="lesson-media-strip" style={{ marginBottom: 12 }}>
-                      {media.map((m, idx) =>
-                        m.type === 'video' ? (
-                          <video key={idx} src={m.url} controls style={{ maxWidth: '100%', borderRadius: 12, maxHeight: 200 }} />
-                        ) : (
-                          <button
-                            key={idx}
-                            type="button"
-                            className="lesson-thumb-btn"
-                            onClick={() => {
-                              const imgs = media.filter(x => x.type !== 'video').map(x => x.url);
-                              onOpenLightbox(imgs, Math.max(0, imgs.indexOf(m.url)));
-                            }}
-                          >
-                            <img src={m.url} alt="" />
-                          </button>
-                        )
-                      )}
-                    </div>
-                  )}
-
-                  <div className="row" style={{ flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
-                    {BUG_STATUS_OPTIONS.map(opt => (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        className={`badge ${bug.status === opt.value ? opt.badge : 'gray'}`}
-                        style={{ padding: '6px 12px', fontSize: 12.5 }}
-                        onClick={() => handleBugStatus(bug.id, opt.value)}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  {comments.length > 0 && (
-                    <div className="stack" style={{ gap: 6, marginBottom: 10 }}>
-                      {comments.map(c => (
-                        <div key={c.id} style={{ padding: '8px 10px', borderRadius: 12, background: 'var(--bg)', fontSize: 13.5 }}>
-                          <strong>{safeFullName(c.profiles)}:</strong> {c.body}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="row">
-                    <input
-                      className="input"
-                      style={{ padding: '9px 12px', fontSize: 14 }}
-                      placeholder="Ответить автору..."
-                      value={commentInputs[bug.id] || ''}
-                      onChange={e => setCommentInputs(prev => ({ ...prev, [bug.id]: e.target.value }))}
-                      onKeyDown={e => {
-                        if (e.key === 'Enter') handleSendComment(bug.id);
-                      }}
-                    />
-                    <button type="button" className="btn sm" onClick={() => handleSendComment(bug.id)} aria-label="Отправить ответ">
-                      <Send size={15} />
-                    </button>
-                  </div>
-                </div>
-              );
-            })
+                  </button>
+                );
+              })}
+            </div>
           )}
         </div>
       )}
+
+      {/* Bug Detail & Comments Sheet */}
+      <BottomSheet
+        open={Boolean(selectedBug)}
+        onClose={() => setSelectedBugId(null)}
+        title={selectedBug?.title || 'Обращение'}
+        rightExtra={
+          selectedBug ? (
+            <button
+              type="button"
+              className="sheet-circle-btn danger"
+              onClick={() => handleDeleteBug(selectedBug.id)}
+              aria-label="Удалить отчёт"
+            >
+              <Trash2 size={16} />
+            </button>
+          ) : null
+        }
+      >
+        {selectedBug && (() => {
+          const media = Array.isArray(selectedBug.media_urls) ? selectedBug.media_urls : [];
+          const comments = bugComments[selectedBug.id] || [];
+          const isBugClosed = selectedBug.status === 'resolved' || selectedBug.status === 'cancelled';
+
+          return (
+            <div className="stack">
+              <div className="row" style={{ gap: 10 }}>
+                <Avatar profile={selectedBug.profiles} size={38} />
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ fontSize: 15, fontWeight: 700 }}>{selectedBug.title}</div>
+                  <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
+                    {safeFullName(selectedBug.profiles)} ·{' '}
+                    {new Date(selectedBug.created_at).toLocaleString('ru-RU', {
+                      day: 'numeric',
+                      month: 'short',
+                      hour: '2-digit',
+                      minute: '2-digit'
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {selectedBug.description && (
+                <div
+                  style={{
+                    padding: 14,
+                    borderRadius: 16,
+                    background: 'var(--bg)',
+                    fontSize: 14.5,
+                    lineHeight: 1.45,
+                    color: 'var(--text-secondary)',
+                    whiteSpace: 'pre-wrap'
+                  }}
+                >
+                  {selectedBug.description}
+                </div>
+              )}
+
+              {selectedBug.steps && (
+                <div style={{ fontSize: 13.5, color: 'var(--muted)' }}>
+                  <strong style={{ color: 'var(--text-secondary)' }}>Шаги:</strong> {selectedBug.steps}
+                </div>
+              )}
+
+              {media.length > 0 && (
+                <div className="lesson-media-strip">
+                  {media.map((m, idx) =>
+                    m.type === 'video' ? (
+                      <video key={idx} src={m.url} controls style={{ maxWidth: '100%', borderRadius: 12, maxHeight: 220 }} />
+                    ) : (
+                      <button
+                        key={idx}
+                        type="button"
+                        className="lesson-thumb-btn"
+                        onClick={() => {
+                          const imgs = media.filter(x => x.type !== 'video').map(x => x.url);
+                          onOpenLightbox(imgs, Math.max(0, imgs.indexOf(m.url)));
+                        }}
+                      >
+                        <img src={m.url} alt="" />
+                      </button>
+                    )
+                  )}
+                </div>
+              )}
+
+              <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                {BUG_STATUS_OPTIONS.map(opt => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    disabled={updatingBugId === selectedBug.id}
+                    className={`badge ${selectedBug.status === opt.value ? opt.badge : 'gray'}`}
+                    style={{ padding: '7px 12px', fontSize: 12.5, opacity: updatingBugId === selectedBug.id ? 0.6 : 1 }}
+                    onClick={() => handleBugStatus(selectedBug.id, opt.value)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              {comments.length > 0 && (
+                <div className="stack" style={{ gap: 6 }}>
+                  {comments.map(c => (
+                    <div key={c.id} style={{ padding: '9px 12px', borderRadius: 12, background: 'var(--bg)', fontSize: 13.5 }}>
+                      <strong>{safeFullName(c.profiles)}:</strong> {c.body}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {!isBugClosed && (
+                <div className="row">
+                  <input
+                    className="input"
+                    style={{ padding: '10px 12px', fontSize: 14 }}
+                    placeholder="Написать комментарий..."
+                    value={commentInputs[selectedBug.id] || ''}
+                    onChange={e => setCommentInputs(prev => ({ ...prev, [selectedBug.id]: e.target.value }))}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') handleSendComment(selectedBug.id);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="btn sm"
+                    onClick={() => handleSendComment(selectedBug.id)}
+                    aria-label="Отправить ответ"
+                  >
+                    <Send size={15} />
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+      </BottomSheet>
     </div>
   );
 }

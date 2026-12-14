@@ -8,6 +8,7 @@ import {
   ImagePlus,
   Info,
   LogOut,
+  Send,
   Trash2,
   X
 } from 'lucide-react';
@@ -45,8 +46,10 @@ export default function SettingsPage({
   themeMode,
   onChangeTheme,
   myBugs,
+  bugComments = {},
   onReloadProfile,
   onReloadBugs,
+  onOpenOnboarding,
   onShowToast,
   onOpenLightbox
 }) {
@@ -67,7 +70,12 @@ export default function SettingsPage({
   const [bugSending, setBugSending] = useState(false);
 
   const [myBugsOpen, setMyBugsOpen] = useState(false);
+  const [selectedMyBugId, setSelectedMyBugId] = useState(null);
+  const [myCommentText, setMyCommentText] = useState('');
+  const [sendingMyComment, setSendingMyComment] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+
+  const selectedMyBug = myBugs.find(b => b.id === selectedMyBugId) || null;
 
   useEffect(() => {
     getPushStatus().then(setPushState);
@@ -235,6 +243,25 @@ export default function SettingsPage({
       onShowToast('Ошибка отправки: ' + err.message);
     } finally {
       setBugSending(false);
+    }
+  };
+
+  const handleSendMyComment = async bugId => {
+    const body = myCommentText.trim();
+    if (!body || sendingMyComment || !currentUser?.id) return;
+    setSendingMyComment(true);
+    try {
+      const { error } = await supabase.from('bug_comments').insert([
+        { bug_id: bugId, user_id: currentUser.id, body }
+      ]);
+      if (error) {
+        onShowToast('Ошибка: ' + error.message);
+        return;
+      }
+      setMyCommentText('');
+      await onReloadBugs();
+    } finally {
+      setSendingMyComment(false);
     }
   };
 
@@ -556,17 +583,152 @@ export default function SettingsPage({
         <div className="stack">
           {myBugs.map(b => {
             const st = BUG_STATUS_META[b.status] || BUG_STATUS_META.pending;
+            const commentsCount = (bugComments[b.id] || []).length;
             return (
-              <div key={b.id} className="ios-group" style={{ marginBottom: 0, padding: 14 }}>
+              <button
+                key={b.id}
+                type="button"
+                className="ios-group"
+                style={{ marginBottom: 0, padding: 14, width: '100%', textAlign: 'left' }}
+                onClick={() => {
+                  setMyBugsOpen(false);
+                  setSelectedMyBugId(b.id);
+                }}
+              >
                 <div className="row" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
-                  <strong>{b.title}</strong>
-                  <span className={`badge ${st.badge}`}>{st.label}</span>
+                  <strong style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {b.title}
+                  </strong>
+                  <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+                    <span className={`badge ${st.badge}`}>{st.label}</span>
+                    <ChevronRight size={16} color="var(--muted)" />
+                  </div>
                 </div>
-                {b.description && <div style={{ fontSize: 14, color: 'var(--text-secondary)' }}>{b.description}</div>}
-              </div>
+                {b.description && (
+                  <div style={{ fontSize: 14, color: 'var(--text-secondary)', marginBottom: commentsCount > 0 ? 6 : 0 }}>
+                    {b.description}
+                  </div>
+                )}
+                {commentsCount > 0 && (
+                  <div style={{ fontSize: 12.5, color: 'var(--accent)', fontWeight: 500 }}>
+                    Комментариев: {commentsCount}
+                  </div>
+                )}
+              </button>
             );
           })}
         </div>
+      </BottomSheet>
+
+      {/* My Bug Detail & Comments Sheet */}
+      <BottomSheet
+        open={Boolean(selectedMyBug)}
+        onClose={() => {
+          setSelectedMyBugId(null);
+          setMyBugsOpen(true);
+        }}
+        title={selectedMyBug?.title || 'Обращение'}
+      >
+        {selectedMyBug && (() => {
+          const st = BUG_STATUS_META[selectedMyBug.status] || BUG_STATUS_META.pending;
+          const media = Array.isArray(selectedMyBug.media_urls) ? selectedMyBug.media_urls : [];
+          const comments = bugComments[selectedMyBug.id] || [];
+          const isBugClosed = selectedMyBug.status === 'resolved' || selectedMyBug.status === 'cancelled';
+
+          return (
+            <div className="stack">
+              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>
+                  {new Date(selectedMyBug.created_at).toLocaleString('ru-RU', {
+                    day: 'numeric',
+                    month: 'short',
+                    hour: '2-digit',
+                    minute: '2-digit'
+                  })}
+                </span>
+                <span className={`badge ${st.badge}`}>{st.label}</span>
+              </div>
+
+              {selectedMyBug.description && (
+                <div
+                  style={{
+                    padding: 14,
+                    borderRadius: 16,
+                    background: 'var(--bg)',
+                    fontSize: 14.5,
+                    lineHeight: 1.45,
+                    color: 'var(--text-secondary)',
+                    whiteSpace: 'pre-wrap'
+                  }}
+                >
+                  {selectedMyBug.description}
+                </div>
+              )}
+
+              {selectedMyBug.steps && (
+                <div style={{ fontSize: 13.5, color: 'var(--muted)' }}>
+                  <strong style={{ color: 'var(--text-secondary)' }}>Шаги:</strong> {selectedMyBug.steps}
+                </div>
+              )}
+
+              {media.length > 0 && (
+                <div className="lesson-media-strip">
+                  {media.map((m, idx) =>
+                    m.type === 'video' ? (
+                      <video key={idx} src={m.url} controls style={{ maxWidth: '100%', borderRadius: 12, maxHeight: 220 }} />
+                    ) : (
+                      <button
+                        key={idx}
+                        type="button"
+                        className="lesson-thumb-btn"
+                        onClick={() => {
+                          const imgs = media.filter(x => x.type !== 'video').map(x => x.url);
+                          onOpenLightbox(imgs, Math.max(0, imgs.indexOf(m.url)));
+                        }}
+                      >
+                        <img src={m.url} alt="" />
+                      </button>
+                    )
+                  )}
+                </div>
+              )}
+
+              {comments.length > 0 && (
+                <div className="stack" style={{ gap: 6 }}>
+                  {comments.map(c => (
+                    <div key={c.id} style={{ padding: '9px 12px', borderRadius: 12, background: 'var(--bg)', fontSize: 13.5 }}>
+                      <strong>{safeFullName(c.profiles)}:</strong> {c.body}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {!isBugClosed && (
+                <div className="row">
+                  <input
+                    className="input"
+                    style={{ padding: '10px 12px', fontSize: 14 }}
+                    placeholder="Написать комментарий..."
+                    value={myCommentText}
+                    onChange={e => setMyCommentText(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') handleSendMyComment(selectedMyBug.id);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="btn sm"
+                    disabled={sendingMyComment}
+                    onClick={() => handleSendMyComment(selectedMyBug.id)}
+                    aria-label="Отправить комментарий"
+                  >
+                    <Send size={15} />
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </BottomSheet>
 
       {/* About App Sheet */}
@@ -589,6 +751,18 @@ export default function SettingsPage({
               <span className="ios-row-title">Разработчик</span>
               <span style={{ color: 'var(--muted)' }}>OusterGW</span>
             </div>
+            <button
+              type="button"
+              className="ios-row"
+              onClick={() => {
+                setAboutOpen(false);
+                onOpenOnboarding?.();
+              }}
+            >
+              <span className="ios-row-title" style={{ color: 'var(--accent)' }}>
+                Показать приветственный экран
+              </span>
+            </button>
             <a
               className="ios-row"
               href="https://github.com/OusterGW/diary"

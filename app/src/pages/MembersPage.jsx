@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { MoreHorizontal, RefreshCw, ShieldCheck, ShieldOff, UserCog } from 'lucide-react';
+import { Camera, MoreHorizontal, RefreshCw, ShieldCheck, ShieldOff, Trash2, UserCog } from 'lucide-react';
 import Avatar from '../components/Avatar';
 import BottomSheet from '../components/BottomSheet';
-import { AVATAR_COLORS, pickAvatarColor, safeFullName, supabase } from '../lib/supabase';
+import { AVATAR_COLORS, compressImage, pickAvatarColor, safeFullName, supabase } from '../lib/supabase';
 import { triggerRoleChangedPush } from '../services/push';
 
 export default function MembersPage({
@@ -19,6 +19,8 @@ export default function MembersPage({
   const [draftName, setDraftName] = useState('');
   const [draftColor, setDraftColor] = useState('');
   const [saving, setSaving] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   const isSuperAdmin = currentProfile?.role === 'super_admin';
   const isAdmin = currentProfile?.role === 'admin' || isSuperAdmin;
@@ -62,8 +64,65 @@ export default function MembersPage({
     setDraftColor(pickAvatarColor(member.id, member.avatar_color));
   };
 
+  const handleUploadUserAvatar = async file => {
+    if (!file || !editingMember?.id || uploadingPhoto) return;
+    setUploadingPhoto(true);
+    try {
+      const compressed = await compressImage(file, 512, 0.88);
+      const fileName = `${Date.now()}.jpg`;
+      let path = `${editingMember.id}/${fileName}`;
+      let { error: upErr } = await supabase.storage.from('avatars').upload(path, compressed, {
+        contentType: 'image/jpeg',
+        cacheControl: '3600',
+        upsert: true
+      });
+      if (upErr && currentUser?.id && editingMember.id !== currentUser.id) {
+        path = `${currentUser.id}/member_${editingMember.id}_${fileName}`;
+        const retry = await supabase.storage.from('avatars').upload(path, compressed, {
+          contentType: 'image/jpeg',
+          cacheControl: '3600',
+          upsert: true
+        });
+        upErr = retry.error;
+      }
+      if (upErr) throw upErr;
+      const { data: pub } = supabase.storage.from('avatars').getPublicUrl(path);
+      const { error: dbErr } = await supabase
+        .from('profiles')
+        .update({ avatar_url: pub.publicUrl })
+        .eq('id', editingMember.id);
+      if (dbErr) throw dbErr;
+      setEditingMember(prev => (prev ? { ...prev, avatar_url: pub.publicUrl } : null));
+      onShowToast('Фото профиля обновлено');
+      await onReloadMembers();
+    } catch (err) {
+      onShowToast('Ошибка загрузки фото: ' + (err?.message || 'проверьте права'));
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const handleDeleteUserAvatar = async () => {
+    if (!editingMember?.id || uploadingPhoto) return;
+    setUploadingPhoto(true);
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ avatar_url: null })
+        .eq('id', editingMember.id);
+      if (error) throw error;
+      setEditingMember(prev => (prev ? { ...prev, avatar_url: null } : null));
+      onShowToast('Фото удалено');
+      await onReloadMembers();
+    } catch (err) {
+      onShowToast('Ошибка удаления фото: ' + (err?.message || 'проверьте права'));
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
   const handleSaveProfile = async () => {
-    if (!editingMember || saving) return;
+    if (!editingMember || saving || uploadingPhoto) return;
     const cleanName = draftName.trim();
     if (!cleanName) {
       onShowToast('Имя не может быть пустым');
@@ -91,6 +150,16 @@ export default function MembersPage({
     }
   };
 
+  const handleRefresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await Promise.all([onReloadMembers?.(), new Promise(r => setTimeout(r, 450))]);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   return (
     <div className="page-wrap">
       <div className="page-header">
@@ -99,8 +168,8 @@ export default function MembersPage({
           <h1 className="page-title">Участники</h1>
         </div>
         <div className="header-actions">
-          <button type="button" className="icon-pill-btn" onClick={onReloadMembers} aria-label="Обновить">
-            <RefreshCw size={16} />
+          <button type="button" className="icon-pill-btn" onClick={handleRefresh} aria-label="Обновить">
+            <RefreshCw size={16} className={refreshing ? 'spin-icon' : ''} />
           </button>
         </div>
       </div>
@@ -187,13 +256,39 @@ export default function MembersPage({
         onClose={() => setEditingMember(null)}
         title={editingMember?.id === currentUser?.id ? 'Мой профиль' : 'Профиль участника'}
         rightExtra={
-          <button type="button" className="sheet-save-btn" onClick={handleSaveProfile} disabled={saving}>
+          <button type="button" className="sheet-save-btn" onClick={handleSaveProfile} disabled={saving || uploadingPhoto}>
             {saving ? '...' : 'Сохранить'}
           </button>
         }
       >
         {editingMember && (
           <div className="stack">
+            <div className="row" style={{ gap: 14, paddingBottom: 4 }}>
+              <Avatar profile={editingMember} size={64} />
+              <div className="stack" style={{ gap: 8, flex: 1 }}>
+                <label className="btn sm accent-soft" style={{ cursor: 'pointer' }}>
+                  <Camera size={15} />
+                  <span>{uploadingPhoto ? 'Загрузка...' : 'Выбрать фото'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={e => {
+                      const f = e.target.files?.[0];
+                      if (f) handleUploadUserAvatar(f);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+                {editingMember.avatar_url && (
+                  <button type="button" className="btn sm danger-soft" onClick={handleDeleteUserAvatar} disabled={uploadingPhoto}>
+                    <Trash2 size={14} />
+                    <span>Удалить фото</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
             <div className="field">
               <label>Имя и фамилия</label>
               <input

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarDays, Shield, Settings, Users } from 'lucide-react';
 import BottomSheet from './components/BottomSheet';
 import Lightbox from './components/Lightbox';
+import OnboardingOverlay from './components/OnboardingOverlay';
 import Toast from './components/Toast';
 import {
   computeLessonTimes,
@@ -86,6 +87,8 @@ export default function App() {
   const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [recoveryPass, setRecoveryPass] = useState('');
   const [recoverySaving, setRecoverySaving] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [dockHidden, setDockHidden] = useState(false);
 
   const showToast = useCallback(msg => {
     setToastMsg(String(msg || ''));
@@ -128,6 +131,7 @@ export default function App() {
   const navigateTab = useCallback(
     nextTab => {
       if (!VALID_TABS.has(nextTab)) return;
+      setDockHidden(false);
       setTab(nextTab);
       try {
         window.location.hash = `#/${nextTab}`;
@@ -138,6 +142,46 @@ export default function App() {
     },
     [user?.id]
   );
+
+  // Auto-hide bottom dock on scroll down, show on scroll up
+  useEffect(() => {
+    if (!user) return;
+    let lastY = window.scrollY || 0;
+    let rafId = 0;
+
+    const updateDock = () => {
+      rafId = 0;
+      const curY = window.scrollY || 0;
+      const maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      const nearTop = curY <= 44;
+      const nearBottom = maxY > 120 && maxY - curY < 48;
+
+      if (nearTop || nearBottom) {
+        setDockHidden(false);
+        lastY = curY;
+        return;
+      }
+
+      const dy = curY - lastY;
+      if (dy > 10 && curY > 72) {
+        setDockHidden(true);
+        lastY = curY;
+      } else if (dy < -8) {
+        setDockHidden(false);
+        lastY = curY;
+      }
+    };
+
+    const onScroll = () => {
+      if (!rafId) rafId = requestAnimationFrame(updateDock);
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [user, tab]);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -243,7 +287,7 @@ export default function App() {
   const loadBugsData = useCallback(async () => {
     const { data, error } = await supabase
       .from('bug_reports')
-      .select('*, profiles(full_name, avatar_url, role)')
+      .select('*, profiles(full_name, avatar_url)')
       .order('created_at', { ascending: false });
     if (error || !Array.isArray(data)) return;
     setBugs(data);
@@ -319,6 +363,16 @@ export default function App() {
       sub.subscription.unsubscribe();
     };
   }, []);
+
+  // Show welcome onboarding on first launch after sign-in
+  useEffect(() => {
+    if (!user?.id) return;
+    try {
+      if (localStorage.getItem('diary_onboarding_done') !== '1') {
+        setOnboardingOpen(true);
+      }
+    } catch (e) {}
+  }, [user?.id]);
 
   // Refresh visits & data on resume
   useEffect(() => {
@@ -403,6 +457,14 @@ export default function App() {
                   dayPickedExplicitRef.current = true;
                   setSelectedDay(day);
                 }}
+                onSetCompletedLocal={(lessonId, completed) =>
+                  setCompletedIds(prev => {
+                    const next = new Set(prev);
+                    if (completed) next.add(lessonId);
+                    else next.delete(lessonId);
+                    return next;
+                  })
+                }
                 lessons={lessons}
                 announcements={announcements}
                 completedIds={completedIds}
@@ -438,6 +500,9 @@ export default function App() {
                 bugComments={bugComments}
                 bellConfig={bellConfig}
                 onBellConfigSaved={cfg => setBellConfig(cfg)}
+                onUpdateBugStatusLocal={(bugId, status) =>
+                  setBugs(prev => prev.map(b => (b.id === bugId ? { ...b, status } : b)))
+                }
                 onReloadBugs={loadBugsData}
                 onReloadAll={reloadAll}
                 onOpenLightbox={openLightbox}
@@ -452,8 +517,10 @@ export default function App() {
                 themeMode={themeMode}
                 onChangeTheme={setThemeMode}
                 myBugs={myBugs}
+                bugComments={bugComments}
                 onReloadProfile={() => loadMyProfile(user)}
                 onReloadBugs={loadBugsData}
+                onOpenOnboarding={() => setOnboardingOpen(true)}
                 onShowToast={showToast}
                 onOpenLightbox={openLightbox}
               />
@@ -464,7 +531,7 @@ export default function App() {
 
       {/* Bottom Floating Tab Bar */}
       {user && (
-        <nav className="dock-wrap" aria-label="Навигация">
+        <nav className={`dock-wrap ${dockHidden ? 'dock-hidden' : ''}`} aria-label="Навигация">
           <div className="dock" style={{ '--tabs': tabs.length, '--active-idx': activeTabIdx }}>
             <div className="dock-pill" />
             {tabs.map(t => {
@@ -511,6 +578,12 @@ export default function App() {
         </div>
       </BottomSheet>
 
+      <OnboardingOverlay
+        open={Boolean(user && onboardingOpen)}
+        userId={user?.id}
+        onClose={() => setOnboardingOpen(false)}
+        onShowToast={showToast}
+      />
       <Toast message={toastMsg} />
       <Lightbox
         images={lightboxState.images}

@@ -34,7 +34,7 @@ export default function BottomSheet({
       };
     } else {
       setVisible(false);
-      const timer = setTimeout(() => setRendered(false), 420);
+      const timer = setTimeout(() => setRendered(false), 460);
       return () => clearTimeout(timer);
     }
   }, [open]);

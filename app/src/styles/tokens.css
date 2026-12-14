@@ -6,15 +6,15 @@
   --subtle: rgba(118, 118, 128, 0.12);
   --subtle-strong: rgba(118, 118, 128, 0.18);
 
-  --glass-bg: rgba(255, 255, 255, 0.72);
-  --glass-bg-strong: rgba(255, 255, 255, 0.88);
-  --glass-border: rgba(255, 255, 255, 0.55);
+  --glass-bg: rgba(255, 255, 255, 0.68);
+  --glass-bg-strong: rgba(255, 255, 255, 0.86);
+  --glass-border: rgba(255, 255, 255, 0.28);
   --glass-shadow: 0 10px 34px rgba(0, 0, 0, 0.08), 0 1px 4px rgba(0, 0, 0, 0.04);
 
   --text: #000000;
   --text-secondary: #3c3c43;
   --muted: #8e8e93;
-  --hairline: rgba(60, 60, 67, 0.14);
+  --hairline: rgba(60, 60, 67, 0.05);
 
   --accent: #007aff;
   --accent-soft: rgba(0, 122, 255, 0.12);
@@ -53,15 +53,15 @@
     --subtle: rgba(118, 118, 128, 0.24);
     --subtle-strong: rgba(118, 118, 128, 0.34);
 
-    --glass-bg: rgba(28, 28, 30, 0.72);
+    --glass-bg: rgba(28, 28, 30, 0.68);
     --glass-bg-strong: rgba(34, 34, 38, 0.86);
-    --glass-border: rgba(255, 255, 255, 0.12);
+    --glass-border: rgba(255, 255, 255, 0.065);
     --glass-shadow: 0 14px 40px rgba(0, 0, 0, 0.48), 0 1px 4px rgba(0, 0, 0, 0.28);
 
     --text: #ffffff;
     --text-secondary: #ebebf5;
     --muted: #8e8e93;
-    --hairline: rgba(255, 255, 255, 0.13);
+    --hairline: rgba(255, 255, 255, 0.055);
 
     --accent: #0a84ff;
     --accent-soft: rgba(10, 132, 255, 0.18);
@@ -86,15 +86,15 @@
   --subtle: rgba(118, 118, 128, 0.24);
   --subtle-strong: rgba(118, 118, 128, 0.34);
 
-  --glass-bg: rgba(28, 28, 30, 0.72);
+  --glass-bg: rgba(28, 28, 30, 0.68);
   --glass-bg-strong: rgba(34, 34, 38, 0.86);
-  --glass-border: rgba(255, 255, 255, 0.12);
+  --glass-border: rgba(255, 255, 255, 0.065);
   --glass-shadow: 0 14px 40px rgba(0, 0, 0, 0.48), 0 1px 4px rgba(0, 0, 0, 0.28);
 
   --text: #ffffff;
   --text-secondary: #ebebf5;
   --muted: #8e8e93;
-  --hairline: rgba(255, 255, 255, 0.13);
+  --hairline: rgba(255, 255, 255, 0.055);
 
   --accent: #0a84ff;
   --accent-soft: rgba(10, 132, 255, 0.18);

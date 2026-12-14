@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Edit3,
@@ -21,8 +21,12 @@ import {
   DAYS,
   DEFAULT_BASE_SCHEDULE,
   findTeacherForSubject,
+  formatDayDateRu,
   formatFileSize,
+  getCurrentLessonLiveInfo,
+  getDateForWeekday,
   getFileExtLabel,
+  getNextLessonBreakInfo,
   isWindowLesson,
   LESSON_FILES_BUCKET,
   MAX_LESSON_FILE_MB,
@@ -62,6 +66,7 @@ export default function SchedulePage({
   currentProfile,
   selectedDay,
   onSelectDay,
+  onSetCompletedLocal,
   lessons,
   announcements,
   completedIds,
@@ -76,6 +81,7 @@ export default function SchedulePage({
   const isAdmin = currentProfile?.role === 'admin' || currentProfile?.role === 'super_admin';
 
   const [editMode, setEditMode] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [detailLesson, setDetailLesson] = useState(null);
 
   // Lesson Editor state
@@ -118,94 +124,119 @@ export default function SchedulePage({
   const [reqSending, setReqSending] = useState(false);
 
   // Drag-and-drop reordering state
-  const [dragOrderIds, setDragOrderIds] = useState(null);
   const [draggingId, setDraggingId] = useState(null);
-  const dragSessionRef = useRef({ active: false, draggedId: null, latestIds: null });
+  const [dragVisual, setDragVisual] = useState(null); // { draggedId, originIndex, overIndex, deltaY, stepSize }
+  const [pendingReorder, setPendingReorder] = useState(null); // { day, ids }
+  const activeListRef = useRef(null);
+  const dragSessionRef = useRef({
+    active: false,
+    draggedId: null,
+    originIndex: 0,
+    overIndex: 0,
+    startY: 0,
+    draggedMidY: 0,
+    stepSize: 70,
+    items: [],
+    deltaY: 0
+  });
+
+  // Live lesson & break countdown + interactive 3-pane day swipe state
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  const [visualBarDay, setVisualBarDay] = useState(null);
+  const viewportRef = useRef(null);
+  const trackRef = useRef(null);
+  const swipeTimerRef = useRef(null);
+  const swipeLockRef = useRef(false);
+  const swipeRef = useRef({ active: false, axis: null, startX: 0, startY: 0, startTime: 0, width: 375, lastDx: 0 });
+  const latestSwipeMetaRef = useRef({ prevDayId: 1, nextDayId: 2, onSelectDay });
+
+  useEffect(() => {
+    const id = setInterval(() => setNowTick(Date.now()), 15000);
+    return () => clearInterval(id);
+  }, []);
 
   const dayInfo = DAYS.find(d => d.id === selectedDay) || DAYS[0];
+  const dayDateStr = useMemo(() => formatDayDateRu(getDateForWeekday(selectedDay)), [selectedDay]);
+  const nowDate = useMemo(() => new Date(nowTick), [nowTick]);
 
-  const baseDayLessons = useMemo(() => {
-    return lessons
-      .filter(l => Number(l.day_of_week) === Number(selectedDay))
-      .sort((a, b) => a.lesson_number - b.lesson_number || a.id - b.id);
-  }, [lessons, selectedDay]);
-
-  const displayedLessons = useMemo(() => {
-    if (!dragOrderIds) return baseDayLessons;
-    const map = new Map(baseDayLessons.map(l => [l.id, l]));
-    const ordered = dragOrderIds.map(id => map.get(id)).filter(Boolean);
-    for (const l of baseDayLessons) {
-      if (!ordered.some(o => o.id === l.id)) ordered.push(l);
+  const lessonsByDay = useMemo(() => {
+    const map = new Map();
+    for (const d of DAYS) map.set(d.id, []);
+    for (const l of lessons) {
+      const d = Number(l.day_of_week);
+      if (!map.has(d)) map.set(d, []);
+      map.get(d).push(l);
     }
-    return ordered;
-  }, [baseDayLessons, dragOrderIds]);
+    for (const [d, list] of map) {
+      list.sort((a, b) => a.lesson_number - b.lesson_number || a.id - b.id);
+      if (pendingReorder && pendingReorder.day === d) {
+        const lMap = new Map(list.map(x => [x.id, x]));
+        const ordered = pendingReorder.ids.map(id => lMap.get(id)).filter(Boolean);
+        for (const x of list) {
+          if (!ordered.some(o => o.id === x.id)) ordered.push(x);
+        }
+        map.set(d, ordered);
+      }
+    }
+    return map;
+  }, [lessons, pendingReorder]);
 
-  const visibleAnnouncements = useMemo(() => {
-    return announcements.filter(a => Number(a.day_of_week) === 0 || Number(a.day_of_week) === Number(selectedDay));
-  }, [announcements, selectedDay]);
+  const baseDayLessons = useMemo(() => lessonsByDay.get(Number(selectedDay)) || [], [lessonsByDay, selectedDay]);
 
   useEffect(() => {
     if (!isAdmin && editMode) setEditMode(false);
   }, [isAdmin, editMode]);
 
-  // Drag-and-drop global listeners
+  // Snapshot-rect transform-based Drag-and-Drop reordering
   useEffect(() => {
     const onPointerMove = e => {
-      if (!dragSessionRef.current.active) return;
-      const cards = Array.from(document.querySelectorAll('.lesson-card[data-lesson-id]'));
-      if (!cards.length) return;
-      const draggedId = dragSessionRef.current.draggedId;
-      const pointerY = e.clientY;
-
-      let targetId = null;
-      for (const card of cards) {
-        const rect = card.getBoundingClientRect();
-        const midY = rect.top + rect.height / 2;
-        const id = Number(card.dataset.lessonId);
-        if (pointerY < midY) {
-          targetId = id;
-          break;
-        }
+      const s = dragSessionRef.current;
+      if (!s.active) return;
+      const deltaY = e.clientY - s.startY;
+      const draggedCenterY = s.draggedMidY + deltaY;
+      const others = s.items.filter((_, idx) => idx !== s.originIndex);
+      let overIndex = 0;
+      for (const item of others) {
+        if (draggedCenterY > item.midY) overIndex++;
       }
-
-      setDragOrderIds(prev => {
-        const list = prev ? [...prev] : baseDayLessons.map(l => l.id);
-        const fromIdx = list.indexOf(draggedId);
-        if (fromIdx < 0) return list;
-        const next = [...list];
-        next.splice(fromIdx, 1);
-        if (targetId === null) {
-          next.push(draggedId);
-        } else {
-          const toIdx = next.indexOf(targetId);
-          next.splice(toIdx < 0 ? next.length : toIdx, 0, draggedId);
-        }
-        if (JSON.stringify(next) === JSON.stringify(list)) return prev;
-        dragSessionRef.current.latestIds = next;
-        return next;
+      s.deltaY = deltaY;
+      s.overIndex = overIndex;
+      setDragVisual({
+        draggedId: s.draggedId,
+        originIndex: s.originIndex,
+        overIndex,
+        deltaY,
+        stepSize: s.stepSize
       });
     };
 
-    const onPointerUp = async () => {
-      if (!dragSessionRef.current.active) return;
-      const finalIds = dragSessionRef.current.latestIds;
-      dragSessionRef.current = { active: false, draggedId: null, latestIds: null };
+    const onTouchMoveLock = e => {
+      if (dragSessionRef.current.active && e.cancelable) {
+        e.preventDefault();
+      }
+    };
+
+    const finishDrag = async () => {
+      const s = dragSessionRef.current;
+      if (!s.active) return;
+      const { draggedId, originIndex, overIndex, items } = s;
+      dragSessionRef.current.active = false;
       setDraggingId(null);
+      setDragVisual(null);
 
-      if (!finalIds || !finalIds.length) {
-        setDragOrderIds(null);
-        return;
-      }
+      if (overIndex === originIndex || !items.length) return;
 
-      const originalIds = baseDayLessons.map(l => l.id);
-      if (JSON.stringify(finalIds) === JSON.stringify(originalIds)) {
-        setDragOrderIds(null);
-        return;
-      }
+      const finalIds = items.map(x => x.id);
+      const [moved] = finalIds.splice(originIndex, 1);
+      finalIds.splice(overIndex, 0, moved);
 
+      const originalIds = items.map(x => x.id);
+      if (JSON.stringify(finalIds) === JSON.stringify(originalIds)) return;
+
+      const currentList = lessonsByDay.get(Number(selectedDay)) || [];
       const updates = finalIds
         .map((id, idx) => {
-          const lesson = baseDayLessons.find(l => l.id === id);
+          const lesson = currentList.find(l => l.id === id);
           const newNum = idx + 1;
           const newTime = lessonTimes[newNum] || lesson?.lesson_time || '';
           if (!lesson || (lesson.lesson_number === newNum && lesson.lesson_time === newTime)) return null;
@@ -213,56 +244,101 @@ export default function SchedulePage({
         })
         .filter(Boolean);
 
-      if (!updates.length) {
-        setDragOrderIds(null);
-        return;
-      }
+      if (!updates.length) return;
 
-      const res = await Promise.all(
-        updates.map(u =>
-          supabase.from('lessons').update({ lesson_number: u.lesson_number, lesson_time: u.lesson_time }).eq('id', u.id)
-        )
-      );
-      setDragOrderIds(null);
-      const err = res.find(r => r.error)?.error;
-      if (err) {
-        onShowToast('Не удалось сохранить порядок: ' + err.message);
-      } else {
-        onShowToast('Порядок уроков обновлён');
+      setPendingReorder({ day: Number(selectedDay), ids: finalIds });
+      try {
+        const res = await Promise.all(
+          updates.map(u =>
+            supabase.from('lessons').update({ lesson_number: u.lesson_number, lesson_time: u.lesson_time }).eq('id', u.id)
+          )
+        );
+        const err = res.find(r => r.error)?.error;
+        if (err) {
+          onShowToast('Не удалось сохранить порядок: ' + err.message);
+        } else {
+          onShowToast('Порядок уроков обновлён');
+        }
+        await onReloadAll();
+      } finally {
+        setPendingReorder(null);
       }
-      await onReloadAll();
     };
 
     window.addEventListener('pointermove', onPointerMove);
-    window.addEventListener('pointerup', onPointerUp);
-    window.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('touchmove', onTouchMoveLock, { passive: false });
+    window.addEventListener('pointerup', finishDrag);
+    window.addEventListener('pointercancel', finishDrag);
     return () => {
       window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', onPointerUp);
-      window.removeEventListener('pointercancel', onPointerUp);
+      window.removeEventListener('touchmove', onTouchMoveLock);
+      window.removeEventListener('pointerup', finishDrag);
+      window.removeEventListener('pointercancel', finishDrag);
     };
-  }, [baseDayLessons, lessonTimes, onReloadAll, onShowToast]);
+  }, [lessonsByDay, selectedDay, lessonTimes, onReloadAll, onShowToast]);
 
   const startDragLesson = (e, lessonId) => {
     e.preventDefault();
     e.stopPropagation();
-    const initialIds = baseDayLessons.map(l => l.id);
-    dragSessionRef.current = { active: true, draggedId: lessonId, latestIds: initialIds };
-    setDragOrderIds(initialIds);
+    const container = activeListRef.current;
+    if (!container) return;
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch (err) {}
+
+    const cards = Array.from(container.querySelectorAll('.lesson-card[data-lesson-id]'));
+    if (cards.length < 2) return;
+
+    const rects = cards.map(c => c.getBoundingClientRect());
+    const gap = rects.length > 1 ? Math.max(0, rects[1].top - rects[0].bottom) : 10;
+    const items = cards.map((c, idx) => ({
+      id: Number(c.dataset.lessonId),
+      rect: rects[idx],
+      midY: rects[idx].top + rects[idx].height / 2
+    }));
+
+    const originIndex = items.findIndex(x => x.id === lessonId);
+    if (originIndex < 0) return;
+
+    const draggedRect = items[originIndex].rect;
+    const stepSize = draggedRect.height + gap;
+
+    dragSessionRef.current = {
+      active: true,
+      draggedId: lessonId,
+      originIndex,
+      overIndex: originIndex,
+      startY: e.clientY,
+      draggedMidY: items[originIndex].midY,
+      stepSize,
+      items,
+      deltaY: 0
+    };
     setDraggingId(lessonId);
+    setDragVisual({
+      draggedId: lessonId,
+      originIndex,
+      overIndex: originIndex,
+      deltaY: 0,
+      stepSize
+    });
   };
 
   const toggleDone = async (e, lesson) => {
     e.stopPropagation();
     if (!currentUser?.id || isWindowLesson(lesson)) return;
     const wasDone = completedIds.has(lesson.id);
-    if (wasDone) {
-      await supabase.from('user_completions').delete().eq('user_id', currentUser.id).eq('lesson_id', lesson.id);
-    } else {
-      await supabase.from('user_completions').upsert({ user_id: currentUser.id, lesson_id: lesson.id, completed: true });
-    }
+    onSetCompletedLocal?.(lesson.id, !wasDone);
     logAppActivity(currentUser.id, 'toggle_done', `${wasDone ? 'Снял' : 'Выполнил'}: ${lesson.subject || 'Урок'}`);
-    await onReloadAll();
+
+    const { error } = wasDone
+      ? await supabase.from('user_completions').delete().eq('user_id', currentUser.id).eq('lesson_id', lesson.id)
+      : await supabase.from('user_completions').upsert({ user_id: currentUser.id, lesson_id: lesson.id, completed: true });
+
+    if (error) {
+      onSetCompletedLocal?.(lesson.id, wasDone);
+      onShowToast('Не удалось сохранить отметку: ' + error.message);
+    }
   };
 
   const openEditor = (lesson = null) => {
@@ -615,12 +691,60 @@ export default function SchedulePage({
     await onReloadAll();
   };
 
-  const shareLessonTelegram = lesson => {
-    const lines = [`📚 ${lesson.subject || 'Урок'} (${dayInfo.full})`];
-    if (lesson.is_cancelled) lines.push('⚠️ Урока не будет');
-    if (lesson.homework) lines.push('', lesson.homework);
-    const url = `https://t.me/share/url?url=${encodeURIComponent('https://oustergw.github.io/diary/')}&text=${encodeURIComponent(lines.join('\n'))}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
+  const shareLessonTelegram = async lesson => {
+    if (!lesson) return;
+    const shareDay = DAYS.find(d => d.id === Number(lesson.day_of_week))?.full || dayInfo.full;
+    const shareDate = formatDayDateRu(getDateForWeekday(lesson.day_of_week));
+    const dateLine = [shareDay, shareDate].filter(Boolean).join(', ');
+    const photoUrls = Array.isArray(lesson.photo_urls) ? lesson.photo_urls.filter(Boolean) : [];
+    const attach = Array.isArray(lesson.attachments) ? lesson.attachments : [];
+
+    const buildText = includePhotoUrls => {
+      let txt = `📚 ${lesson.subject || 'Урок'}`;
+      if (dateLine) txt += `\n📅 ${dateLine}`;
+      if (lesson.is_cancelled) txt += '\n⚠️ Урок отменён';
+      const hw = String(lesson.homework || '').trim();
+      txt += hw ? `\nДЗ: ${hw}` : '\nДЗ: не задано';
+      if (includePhotoUrls && photoUrls.length > 1) {
+        txt += `\n🖼 Ещё фото:\n${photoUrls.slice(1).join('\n')}`;
+      }
+      if (attach.length) {
+        txt += `\n📎 Материалы: ${attach.map(a => a.name).join(', ')}`;
+      }
+      return txt;
+    };
+
+    const baseText = buildText(false);
+    const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof navigator.canShare === 'function' && typeof File === 'function';
+    if (photoUrls.length && canShare) {
+      try {
+        const probe = new File([new Uint8Array([1])], 'probe.jpg', { type: 'image/jpeg' });
+        if (navigator.canShare({ files: [probe], text: baseText })) {
+          const settled = await Promise.allSettled(
+            photoUrls.map(async (url, idx) => {
+              const res = await fetch(url);
+              if (!res.ok) throw new Error('HTTP ' + res.status);
+              const blob = await res.blob();
+              const mime = blob.type && blob.type.startsWith('image/') ? blob.type : 'image/jpeg';
+              const ext = mime === 'image/png' ? 'png' : (mime === 'image/webp' ? 'webp' : 'jpg');
+              return new File([blob], `hw-photo-${idx + 1}.${ext}`, { type: mime });
+            })
+          );
+          const files = settled.filter(r => r.status === 'fulfilled' && r.value).map(r => r.value);
+          if (files.length && navigator.canShare({ files, text: baseText })) {
+            await navigator.share({ files, text: baseText });
+            return;
+          }
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+
+    const tgUrl = photoUrls.length
+      ? `https://t.me/share/url?url=${encodeURIComponent(photoUrls[0])}&text=${encodeURIComponent(buildText(true))}`
+      : `https://t.me/share/url?url=%20&text=${encodeURIComponent(baseText)}`;
+    window.open(tgUrl, '_blank', 'noopener,noreferrer');
   };
 
   const submitHwRequest = async () => {
@@ -669,22 +793,321 @@ export default function SchedulePage({
     await onReloadAll();
   };
 
-  const activeDayIdx = Math.max(0, DAYS.findIndex(d => d.id === selectedDay));
+  const curDayIdx = Math.max(0, DAYS.findIndex(d => d.id === selectedDay));
+  const prevDayId = DAYS[(curDayIdx - 1 + DAYS.length) % DAYS.length].id;
+  const nextDayId = DAYS[(curDayIdx + 1) % DAYS.length].id;
+  const barSelectedDay = visualBarDay ?? selectedDay;
+  const activeDayIdx = Math.max(0, DAYS.findIndex(d => d.id === barSelectedDay));
+
+  latestSwipeMetaRef.current = { prevDayId, nextDayId, onSelectDay };
+
+  // Re-center 3-pane track cleanly when selectedDay commits
+  useLayoutEffect(() => {
+    clearTimeout(swipeTimerRef.current);
+    swipeLockRef.current = false;
+    setVisualBarDay(null);
+    if (trackRef.current) {
+      trackRef.current.style.transition = 'none';
+      trackRef.current.style.transform = 'translate3d(-33.333333%, 0, 0)';
+    }
+  }, [selectedDay]);
+
+  useEffect(() => () => clearTimeout(swipeTimerRef.current), []);
+
+  // Live 1:1 finger-tracking horizontal swipe across prev/current/next day panes
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+
+    const handleTouchMove = e => {
+      const st = swipeRef.current;
+      if (!st.active) return;
+      const t = e.touches?.[0];
+      if (!t) return;
+      const dx = t.clientX - st.startX;
+      const dy = t.clientY - st.startY;
+      if (!st.axis) {
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        st.axis = Math.abs(dx) > Math.abs(dy) * 1.1 ? 'x' : 'y';
+      }
+      if (st.axis === 'x') {
+        if (e.cancelable) e.preventDefault();
+        const clampedDx = Math.max(-st.width, Math.min(st.width, dx));
+        st.lastDx = clampedDx;
+        if (trackRef.current) {
+          trackRef.current.style.transition = 'none';
+          trackRef.current.style.transform = `translate3d(calc(-33.333333% + ${clampedDx}px), 0, 0)`;
+        }
+      }
+    };
+
+    vp.addEventListener('touchmove', handleTouchMove, { passive: false });
+    return () => vp.removeEventListener('touchmove', handleTouchMove);
+  }, []);
+
+  const handleSwipeStart = e => {
+    if (editMode || draggingId || swipeLockRef.current) return;
+    if (e.target.closest('button, a, input, textarea, select')) return;
+    const t = e.touches?.[0];
+    if (!t) return;
+    const width = viewportRef.current?.clientWidth || window.innerWidth || 375;
+    swipeRef.current = {
+      active: true,
+      axis: null,
+      startX: t.clientX,
+      startY: t.clientY,
+      startTime: Date.now(),
+      width,
+      lastDx: 0
+    };
+  };
+
+  const handleSwipeEnd = () => {
+    const st = swipeRef.current;
+    if (!st.active) return;
+    const dx = st.lastDx;
+    const axis = st.axis;
+    const elapsed = Math.max(1, Date.now() - st.startTime);
+    const width = st.width;
+    swipeRef.current = { active: false, axis: null, startX: 0, startY: 0, startTime: 0, width: 375, lastDx: 0 };
+
+    const track = trackRef.current;
+    if (axis !== 'x' || !track) return;
+
+    const threshold = Math.min(72, width * 0.2);
+    const isFlick = Math.abs(dx) > 28 && Math.abs(dx) / elapsed > 0.35;
+    const shouldSwitch = Math.abs(dx) >= threshold || isFlick;
+
+    if (!shouldSwitch) {
+      track.style.transition = 'transform 0.24s cubic-bezier(0.32, 0.72, 0, 1)';
+      track.style.transform = 'translate3d(-33.333333%, 0, 0)';
+      return;
+    }
+
+    const { prevDayId: pId, nextDayId: nId, onSelectDay: pickDay } = latestSwipeMetaRef.current;
+    const targetDay = dx < 0 ? nId : pId;
+    const targetPct = dx < 0 ? '-66.666667%' : '0%';
+    swipeLockRef.current = true;
+    setVisualBarDay(targetDay);
+    track.style.transition = 'transform 0.24s cubic-bezier(0.32, 0.72, 0, 1)';
+    track.style.transform = `translate3d(${targetPct}, 0, 0)`;
+
+    clearTimeout(swipeTimerRef.current);
+    swipeTimerRef.current = setTimeout(() => {
+      swipeLockRef.current = false;
+      pickDay(targetDay);
+    }, 245);
+  };
+
+  const renderDayPane = (dayId, isActivePane) => {
+    const paneDayInfo = DAYS.find(d => d.id === dayId) || DAYS[0];
+    const paneLessons = lessonsByDay.get(Number(dayId)) || [];
+    const paneAnnouncements = announcements.filter(a => Number(a.day_of_week) === 0 || Number(a.day_of_week) === Number(dayId));
+    const paneBreakInfo = getNextLessonBreakInfo(paneLessons, lessonTimes, nowDate);
+
+    return (
+      <div className="days-pane">
+        {paneAnnouncements.length > 0 && (
+          <div className="ann-banner">
+            {paneAnnouncements.map(ann => (
+              <div key={ann.id} className="ann-row">
+                <div className="ann-content">
+                  <div className="ann-tag">
+                    <Megaphone size={13} />
+                    <span>{ann.subject ? `Объявление · ${ann.subject}` : 'Объявление'}</span>
+                    {Number(ann.day_of_week) === 0 && <span className="badge blue">Все дни</span>}
+                  </div>
+                  <div className="ann-text">{renderLinkedText(ann.body)}</div>
+                </div>
+                {isActivePane && isAdmin && editMode && (
+                  <button type="button" className="sheet-circle-btn" onClick={() => openAnnEditor(ann)} aria-label="Редактировать объявление">
+                    <Edit3 size={14} />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {paneLessons.length === 0 ? (
+          <div className="empty-state">
+            На {paneDayInfo.full.toLowerCase()} уроки пока не добавлены.
+            {isAdmin && !editMode && ' Нажмите «Править», чтобы заполнить день.'}
+          </div>
+        ) : (
+          <div className="lesson-list" ref={isActivePane ? activeListRef : undefined}>
+            {paneLessons.map((l, idx) => {
+              const win = isWindowLesson(l);
+              const done = !win && completedIds.has(l.id);
+              const photos = Array.isArray(l.photo_urls) ? l.photo_urls : [];
+              const attach = Array.isArray(l.attachments) ? l.attachments : [];
+              const timeLabel = lessonTimes[l.lesson_number] || l.lesson_time || '';
+              const liveInfo = getCurrentLessonLiveInfo(l, lessonTimes, nowDate);
+              const nextBreak = !liveInfo && paneBreakInfo?.lessonId === l.id ? paneBreakInfo : null;
+
+              let dragStyle;
+              if (isActivePane && dragVisual) {
+                const { draggedId: dId, originIndex, overIndex, deltaY, stepSize } = dragVisual;
+                if (l.id === dId) {
+                  dragStyle = {
+                    transform: `translate3d(0, ${deltaY}px, 0) scale(1.02)`,
+                    zIndex: 30,
+                    transition: 'none'
+                  };
+                } else {
+                  let shiftY = 0;
+                  if (originIndex < overIndex && idx > originIndex && idx <= overIndex) shiftY = -stepSize;
+                  else if (overIndex < originIndex && idx >= overIndex && idx < originIndex) shiftY = stepSize;
+                  dragStyle = {
+                    transform: `translate3d(0, ${shiftY}px, 0)`,
+                    transition: 'transform 0.2s var(--ease-ios)'
+                  };
+                }
+              }
+
+              return (
+                <div
+                  key={l.id}
+                  data-lesson-id={l.id}
+                  style={dragStyle}
+                  className={[
+                    'lesson-card',
+                    win ? 'is-window' : '',
+                    liveInfo ? 'is-live' : '',
+                    l.is_cancelled ? 'is-cancelled' : '',
+                    done ? 'is-done' : '',
+                    isActivePane && draggingId === l.id ? 'is-dragging' : ''
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  onClick={() => {
+                    if (!isActivePane || draggingId) return;
+                    if (editMode && isAdmin) {
+                      openEditor(l);
+                    } else if (!win) {
+                      logAppActivity(currentUser?.id, 'view_lesson', l.subject || 'Урок');
+                      setDetailLesson(l);
+                    }
+                  }}
+                >
+                  {!win && !editMode && (
+                    <button
+                      type="button"
+                      className={`check-circle ${done ? 'checked' : ''}`}
+                      onClick={e => toggleDone(e, l)}
+                      aria-label={done ? 'Снять отметку' : 'Отметить выполненным'}
+                    >
+                      {done && <Check size={14} strokeWidth={3} />}
+                    </button>
+                  )}
+
+                  <div className="lesson-num">{l.lesson_number}</div>
+
+                  <div className="lesson-main">
+                    <div className="lesson-top-row">
+                      <span className="lesson-subject">{win ? 'Нет урока' : l.subject}</span>
+                      {l.is_cancelled && <span className="badge red">Отменён</span>}
+                    </div>
+
+                    {!win && (timeLabel || liveInfo || nextBreak) && (
+                      <div className="lesson-meta">
+                        {timeLabel && <span>{timeLabel}</span>}
+                        {liveInfo && <span className="live-pill">До конца {liveInfo.remainingMin} мин</span>}
+                        {nextBreak && (
+                          <span className={`live-pill ${nextBreak.isSoon ? 'is-soon' : nextBreak.isBreak ? 'is-break' : ''}`}>
+                            {nextBreak.label}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {!win && l.homework && <div className="lesson-hw">{renderLinkedText(l.homework)}</div>}
+
+                    {!win && photos.length > 0 && (
+                      <div className="lesson-media-strip">
+                        {photos.map((url, pIdx) => (
+                          <button
+                            key={pIdx}
+                            type="button"
+                            className="lesson-thumb-btn"
+                            onClick={e => {
+                              e.stopPropagation();
+                              onOpenLightbox(photos, pIdx);
+                            }}
+                            aria-label={`Фото ${pIdx + 1}`}
+                          >
+                            <img src={url} alt="" loading="lazy" />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {!win && attach.length > 0 && (
+                      <div className="lesson-files-row">
+                        {attach.map((att, aIdx) => (
+                          <a
+                            key={aIdx}
+                            href={att.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="file-chip"
+                            onClick={e => e.stopPropagation()}
+                          >
+                            <Paperclip size={13} />
+                            <span>{att.name}</span>
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {isActivePane && editMode && isAdmin && (
+                    <div
+                      className="drag-handle"
+                      onPointerDown={e => startDragLesson(e, l.id)}
+                      onClick={e => e.stopPropagation()}
+                      aria-label="Перетащить урок"
+                    >
+                      <GripVertical size={18} />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const autoPreviewTeacher =
     findTeacherForSubject(edSubject, lessons) ||
     (editingLesson && editingLesson.subject === edSubject.trim() ? editingLesson.teacher : '');
   const autoPreviewTime = lessonTimes[Number(edNum)] || '';
 
+  const handleRefresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await Promise.all([onReloadAll?.(), new Promise(r => setTimeout(r, 450))]);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   return (
     <div className="page-wrap">
       <div className="page-header">
         <div className="page-title-block">
-          <div className="page-eyebrow">{dayInfo.full}</div>
+          <div className="page-eyebrow">
+            {dayInfo.full}
+            {dayDateStr ? `, ${dayDateStr}` : ''}
+          </div>
           <h1 className="page-title">Расписание</h1>
         </div>
         <div className="header-actions">
-          <button type="button" className="icon-pill-btn" onClick={onReloadAll} aria-label="Обновить">
-            <RefreshCw size={16} />
+          <button type="button" className="icon-pill-btn" onClick={handleRefresh} aria-label="Обновить">
+            <RefreshCw size={16} className={refreshing ? 'spin-icon' : ''} />
           </button>
           {isAdmin && (
             <button
@@ -707,8 +1130,8 @@ export default function SchedulePage({
             key={d.id}
             type="button"
             role="tab"
-            aria-selected={d.id === selectedDay}
-            className={`days-bar-btn ${d.id === selectedDay ? 'active' : ''}`}
+            aria-selected={d.id === barSelectedDay}
+            className={`days-bar-btn ${d.id === barSelectedDay ? 'active' : ''}`}
             onClick={() => onSelectDay(d.id)}
           >
             {d.short}
@@ -738,147 +1161,25 @@ export default function SchedulePage({
         </div>
       )}
 
-      {/* Announcements Banner */}
-      {visibleAnnouncements.length > 0 && (
-        <div className="ann-banner">
-          {visibleAnnouncements.map(ann => (
-            <div key={ann.id} className="ann-row">
-              <div className="ann-content">
-                <div className="ann-tag">
-                  <Megaphone size={13} />
-                  <span>{ann.subject ? `Объявление · ${ann.subject}` : 'Объявление'}</span>
-                  {Number(ann.day_of_week) === 0 && <span className="badge blue">Все дни</span>}
-                </div>
-                <div className="ann-text">{renderLinkedText(ann.body)}</div>
-              </div>
-              {isAdmin && editMode && (
-                <button type="button" className="sheet-circle-btn" onClick={() => openAnnEditor(ann)} aria-label="Редактировать объявление">
-                  <Edit3 size={14} />
-                </button>
-              )}
-            </div>
-          ))}
+      {/* Live 3-Pane Swipe Pager (Prev / Active / Next Day) */}
+      <div
+        ref={viewportRef}
+        className="days-viewport"
+        style={{ touchAction: 'pan-y' }}
+        onTouchStart={handleSwipeStart}
+        onTouchEnd={handleSwipeEnd}
+        onTouchCancel={handleSwipeEnd}
+      >
+        <div
+          ref={trackRef}
+          className="days-track"
+          style={{ transform: 'translate3d(-33.333333%, 0, 0)' }}
+        >
+          {renderDayPane(prevDayId, false)}
+          {renderDayPane(selectedDay, true)}
+          {renderDayPane(nextDayId, false)}
         </div>
-      )}
-
-      {/* Lessons List */}
-      {displayedLessons.length === 0 ? (
-        <div className="empty-state">
-          На {dayInfo.full.toLowerCase()} уроки пока не добавлены.
-          {isAdmin && !editMode && ' Нажмите «Править», чтобы заполнить день.'}
-        </div>
-      ) : (
-        <div className="lesson-list">
-          {displayedLessons.map(l => {
-            const win = isWindowLesson(l);
-            const done = !win && completedIds.has(l.id);
-            const photos = Array.isArray(l.photo_urls) ? l.photo_urls : [];
-            const attach = Array.isArray(l.attachments) ? l.attachments : [];
-            const timeLabel = lessonTimes[l.lesson_number] || l.lesson_time || '';
-
-            return (
-              <div
-                key={l.id}
-                data-lesson-id={l.id}
-                className={[
-                  'lesson-card',
-                  win ? 'is-window' : '',
-                  l.is_cancelled ? 'is-cancelled' : '',
-                  done ? 'is-done' : '',
-                  draggingId === l.id ? 'is-dragging' : ''
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                onClick={() => {
-                  if (editMode && isAdmin) {
-                    openEditor(l);
-                  } else if (!win) {
-                    logAppActivity(currentUser?.id, 'view_lesson', l.subject || 'Урок');
-                    setDetailLesson(l);
-                  }
-                }}
-              >
-                {!win && !editMode && (
-                  <button
-                    type="button"
-                    className={`check-circle ${done ? 'checked' : ''}`}
-                    onClick={e => toggleDone(e, l)}
-                    aria-label={done ? 'Снять отметку' : 'Отметить выполненным'}
-                  >
-                    {done && <Check size={14} strokeWidth={3} />}
-                  </button>
-                )}
-
-                <div className="lesson-num">{l.lesson_number}</div>
-
-                <div className="lesson-main">
-                  <div className="lesson-top-row">
-                    <span className="lesson-subject">{win ? 'Нет урока' : l.subject}</span>
-                    {l.is_cancelled && <span className="badge red">Отменён</span>}
-                  </div>
-
-                  {!win && (timeLabel || l.teacher) && (
-                    <div className="lesson-meta">
-                      {timeLabel && <span>{timeLabel}</span>}
-                      {l.teacher && <span>{l.teacher}</span>}
-                    </div>
-                  )}
-
-                  {!win && l.homework && <div className="lesson-hw">{renderLinkedText(l.homework)}</div>}
-
-                  {!win && photos.length > 0 && (
-                    <div className="lesson-media-strip">
-                      {photos.map((url, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          className="lesson-thumb-btn"
-                          onClick={e => {
-                            e.stopPropagation();
-                            onOpenLightbox(photos, idx);
-                          }}
-                          aria-label={`Фото ${idx + 1}`}
-                        >
-                          <img src={url} alt="" loading="lazy" />
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {!win && attach.length > 0 && (
-                    <div className="lesson-files-row">
-                      {attach.map((att, idx) => (
-                        <a
-                          key={idx}
-                          href={att.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="file-chip"
-                          onClick={e => e.stopPropagation()}
-                        >
-                          <Paperclip size={13} />
-                          <span>{att.name}</span>
-                        </a>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {editMode && isAdmin && (
-                  <div
-                    className="drag-handle"
-                    onPointerDown={e => startDragLesson(e, l.id)}
-                    onClick={e => e.stopPropagation()}
-                    aria-label="Перетащить урок"
-                  >
-                    <GripVertical size={18} />
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
+      </div>
 
       {/* Lesson Detail Sheet */}
       <BottomSheet
@@ -893,12 +1194,15 @@ export default function SchedulePage({
           ) : null
         }
       >
-        {detailLesson && (
+        {detailLesson && (() => {
+          const detailLive = getCurrentLessonLiveInfo(detailLesson, lessonTimes, nowDate);
+          return (
           <div className="stack">
             <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
               <span className="badge gray">
-                {dayInfo.full} · {lessonTimes[detailLesson.lesson_number] || detailLesson.lesson_time || '—'}
+                {dayInfo.full}{dayDateStr ? `, ${dayDateStr}` : ''} · {lessonTimes[detailLesson.lesson_number] || detailLesson.lesson_time || '—'}
               </span>
+              {detailLive && <span className="live-pill">До конца {detailLive.remainingMin} мин</span>}
               {detailLesson.teacher && <span className="badge gray">{detailLesson.teacher}</span>}
               {detailLesson.is_cancelled && <span className="badge red">Урока не будет</span>}
             </div>
@@ -979,7 +1283,8 @@ export default function SchedulePage({
               )}
             </div>
           </div>
-        )}
+          );
+        })()}
       </BottomSheet>
 
       {/* Lesson Editor Sheet */}
