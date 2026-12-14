@@ -153,6 +153,7 @@ export default function SchedulePage({
   // Live lesson & break countdown + interactive 3-pane day swipe state
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [visualBarDay, setVisualBarDay] = useState(null);
+  const pageRef = useRef(null);
   const viewportRef = useRef(null);
   const trackRef = useRef(null);
   const swipeTimerRef = useRef(null);
@@ -886,8 +887,8 @@ export default function SchedulePage({
 
   // Live 1:1 finger-tracking horizontal swipe across prev/current/next day panes
   useEffect(() => {
-    const vp = viewportRef.current;
-    if (!vp) return;
+    const pageEl = pageRef.current;
+    if (!pageEl) return;
 
     const handleTouchMove = e => {
       const st = swipeRef.current;
@@ -912,13 +913,13 @@ export default function SchedulePage({
       }
     };
 
-    vp.addEventListener('touchmove', handleTouchMove, { passive: false });
-    return () => vp.removeEventListener('touchmove', handleTouchMove);
+    pageEl.addEventListener('touchmove', handleTouchMove, { passive: false });
+    return () => pageEl.removeEventListener('touchmove', handleTouchMove);
   }, []);
 
   const handleSwipeStart = e => {
     if (editMode || draggingId) return;
-    if (e.target.closest('button, a, input, textarea, select')) return;
+    if (e.target.closest('button, a, input, textarea, select, .sheet-backdrop, .lightbox, .crop-overlay')) return;
     const t = e.touches?.[0];
     if (!t) return;
 
@@ -1210,7 +1211,14 @@ export default function SchedulePage({
   };
 
   return (
-    <div className="page-wrap">
+    <div
+      ref={pageRef}
+      className="page-wrap"
+      style={{ touchAction: 'pan-y' }}
+      onTouchStart={handleSwipeStart}
+      onTouchEnd={handleSwipeEnd}
+      onTouchCancel={handleSwipeEnd}
+    >
       <div className="page-header">
         <div className="page-title-block">
           <div className="page-eyebrow">
@@ -1330,10 +1338,6 @@ export default function SchedulePage({
       <div
         ref={viewportRef}
         className="days-viewport"
-        style={{ touchAction: 'pan-y' }}
-        onTouchStart={handleSwipeStart}
-        onTouchEnd={handleSwipeEnd}
-        onTouchCancel={handleSwipeEnd}
       >
         <div
           ref={trackRef}
