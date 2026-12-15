@@ -105,6 +105,8 @@ export default function SchedulePage({
   const [pendingPhotos, setPendingPhotos] = useState([]); // { file, preview }
   const [edAttachments, setEdAttachments] = useState([]);
   const [edSaving, setEdSaving] = useState(false);
+  const [edSaveStatus, setEdSaveStatus] = useState('');
+  const [edUploadPct, setEdUploadPct] = useState(0);
   const [edFilesUploading, setEdFilesUploading] = useState(false);
   const [edMsg, setEdMsg] = useState('');
   const [cropTarget, setCropTarget] = useState(null); // { kind: 'saved' | 'pending', index, src }
@@ -506,17 +508,31 @@ export default function SchedulePage({
       }
       setEdSaving(true);
       try {
-        const uploadedUrls = [...edPhotos];
-        for (const item of pendingPhotos) {
-          const compressed = await compressImage(item.file, 1280, 0.8);
-          const path = `${Date.now()}_${Math.random().toString(36).slice(2)}.jpg`;
-          const { error: upErr } = await supabase.storage.from('diary-photos').upload(path, compressed, {
-            contentType: 'image/jpeg'
-          });
-          if (upErr) throw upErr;
-          const { data: pub } = supabase.storage.from('diary-photos').getPublicUrl(path);
-          uploadedUrls.push(pub.publicUrl);
+        let newUrls = [];
+        if (pendingPhotos.length > 0) {
+          const total = pendingPhotos.length;
+          let doneCount = 0;
+          setEdSaveStatus(`Загрузка фото (0/${total})...`);
+          setEdUploadPct(10);
+
+          newUrls = await Promise.all(
+            pendingPhotos.map(async (item, idx) => {
+              const compressed = await compressImage(item.file, 1280, 0.78);
+              const path = `${Date.now()}_${idx}_${Math.random().toString(36).slice(2)}.jpg`;
+              const { error: upErr } = await supabase.storage.from('diary-photos').upload(path, compressed, {
+                contentType: 'image/jpeg',
+                cacheControl: '31536000'
+              });
+              if (upErr) throw upErr;
+              const { data: pub } = supabase.storage.from('diary-photos').getPublicUrl(path);
+              doneCount += 1;
+              setEdSaveStatus(`Загрузка фото (${doneCount}/${total})...`);
+              setEdUploadPct(Math.round(15 + (doneCount / total) * 70));
+              return pub.publicUrl;
+            })
+          );
         }
+        const uploadedUrls = [...edPhotos, ...newUrls];
 
         const teacher =
           findTeacherForSubject(cleanSubj, lessons) ||
@@ -537,11 +553,15 @@ export default function SchedulePage({
       } catch (err) {
         setEdMsg(err?.message || 'Не удалось загрузить фотографии');
         setEdSaving(false);
+        setEdSaveStatus('');
+        setEdUploadPct(0);
         return;
       }
     }
 
     setEdSaving(true);
+    setEdSaveStatus('Сохранение урока...');
+    setEdUploadPct(92);
     try {
       const prevHw = String(editingLesson?.homework || '').trim();
       const prevPhotos = editingLesson?.photo_urls || [];
@@ -590,6 +610,8 @@ export default function SchedulePage({
       setEdMsg(err?.message || 'Ошибка сохранения');
     } finally {
       setEdSaving(false);
+      setEdSaveStatus('');
+      setEdUploadPct(0);
     }
   };
 
@@ -1481,11 +1503,30 @@ export default function SchedulePage({
         }
         rightExtra={
           <button type="button" className="sheet-save-btn" onClick={handleSaveLesson} disabled={edSaving || edFilesUploading}>
-            {edSaving ? '...' : 'Сохранить'}
+            {edSaving ? (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <span className="spinner xs on-accent" />
+                <span>Загрузка...</span>
+              </span>
+            ) : (
+              'Сохранить'
+            )}
           </button>
         }
       >
         <div className="stack">
+          {edSaving && (
+            <div className="upload-progress-banner" role="status" aria-live="polite">
+              <div className="upload-progress-row">
+                <span className="spinner xs" />
+                <span>{edSaveStatus || 'Сохранение...'}</span>
+              </div>
+              <div className="upload-progress-track">
+                <div className="upload-progress-fill" style={{ width: `${Math.max(8, edUploadPct)}%` }} />
+              </div>
+            </div>
+          )}
+
           <div className="segmented" style={{ '--cols': 2 }}>
             <div className="seg-slider" style={{ '--idx': edType === 'window' ? 1 : 0 }} />
             <button type="button" className={`seg-btn ${edType === 'lesson' ? 'active' : ''}`} onClick={() => setEdType('lesson')}>
