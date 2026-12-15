@@ -518,8 +518,8 @@ body.sheet-open {
 }
 
 .live-pill.is-break {
-  background: var(--subtle);
-  color: var(--text-secondary);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .live-pill.is-soon {
@@ -1493,17 +1493,18 @@ body.sheet-open .dock-wrap {
 
 .lightbox-track {
   position: relative;
-  width: 300vw;
+  width: 300%;
   height: 100%;
   flex-shrink: 0;
   display: flex;
   align-items: center;
+  transform: translate3d(-33.333333%, 0, 0);
   will-change: transform;
 }
 
 .lightbox-slide {
   position: relative;
-  width: 100vw;
+  width: 33.333333%;
   height: 100%;
   flex-shrink: 0;
   display: flex;

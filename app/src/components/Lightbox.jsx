@@ -21,6 +21,7 @@ export default function Lightbox({ images = [], index = 0, onClose, onChangeInde
   const activeImgRef = useRef(null);
   const slideTimerRef = useRef(null);
   const closeTimerRef = useRef(null);
+  const pendingSlideRef = useRef(null);
 
   const viewRef = useRef({ scale: 1, x: 0, y: 0 });
   const gestureRef = useRef({
@@ -79,8 +80,10 @@ export default function Lightbox({ images = [], index = 0, onClose, onChangeInde
     }
     if (trackRef.current) {
       trackRef.current.style.transition = 'none';
-      trackRef.current.style.transform = 'translate3d(-100vw, 0, 0)';
+      trackRef.current.style.transform = 'translate3d(-33.333333%, 0, 0)';
+      void trackRef.current.offsetWidth;
     }
+    pendingSlideRef.current = null;
   }, []);
 
   useLayoutEffect(() => {
@@ -112,6 +115,19 @@ export default function Lightbox({ images = [], index = 0, onClose, onChangeInde
     const onTouchStart = e => {
       if (e.target.closest('button')) return;
       clearTimeout(slideTimerRef.current);
+      if (pendingSlideRef.current !== null) {
+        const jumpedIdx = pendingSlideRef.current;
+        pendingSlideRef.current = null;
+        if (trackRef.current) {
+          trackRef.current.style.transition = 'none';
+          trackRef.current.style.transform = 'translate3d(-33.333333%, 0, 0)';
+          void trackRef.current.offsetWidth;
+        }
+        latestPropsRef.current.onChangeIndex?.(jumpedIdx);
+      } else if (trackRef.current && viewRef.current.scale <= 1.05) {
+        trackRef.current.style.transition = 'none';
+        trackRef.current.style.transform = 'translate3d(-33.333333%, 0, 0)';
+      }
 
       const g = gestureRef.current;
       if (e.touches.length === 2) {
@@ -207,7 +223,7 @@ export default function Lightbox({ images = [], index = 0, onClose, onChangeInde
         }
         g.dx = dx;
         trackRef.current.style.transition = 'none';
-        trackRef.current.style.transform = `translate3d(calc(-100vw + ${dx}px), 0, 0)`;
+        trackRef.current.style.transform = `translate3d(calc(-33.333333% + ${dx}px), 0, 0)`;
         return;
       }
 
@@ -245,15 +261,19 @@ export default function Lightbox({ images = [], index = 0, onClose, onChangeInde
         const canNext = g.dx < 0 && curIdx < imgs.length - 1;
         const canPrev = g.dx > 0 && curIdx > 0;
 
-        trackRef.current.style.transition = 'transform 0.2s cubic-bezier(0.32, 0.72, 0, 1)';
+        trackRef.current.style.transition = 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
         if ((Math.abs(g.dx) > threshold || isFlick) && (canNext || canPrev)) {
           const targetIdx = canNext ? curIdx + 1 : curIdx - 1;
-          trackRef.current.style.transform = canNext ? 'translate3d(-200vw, 0, 0)' : 'translate3d(0vw, 0, 0)';
+          pendingSlideRef.current = targetIdx;
+          trackRef.current.style.transform = canNext ? 'translate3d(-66.666667%, 0, 0)' : 'translate3d(0%, 0, 0)';
           slideTimerRef.current = setTimeout(() => {
+            pendingSlideRef.current = null;
+            if (trackRef.current) trackRef.current.style.transition = 'none';
             changeFn?.(targetIdx);
-          }, 205);
+          }, 290);
         } else {
-          trackRef.current.style.transform = 'translate3d(-100vw, 0, 0)';
+          pendingSlideRef.current = null;
+          trackRef.current.style.transform = 'translate3d(-33.333333%, 0, 0)';
         }
         g.mode = 'idle';
         return;
@@ -363,7 +383,7 @@ export default function Lightbox({ images = [], index = 0, onClose, onChangeInde
         </button>
       )}
 
-      <div ref={trackRef} className="lightbox-track" style={{ transform: 'translate3d(-100vw, 0, 0)' }}>
+      <div ref={trackRef} className="lightbox-track">
         <div className="lightbox-slide">
           {prevSrc && <img src={prevSrc} alt="" className="lightbox-img" draggable={false} />}
         </div>
