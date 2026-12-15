@@ -176,9 +176,25 @@ export default function SchedulePage({
     return () => clearTimeout(t);
   }, [scheduleLoaded, lessons.length, animateEnter]);
 
-  const dayInfo = DAYS.find(d => d.id === selectedDay) || DAYS[0];
-  const dayDateStr = useMemo(() => formatDayDateRu(getDateForWeekday(selectedDay)), [selectedDay]);
   const nowDate = useMemo(() => new Date(nowTick), [nowTick]);
+  const dayInfo = DAYS.find(d => d.id === selectedDay) || DAYS[0];
+  const dayDateStr = useMemo(() => formatDayDateRu(getDateForWeekday(selectedDay, nowDate)), [selectedDay, nowDate]);
+
+  const barSelectedDay = visualBarDay ?? selectedDay;
+  const eyebrowTrackRef = useRef({ cur: barSelectedDay, dir: 1 });
+  if (eyebrowTrackRef.current.cur !== barSelectedDay) {
+    const prev = eyebrowTrackRef.current.cur;
+    let dir = barSelectedDay > prev ? 1 : -1;
+    if (prev === 5 && barSelectedDay === 1) dir = 1;
+    else if (prev === 1 && barSelectedDay === 5) dir = -1;
+    eyebrowTrackRef.current = { cur: barSelectedDay, dir };
+  }
+  const eyebrowDir = eyebrowTrackRef.current.dir;
+  const eyebrowDayInfo = DAYS.find(d => d.id === barSelectedDay) || DAYS[0];
+  const eyebrowDateStr = useMemo(
+    () => formatDayDateRu(getDateForWeekday(barSelectedDay, nowDate)),
+    [barSelectedDay, nowDate]
+  );
 
   const lessonsByDay = useMemo(() => {
     const map = new Map();
@@ -852,7 +868,6 @@ export default function SchedulePage({
   const curDayIdx = Math.max(0, DAYS.findIndex(d => d.id === selectedDay));
   const prevDayId = DAYS[(curDayIdx - 1 + DAYS.length) % DAYS.length].id;
   const nextDayId = DAYS[(curDayIdx + 1) % DAYS.length].id;
-  const barSelectedDay = visualBarDay ?? selectedDay;
   const activeDayIdx = Math.max(0, DAYS.findIndex(d => d.id === barSelectedDay));
 
   latestSwipeMetaRef.current = { prevDayId, nextDayId, onSelectDay };
@@ -976,12 +991,12 @@ export default function SchedulePage({
     const shouldSwitch = Math.abs(dx) >= threshold || isFlick;
 
     if (!shouldSwitch) {
-      track.style.transition = 'transform 0.18s cubic-bezier(0.32, 0.72, 0, 1)';
+      track.style.transition = 'transform 0.32s cubic-bezier(0.22, 1, 0.36, 1)';
       track.style.transform = 'translate3d(-33.333333%, 0, 0)';
       clearTimeout(swipeTimerRef.current);
       swipeTimerRef.current = setTimeout(() => {
         viewportRef.current?.classList.remove('is-swiping');
-      }, 185);
+      }, 325);
       return;
     }
 
@@ -995,7 +1010,7 @@ export default function SchedulePage({
       swipeScrolledTopRef.current = true;
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
-    track.style.transition = 'transform 0.16s cubic-bezier(0.32, 0.72, 0, 1)';
+    track.style.transition = 'transform 0.32s cubic-bezier(0.22, 1, 0.36, 1)';
     track.style.transform = `translate3d(${targetPct}, 0, 0)`;
 
     clearTimeout(swipeTimerRef.current);
@@ -1003,7 +1018,7 @@ export default function SchedulePage({
       swipeLockRef.current = false;
       pendingSwipeTargetRef.current = null;
       pickDay(targetDay);
-    }, 165);
+    }, 325);
   };
 
   const renderDayPane = (dayId, isActivePane) => {
@@ -1221,9 +1236,13 @@ export default function SchedulePage({
     >
       <div className="page-header">
         <div className="page-title-block">
-          <div className="page-eyebrow">
-            {dayInfo.full}
-            {dayDateStr ? `, ${dayDateStr}` : ''}
+          <div
+            key={barSelectedDay}
+            className="page-eyebrow page-eyebrow-anim"
+            style={{ '--eyebrow-dir': eyebrowDir }}
+          >
+            {eyebrowDayInfo.full}
+            {eyebrowDateStr ? `, ${eyebrowDateStr}` : ''}
           </div>
           <h1 className="page-title">Расписание</h1>
         </div>

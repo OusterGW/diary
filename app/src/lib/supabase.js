@@ -269,33 +269,36 @@ export function getSmartDefaultDay(lessonsList = [], lessonTimes = computeLesson
 
 export function getDateForWeekday(dayOfWeek, now = new Date()) {
   const ref = now instanceof Date && !Number.isNaN(now.getTime()) ? new Date(now.getTime()) : new Date();
+  const hour = ref.getHours();
   ref.setHours(12, 0, 0, 0);
   const dow = ref.getDay();
+  const isFriEvening = dow === 5 && hour >= 18;
   const monday = new Date(ref);
   if (dow === 6) monday.setDate(ref.getDate() + 2);
   else if (dow === 0) monday.setDate(ref.getDate() + 1);
+  else if (isFriEvening) monday.setDate(ref.getDate() + 3);
   else monday.setDate(ref.getDate() - (dow - 1));
   const targetDow = Math.min(6, Math.max(1, Number(dayOfWeek) || (dow === 0 ? 1 : dow)));
   monday.setDate(monday.getDate() + (targetDow - 1));
-  if (dow >= 1 && dow <= 5 && targetDow < dow) {
-    monday.setDate(monday.getDate() + 7);
-  }
   return monday;
 }
 
 export function getSchoolWeekInfo(now = new Date()) {
   const ref = now instanceof Date && !Number.isNaN(now.getTime()) ? new Date(now.getTime()) : new Date();
+  const hour = ref.getHours();
   ref.setHours(0, 0, 0, 0);
   const dow = ref.getDay();
+  const isFriEvening = dow === 5 && hour >= 18;
   const monday = new Date(ref);
   if (dow === 6) monday.setDate(ref.getDate() + 2);
   else if (dow === 0) monday.setDate(ref.getDate() + 1);
+  else if (isFriEvening) monday.setDate(ref.getDate() + 3);
   else monday.setDate(ref.getDate() - (dow - 1));
   monday.setHours(0, 0, 0, 0);
 
   const cycleStart = new Date(monday);
-  cycleStart.setDate(monday.getDate() - 2);
-  cycleStart.setHours(0, 0, 0, 0);
+  cycleStart.setDate(monday.getDate() - 3);
+  cycleStart.setHours(18, 0, 0, 0);
 
   const yyyy = monday.getFullYear();
   const mm = String(monday.getMonth() + 1).padStart(2, '0');

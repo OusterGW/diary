@@ -92,6 +92,7 @@ export default function App() {
   const [recoverySaving, setRecoverySaving] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [dockHidden, setDockHidden] = useState(false);
+  const [pushState, setPushState] = useState({ supported: true, permission: 'default', subscribed: false });
   const [viewAsUser, setViewAsUser] = useState(() => {
     try {
       return localStorage.getItem('diary_view_as_user') === '1';
@@ -447,6 +448,26 @@ export default function App() {
     } catch (e) {}
   }, [user?.id]);
 
+  // Sync push subscription status once when user session becomes active
+  useEffect(() => {
+    if (!user?.id) {
+      setPushState({ supported: true, permission: 'default', subscribed: false });
+      return;
+    }
+    let active = true;
+    getPushStatus().then(st => {
+      if (!active) return;
+      setPushState(prev =>
+        prev.supported === st.supported && prev.permission === st.permission && prev.subscribed === st.subscribed
+          ? prev
+          : st
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
+
   // Refresh visits & data on resume
   useEffect(() => {
     if (!user?.id) return;
@@ -621,6 +642,8 @@ export default function App() {
                 canToggleAdminView={realIsAdmin}
                 viewAsUser={isViewingAsUser}
                 onToggleViewAsUser={handleToggleViewAsUser}
+                pushState={pushState}
+                onUpdatePushState={setPushState}
                 themeMode={themeMode}
                 onChangeTheme={setThemeMode}
                 myBugs={myBugs}
@@ -688,7 +711,10 @@ export default function App() {
       <OnboardingOverlay
         open={Boolean(user && onboardingOpen)}
         userId={user?.id}
-        onClose={() => setOnboardingOpen(false)}
+        onClose={() => {
+          setOnboardingOpen(false);
+          getPushStatus().then(setPushState);
+        }}
         onShowToast={showToast}
       />
       <Toast message={toastMsg} />

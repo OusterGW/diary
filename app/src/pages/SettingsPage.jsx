@@ -49,6 +49,8 @@ export default function SettingsPage({
   canToggleAdminView = false,
   viewAsUser = false,
   onToggleViewAsUser,
+  pushState = { supported: true, permission: 'default', subscribed: false },
+  onUpdatePushState,
   themeMode,
   onChangeTheme,
   myBugs,
@@ -67,7 +69,6 @@ export default function SettingsPage({
   const [cropFileSrc, setCropFileSrc] = useState(null);
   const [savingProfile, setSavingProfile] = useState(false);
 
-  const [pushState, setPushState] = useState({ supported: true, permission: 'default', subscribed: false });
   const [pushBusy, setPushBusy] = useState(false);
 
   const [bugSheetOpen, setBugSheetOpen] = useState(false);
@@ -86,8 +87,8 @@ export default function SettingsPage({
   const selectedMyBug = myBugs.find(b => b.id === selectedMyBugId) || null;
 
   useEffect(() => {
-    getPushStatus().then(setPushState);
-  }, []);
+    getPushStatus().then(next => onUpdatePushState?.(next));
+  }, [onUpdatePushState]);
 
   const safeRevokeCropSrc = (url, previewUrl) => {
     if (url && url.startsWith('blob:') && url !== previewUrl) {
@@ -192,7 +193,7 @@ export default function SettingsPage({
         await unsubscribeDeviceFromPush(currentUser.id);
         onShowToast('Уведомления отключены');
       }
-      setPushState(await getPushStatus());
+      onUpdatePushState?.(await getPushStatus());
     } catch (err) {
       onShowToast('Ошибка: ' + err.message);
     } finally {
