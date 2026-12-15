@@ -19,9 +19,9 @@ export default function Lightbox({ images = [], index = 0, onClose, onChangeInde
   const overlayRef = useRef(null);
   const trackRef = useRef(null);
   const activeImgRef = useRef(null);
-  const slideTimerRef = useRef(null);
   const closeTimerRef = useRef(null);
-  const pendingSlideRef = useRef(null);
+  const wasOpenRef = useRef(false);
+  const swipedToRef = useRef(null);
 
   const viewRef = useRef({ scale: 1, x: 0, y: 0 });
   const gestureRef = useRef({
@@ -68,32 +68,41 @@ export default function Lightbox({ images = [], index = 0, onClose, onChangeInde
     img.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${scale})`;
   }, []);
 
-  const resetAll = useCallback(() => {
+  useLayoutEffect(() => {
+    clearTimeout(closeTimerRef.current);
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      swipedToRef.current = null;
+      return;
+    }
+
+    const justOpened = !wasOpenRef.current;
+    wasOpenRef.current = true;
+
     viewRef.current = { scale: 1, x: 0, y: 0 };
-    if (activeImgRef.current) {
-      activeImgRef.current.style.transition = 'none';
-      activeImgRef.current.style.transform = 'translate3d(0, 0, 0) scale(1)';
+    if (trackRef.current) {
+      trackRef.current.querySelectorAll('.lightbox-img').forEach(img => {
+        img.style.transition = 'none';
+        img.style.transform = 'translate3d(0, 0, 0) scale(1)';
+      });
     }
     if (overlayRef.current) {
       overlayRef.current.style.transition = 'none';
       overlayRef.current.style.backgroundColor = 'rgba(0, 0, 0, 0.94)';
     }
-    if (trackRef.current) {
-      trackRef.current.style.transition = 'none';
-      trackRef.current.style.transform = 'translate3d(-33.333333%, 0, 0)';
-      void trackRef.current.offsetWidth;
-    }
-    pendingSlideRef.current = null;
-  }, []);
 
-  useLayoutEffect(() => {
-    clearTimeout(slideTimerRef.current);
-    clearTimeout(closeTimerRef.current);
-    resetAll();
-  }, [isOpen, safeIndex, resetAll]);
+    if (trackRef.current) {
+      if (swipedToRef.current === safeIndex) {
+        swipedToRef.current = null;
+      } else {
+        swipedToRef.current = null;
+        trackRef.current.style.transition = justOpened ? 'none' : 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
+        trackRef.current.style.transform = `translate3d(${-safeIndex * 100}%, 0, 0)`;
+      }
+    }
+  }, [isOpen, safeIndex]);
 
   useEffect(() => () => {
-    clearTimeout(slideTimerRef.current);
     clearTimeout(closeTimerRef.current);
   }, []);
 
@@ -114,19 +123,9 @@ export default function Lightbox({ images = [], index = 0, onClose, onChangeInde
 
     const onTouchStart = e => {
       if (e.target.closest('button')) return;
-      clearTimeout(slideTimerRef.current);
-      if (pendingSlideRef.current !== null) {
-        const jumpedIdx = pendingSlideRef.current;
-        pendingSlideRef.current = null;
-        if (trackRef.current) {
-          trackRef.current.style.transition = 'none';
-          trackRef.current.style.transform = 'translate3d(-33.333333%, 0, 0)';
-          void trackRef.current.offsetWidth;
-        }
-        latestPropsRef.current.onChangeIndex?.(jumpedIdx);
-      } else if (trackRef.current && viewRef.current.scale <= 1.05) {
+      if (trackRef.current && viewRef.current.scale <= 1.05) {
         trackRef.current.style.transition = 'none';
-        trackRef.current.style.transform = 'translate3d(-33.333333%, 0, 0)';
+        trackRef.current.style.transform = `translate3d(${-latestPropsRef.current.safeIndex * 100}%, 0, 0)`;
       }
 
       const g = gestureRef.current;
@@ -223,7 +222,7 @@ export default function Lightbox({ images = [], index = 0, onClose, onChangeInde
         }
         g.dx = dx;
         trackRef.current.style.transition = 'none';
-        trackRef.current.style.transform = `translate3d(calc(-33.333333% + ${dx}px), 0, 0)`;
+        trackRef.current.style.transform = `translate3d(calc(${-curIdx * 100}% + ${dx}px), 0, 0)`;
         return;
       }
 
@@ -264,16 +263,11 @@ export default function Lightbox({ images = [], index = 0, onClose, onChangeInde
         trackRef.current.style.transition = 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
         if ((Math.abs(g.dx) > threshold || isFlick) && (canNext || canPrev)) {
           const targetIdx = canNext ? curIdx + 1 : curIdx - 1;
-          pendingSlideRef.current = targetIdx;
-          trackRef.current.style.transform = canNext ? 'translate3d(-66.666667%, 0, 0)' : 'translate3d(0%, 0, 0)';
-          slideTimerRef.current = setTimeout(() => {
-            pendingSlideRef.current = null;
-            if (trackRef.current) trackRef.current.style.transition = 'none';
-            changeFn?.(targetIdx);
-          }, 290);
+          swipedToRef.current = targetIdx;
+          trackRef.current.style.transform = `translate3d(${-targetIdx * 100}%, 0, 0)`;
+          changeFn?.(targetIdx);
         } else {
-          pendingSlideRef.current = null;
-          trackRef.current.style.transform = 'translate3d(-33.333333%, 0, 0)';
+          trackRef.current.style.transform = `translate3d(${-curIdx * 100}%, 0, 0)`;
         }
         g.mode = 'idle';
         return;
@@ -350,10 +344,6 @@ export default function Lightbox({ images = [], index = 0, onClose, onChangeInde
 
   if (!isOpen) return null;
 
-  const prevSrc = safeIndex > 0 ? images[safeIndex - 1] : null;
-  const curSrc = images[safeIndex];
-  const nextSrc = safeIndex < images.length - 1 ? images[safeIndex + 1] : null;
-
   return createPortal(
     <div
       ref={overlayRef}
@@ -384,26 +374,33 @@ export default function Lightbox({ images = [], index = 0, onClose, onChangeInde
       )}
 
       <div ref={trackRef} className="lightbox-track">
-        <div className="lightbox-slide">
-          {prevSrc && <img src={prevSrc} alt="" className="lightbox-img" draggable={false} />}
-        </div>
-        <div
-          className="lightbox-slide"
-          onClick={e => {
-            if (gestureRef.current.movedDuringDrag) {
-              gestureRef.current.movedDuringDrag = false;
-              return;
-            }
-            if (viewRef.current.scale <= 1.02 && e.target === e.currentTarget) {
-              onClose?.();
-            }
-          }}
-        >
-          <img ref={activeImgRef} src={curSrc} alt={`Фото ${safeIndex + 1}`} className="lightbox-img" draggable={false} />
-        </div>
-        <div className="lightbox-slide">
-          {nextSrc && <img src={nextSrc} alt="" className="lightbox-img" draggable={false} />}
-        </div>
+        {images.map((src, i) => {
+          const isCurrent = i === safeIndex;
+          return (
+            <div
+              key={`${src}_${i}`}
+              className="lightbox-slide"
+              onClick={e => {
+                if (!isCurrent) return;
+                if (gestureRef.current.movedDuringDrag) {
+                  gestureRef.current.movedDuringDrag = false;
+                  return;
+                }
+                if (viewRef.current.scale <= 1.02 && e.target === e.currentTarget) {
+                  onClose?.();
+                }
+              }}
+            >
+              <img
+                ref={isCurrent ? activeImgRef : undefined}
+                src={src}
+                alt={`Фото ${i + 1}`}
+                className="lightbox-img"
+                draggable={false}
+              />
+            </div>
+          );
+        })}
       </div>
 
       {images.length > 1 && safeIndex < images.length - 1 && (
