@@ -597,7 +597,9 @@ export default function App() {
                 currentProfile={effectiveProfile}
                 members={members}
                 unconfirmedIds={unconfirmedIds}
-                onReloadMembers={() => loadMembersData(profile)}
+                onReloadMembers={async () => {
+                  await Promise.all([loadMembersData(profile), loadMyProfile(user)]);
+                }}
                 onShowToast={showToast}
                 onOpenLightbox={openLightbox}
               />
@@ -648,7 +650,10 @@ export default function App() {
                 onChangeTheme={setThemeMode}
                 myBugs={myBugs}
                 bugComments={bugComments}
-                onReloadProfile={() => loadMyProfile(user)}
+                onReloadProfile={async () => {
+                  const prof = await loadMyProfile(user);
+                  await loadMembersData(prof || profile);
+                }}
                 onReloadBugs={loadBugsData}
                 onOpenOnboarding={() => setOnboardingOpen(true)}
                 onShowToast={showToast}

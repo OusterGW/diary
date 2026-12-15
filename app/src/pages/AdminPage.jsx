@@ -545,17 +545,17 @@ export default function AdminPage({
         <div key="bells" className="stack fade-in-soft">
           <div className="ios-group" style={{ padding: 16 }}>
             <div className="stack">
+              <div className="field">
+                <label>Начало 1 урока</label>
+                <input
+                  className="input"
+                  type="time"
+                  value={bellDraft.firstStart}
+                  onChange={e => setBellDraft(prev => ({ ...prev, firstStart: e.target.value }))}
+                />
+              </div>
               <div className="row">
                 <div className="field" style={{ flex: 1 }}>
-                  <label>Начало 1 урока</label>
-                  <input
-                    className="input"
-                    type="time"
-                    value={bellDraft.firstStart}
-                    onChange={e => setBellDraft(prev => ({ ...prev, firstStart: e.target.value }))}
-                  />
-                </div>
-                <div className="field" style={{ width: 110 }}>
                   <label>Урок (мин)</label>
                   <input
                     className="input"
@@ -566,7 +566,7 @@ export default function AdminPage({
                     onChange={e => setBellDraft(prev => ({ ...prev, lessonDuration: Number(e.target.value) || 40 }))}
                   />
                 </div>
-                <div className="field" style={{ width: 92 }}>
+                <div className="field" style={{ flex: 1 }}>
                   <label>Уроков</label>
                   <input
                     className="input"

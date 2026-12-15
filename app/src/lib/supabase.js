@@ -402,8 +402,32 @@ export function safeFullName(profile) {
   return 'Ученик';
 }
 
+const AVATAR_COLOR_STORAGE_KEY = 'diary_avatar_colors_v1';
+
+export function getLocalAvatarColor(userId) {
+  if (!userId) return '';
+  try {
+    const map = JSON.parse(localStorage.getItem(AVATAR_COLOR_STORAGE_KEY) || '{}');
+    const val = map?.[userId];
+    return typeof val === 'string' && /^#[0-9a-f]{3,8}$/i.test(val) ? val : '';
+  } catch (e) {
+    return '';
+  }
+}
+
+export function saveLocalAvatarColor(userId, color) {
+  if (!userId || !color) return;
+  try {
+    const map = JSON.parse(localStorage.getItem(AVATAR_COLOR_STORAGE_KEY) || '{}');
+    map[userId] = color;
+    localStorage.setItem(AVATAR_COLOR_STORAGE_KEY, JSON.stringify(map));
+  } catch (e) {}
+}
+
 export function pickAvatarColor(userId, explicitColor) {
   if (explicitColor && /^#[0-9a-f]{3,8}$/i.test(explicitColor)) return explicitColor;
+  const localColor = getLocalAvatarColor(userId);
+  if (localColor) return localColor;
   const str = String(userId || 'diary');
   let hash = 0;
   for (let i = 0; i < str.length; i++) {

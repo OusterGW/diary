@@ -1271,6 +1271,14 @@ body.sheet-open .dock-wrap {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
+input[type="time"].input {
+  -webkit-appearance: none;
+  appearance: none;
+  min-height: 44px;
+  width: 100%;
+  min-width: 0;
+}
+
 .textarea {
   min-height: 96px;
   resize: vertical;

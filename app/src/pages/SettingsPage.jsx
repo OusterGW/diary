@@ -23,6 +23,7 @@ import {
   compressImage,
   pickAvatarColor,
   safeFullName,
+  saveLocalAvatarColor,
   supabase
 } from '../lib/supabase';
 import { logAppActivity } from '../services/analytics';
@@ -171,6 +172,7 @@ export default function SettingsPage({
         error = res.error;
       }
       if (error) throw error;
+      saveLocalAvatarColor(currentUser?.id, draftColor);
       closeProfileSheet();
       await onReloadProfile();
       onShowToast('Профиль сохранён');
@@ -521,11 +523,11 @@ export default function SettingsPage({
                 />
               </label>
               {!draftAvatarRemoved && (draftAvatar?.preview || currentProfile?.avatar_url) && (
-                <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
                   <button
                     type="button"
                     className="btn sm soft"
-                    style={{ flex: 1 }}
+                    style={{ flex: 1, whiteSpace: 'nowrap' }}
                     onClick={() => setCropFileSrc(draftAvatar?.preview || currentProfile.avatar_url)}
                   >
                     <Crop size={14} />
@@ -534,11 +536,11 @@ export default function SettingsPage({
                   <button
                     type="button"
                     className="btn sm danger-soft"
-                    style={{ flex: 1 }}
+                    style={{ flex: 1, whiteSpace: 'nowrap' }}
                     onClick={handleMarkDeleteAvatar}
                   >
                     <Trash2 size={14} />
-                    <span>Удалить фото</span>
+                    <span>Удалить</span>
                   </button>
                 </div>
               )}

@@ -3,7 +3,7 @@ import { Camera, Crop, MoreHorizontal, RefreshCw, ShieldCheck, ShieldOff, Trash2
 import Avatar from '../components/Avatar';
 import BottomSheet from '../components/BottomSheet';
 import ImageCropModal from '../components/ImageCropModal';
-import { AVATAR_COLORS, pickAvatarColor, safeFullName, supabase } from '../lib/supabase';
+import { AVATAR_COLORS, pickAvatarColor, safeFullName, saveLocalAvatarColor, supabase } from '../lib/supabase';
 import { triggerRoleChangedPush } from '../services/push';
 
 export default function MembersPage({
@@ -156,6 +156,7 @@ export default function MembersPage({
         onShowToast('Нет прав или ошибка: ' + error.message);
         return;
       }
+      saveLocalAvatarColor(editingMember.id, draftColor);
       closeEditSheet();
       onShowToast('Профиль обновлён');
       await onReloadMembers();
@@ -314,11 +315,11 @@ export default function MembersPage({
                   />
                 </label>
                 {!draftAvatarRemoved && (draftAvatar?.preview || editingMember.avatar_url) && (
-                  <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                  <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
                     <button
                       type="button"
                       className="btn sm soft"
-                      style={{ flex: 1 }}
+                      style={{ flex: 1, whiteSpace: 'nowrap' }}
                       onClick={() => setCropFileSrc(draftAvatar?.preview || editingMember.avatar_url)}
                     >
                       <Crop size={14} />
@@ -327,11 +328,11 @@ export default function MembersPage({
                     <button
                       type="button"
                       className="btn sm danger-soft"
-                      style={{ flex: 1 }}
+                      style={{ flex: 1, whiteSpace: 'nowrap' }}
                       onClick={handleMarkDeleteUserAvatar}
                     >
                       <Trash2 size={14} />
-                      <span>Удалить фото</span>
+                      <span>Удалить</span>
                     </button>
                   </div>
                 )}
