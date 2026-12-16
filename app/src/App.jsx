@@ -1,8 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, Inbox, Shield, Settings, Users } from 'lucide-react';
 import BottomSheet from './components/BottomSheet';
-import Lightbox from './components/Lightbox';
-import OnboardingOverlay from './components/OnboardingOverlay';
 import Toast from './components/Toast';
 import {
   computeLessonTimes,
@@ -15,16 +13,41 @@ import {
   translateAuthError,
   withTimeout
 } from './lib/supabase';
-import AdminPage from './pages/AdminPage';
-import AuthPage from './pages/AuthPage';
-import MembersPage from './pages/MembersPage';
-import RequestsPage from './pages/RequestsPage';
 import SchedulePage from './pages/SchedulePage';
-import SettingsPage from './pages/SettingsPage';
 import { logAppActivity, recordAppVisit } from './services/analytics';
 import { ensureServiceWorker, getPushStatus, subscribeDeviceToPush } from './services/push';
 
+const AdminPage = lazy(() => import('./pages/AdminPage'));
+const AuthPage = lazy(() => import('./pages/AuthPage'));
+const MembersPage = lazy(() => import('./pages/MembersPage'));
+const RequestsPage = lazy(() => import('./pages/RequestsPage'));
+const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const Lightbox = lazy(() => import('./components/Lightbox'));
+const OnboardingOverlay = lazy(() => import('./components/OnboardingOverlay'));
+
 const VALID_TABS = new Set(['schedule', 'members', 'requests', 'admin', 'settings']);
+
+function getBootstrapCacheKey(userId) {
+  return `diary_bootstrap_cache_v1_${userId}`;
+}
+
+function readBootstrapCache(userId) {
+  if (!userId) return null;
+  try {
+    const raw = localStorage.getItem(getBootstrapCacheKey(userId));
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function writeBootstrapCache(userId, patch) {
+  if (!userId || !patch) return;
+  try {
+    const prev = readBootstrapCache(userId) || {};
+    localStorage.setItem(getBootstrapCacheKey(userId), JSON.stringify({ ...prev, ...patch }));
+  } catch (e) {}
+}
 
 function readInitialTab() {
   try {
@@ -240,6 +263,7 @@ export default function App() {
     const { data, error } = await supabase.from('profiles').select('*').eq('id', authUser.id).maybeSingle();
     if (!error && data) {
       setProfile(data);
+      writeBootstrapCache(authUser.id, { profile: data });
       return data;
     }
     const fallbackName = authUser.user_metadata?.full_name || authUser.email?.split('@')[0] || 'Ученик';
@@ -248,7 +272,10 @@ export default function App() {
       .upsert({ id: authUser.id, email: authUser.email, full_name: fallbackName })
       .select('*')
       .maybeSingle();
-    if (created) setProfile(created);
+    if (created) {
+      setProfile(created);
+      writeBootstrapCache(authUser.id, { profile: created });
+    }
     return created || null;
   }, []);
 
@@ -270,9 +297,11 @@ export default function App() {
           saveBellScheduleConfigLocal(nextBell);
           setBellConfig(nextBell);
         }
+        const cachePatch = {};
         const nextLessons = Array.isArray(lessRes.data) ? lessRes.data : [];
         if (!lessRes.error) {
           setLessons(nextLessons);
+          cachePatch.lessons = nextLessons;
           if (!dayPickedExplicitRef.current) {
             setSelectedDay(getSmartDefaultDay(nextLessons, computeLessonTimes(nextBell)));
           }
@@ -324,13 +353,20 @@ export default function App() {
               localStorage.setItem(storageKey, weekKey);
             } catch (e) {}
           }
-          setCompletedIds(new Set(activeRows.map(r => r.lesson_id)));
+          const nextCompleted = activeRows.map(r => r.lesson_id);
+          setCompletedIds(new Set(nextCompleted));
+          cachePatch.completedIds = nextCompleted;
         }
         if (!annRes.error && Array.isArray(annRes.data)) {
           setAnnouncements(annRes.data);
+          cachePatch.announcements = annRes.data;
         }
         if (!reqRes.error && Array.isArray(reqRes.data)) {
           setHwRequests(reqRes.data);
+          cachePatch.hwRequests = reqRes.data;
+        }
+        if (Object.keys(cachePatch).length > 0) {
+          writeBootstrapCache(userId, cachePatch);
         }
       } finally {
         setScheduleLoaded(true);
@@ -398,16 +434,39 @@ export default function App() {
       const u = session?.user || null;
       setUser(u);
       if (u) {
-        const prof = await loadMyProfile(u);
-        await Promise.all([loadScheduleData(u.id), loadMembersData(prof), loadBugsData()]);
+        const cached = readBootstrapCache(u.id);
+        if (cached) {
+          if (cached.profile) setProfile(cached.profile);
+          if (Array.isArray(cached.lessons)) {
+            setLessons(cached.lessons);
+            if (cached.lessons.length > 0) {
+              setScheduleLoaded(true);
+              if (!dayPickedExplicitRef.current) {
+                setSelectedDay(getSmartDefaultDay(cached.lessons, computeLessonTimes(bellConfig)));
+              }
+            }
+          }
+          if (Array.isArray(cached.announcements)) setAnnouncements(cached.announcements);
+          if (Array.isArray(cached.completedIds)) setCompletedIds(new Set(cached.completedIds));
+          if (Array.isArray(cached.hwRequests)) setHwRequests(cached.hwRequests);
+          setAuthReady(true);
+        }
+
+        const [prof] = await Promise.all([loadMyProfile(u), loadScheduleData(u.id)]);
+        if (!active) return;
+        if (!cached) setAuthReady(true);
+
+        loadMembersData(prof || cached?.profile || null);
+        loadBugsData();
         recordAppVisit(u.id);
         getPushStatus().then(st => {
           if (st.supported && st.permission === 'granted' && st.subscribed) {
             subscribeDeviceToPush(u.id).catch(() => {});
           }
         });
+      } else if (active) {
+        setAuthReady(true);
       }
-      if (active) setAuthReady(true);
     });
 
     const { data: sub } = supabase.auth.onAuthStateChange(async (event, session) => {
@@ -418,8 +477,11 @@ export default function App() {
       const nextUser = session?.user || null;
       setUser(nextUser);
       if (nextUser && (event === 'SIGNED_IN' || event === 'USER_UPDATED')) {
-        const prof = await loadMyProfile(nextUser);
-        await Promise.all([loadScheduleData(nextUser.id), loadMembersData(prof), loadBugsData()]);
+        const [prof] = await Promise.all([loadMyProfile(nextUser), loadScheduleData(nextUser.id)]);
+        if (!active) return;
+        setAuthReady(true);
+        loadMembersData(prof);
+        loadBugsData();
         recordAppVisit(nextUser.id);
       } else if (!nextUser) {
         setProfile(null);
@@ -428,8 +490,10 @@ export default function App() {
         setAnnouncements([]);
         setMembers([]);
         setBugs([]);
+        setAuthReady(true);
+      } else {
+        setAuthReady(true);
       }
-      setAuthReady(true);
     });
 
     return () => {
@@ -556,7 +620,15 @@ export default function App() {
     <>
       <div className="app-shell">
         {!user ? (
-          <AuthPage onShowToast={showToast} />
+          <Suspense
+            fallback={
+              <div className="page" style={{ display: 'flex', justifyContent: 'center', paddingTop: 80 }}>
+                <div className="spinner" />
+              </div>
+            }
+          >
+            <AuthPage onShowToast={showToast} />
+          </Suspense>
         ) : (
           <>
             {effectiveTab === 'schedule' && (
@@ -573,6 +645,7 @@ export default function App() {
                     const next = new Set(prev);
                     if (completed) next.add(lessonId);
                     else next.delete(lessonId);
+                    writeBootstrapCache(user.id, { completedIds: [...next] });
                     return next;
                   })
                 }
@@ -591,7 +664,14 @@ export default function App() {
               />
             )}
 
-            {effectiveTab === 'members' && (
+            <Suspense
+              fallback={
+                <div className="page" style={{ display: 'flex', justifyContent: 'center', paddingTop: 80 }}>
+                  <div className="spinner" />
+                </div>
+              }
+            >
+              {effectiveTab === 'members' && (
               <MembersPage
                 currentUser={user}
                 currentProfile={effectiveProfile}
@@ -660,6 +740,7 @@ export default function App() {
                 onOpenLightbox={openLightbox}
               />
             )}
+            </Suspense>
           </>
         )}
       </div>
@@ -713,22 +794,30 @@ export default function App() {
         </div>
       </BottomSheet>
 
-      <OnboardingOverlay
-        open={Boolean(user && onboardingOpen)}
-        userId={user?.id}
-        onClose={() => {
-          setOnboardingOpen(false);
-          getPushStatus().then(setPushState);
-        }}
-        onShowToast={showToast}
-      />
+      {Boolean(user && onboardingOpen) && (
+        <Suspense fallback={null}>
+          <OnboardingOverlay
+            open={true}
+            userId={user?.id}
+            onClose={() => {
+              setOnboardingOpen(false);
+              getPushStatus().then(setPushState);
+            }}
+            onShowToast={showToast}
+          />
+        </Suspense>
+      )}
       <Toast message={toastMsg} />
-      <Lightbox
-        images={lightboxState.images}
-        index={lightboxState.index}
-        onChangeIndex={index => setLightboxState(prev => ({ ...prev, index }))}
-        onClose={() => setLightboxState({ images: [], index: 0 })}
-      />
+      {lightboxState.images.length > 0 && (
+        <Suspense fallback={null}>
+          <Lightbox
+            images={lightboxState.images}
+            index={lightboxState.index}
+            onChangeIndex={index => setLightboxState(prev => ({ ...prev, index }))}
+            onClose={() => setLightboxState({ images: [], index: 0 })}
+          />
+        </Suspense>
+      )}
     </>
   );
 }
