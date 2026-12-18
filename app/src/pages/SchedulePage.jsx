@@ -1093,7 +1093,7 @@ export default function SchedulePage({
       <div key={dayId} className={`days-pane ${isActivePane ? '' : 'is-inactive'}`}>
         {paneAnnouncements.length > 0 && (
           <div
-            key={isActivePane ? `ann-${dayId}-${enterAnimKey}` : `ann-${dayId}`}
+            key={`ann-${dayId}-${enterAnimKey}`}
             className={`ann-banner ${isActivePane && animateEnter ? 'page-refresh-anim' : ''}`}
           >
             {paneAnnouncements.map(ann => (
@@ -1132,7 +1132,7 @@ export default function SchedulePage({
           </div>
         ) : paneLessons.length === 0 ? (
           <div
-            key={isActivePane ? `empty-${dayId}-${enterAnimKey}` : `empty-${dayId}`}
+            key={`empty-${dayId}-${enterAnimKey}`}
             className={`empty-state ${isActivePane && animateEnter ? 'page-refresh-anim' : ''}`}
           >
             На {paneDayInfo.full.toLowerCase()} уроки пока не добавлены.
@@ -1140,7 +1140,7 @@ export default function SchedulePage({
           </div>
         ) : (
           <div
-            key={isActivePane ? `list-${dayId}-${enterAnimKey}` : `list-${dayId}`}
+            key={`list-${dayId}-${enterAnimKey}`}
             className="lesson-list"
             ref={isActivePane ? activeListRef : undefined}
           >

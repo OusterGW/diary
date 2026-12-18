@@ -372,15 +372,17 @@ body.sheet-open {
   flex-shrink: 0;
   overflow: hidden;
   max-width: 0;
+  max-height: 0;
   opacity: 0;
   transform: scale(0.75);
   margin: 0;
   pointer-events: none;
-  transition: max-width 0.3s var(--ease-ios), opacity 0.22s ease, transform 0.3s var(--ease-ios), margin 0.3s var(--ease-ios);
+  transition: max-width 0.3s var(--ease-ios), max-height 0.3s var(--ease-ios), opacity 0.22s ease, transform 0.3s var(--ease-ios), margin 0.3s var(--ease-ios);
 }
 
 .inline-expand.is-open {
   max-width: 44px;
+  max-height: 44px;
   opacity: 1;
   transform: scale(1);
   pointer-events: auto;
@@ -732,7 +734,7 @@ body.sheet-open {
 
 .drag-handle {
   width: 32px;
-  height: 36px;
+  height: 28px;
   display: flex;
   align-items: center;
   justify-content: center;
