@@ -45,6 +45,17 @@ import {
 } from '../services/push';
 
 let initialLessonsAnimated = false;
+const SILENT_STORAGE_KEY = 'diary_silent_mode';
+
+function getLessonExam(lesson) {
+  if (!Array.isArray(lesson?.attachments)) return null;
+  return lesson.attachments.find(a => a && a.type === 'exam') || null;
+}
+
+function getLessonFiles(lesson) {
+  if (!Array.isArray(lesson?.attachments)) return [];
+  return lesson.attachments.filter(a => a && a.type !== 'exam');
+}
 
 function renderLinkedText(text) {
   const str = String(text || '');
@@ -91,6 +102,7 @@ export default function SchedulePage({
   const [refreshing, setRefreshing] = useState(false);
   const [detailLesson, setDetailLesson] = useState(null);
   const [animateEnter, setAnimateEnter] = useState(!initialLessonsAnimated);
+  const [enterAnimKey, setEnterAnimKey] = useState(0);
 
   // Lesson Editor state
   const [editorOpen, setEditorOpen] = useState(false);
@@ -99,8 +111,23 @@ export default function SchedulePage({
   const [edNum, setEdNum] = useState(1);
   const [edSubject, setEdSubject] = useState('');
   const [edHw, setEdHw] = useState('');
+  const [edIsExam, setEdIsExam] = useState(false);
+  const [edExamNote, setEdExamNote] = useState('');
   const [edCancelled, setEdCancelled] = useState(false);
-  const [edSilent, setEdSilent] = useState(false);
+  const [silentMode, setSilentMode] = useState(() => {
+    try {
+      return localStorage.getItem(SILENT_STORAGE_KEY) === '1';
+    } catch (e) {
+      return false;
+    }
+  });
+  const updateSilentMode = next => {
+    const val = Boolean(next);
+    setSilentMode(val);
+    try {
+      localStorage.setItem(SILENT_STORAGE_KEY, val ? '1' : '0');
+    } catch (e) {}
+  };
   const [edPhotos, setEdPhotos] = useState([]); // saved URLs
   const [pendingPhotos, setPendingPhotos] = useState([]); // { file, preview }
   const [edAttachments, setEdAttachments] = useState([]);
@@ -172,11 +199,16 @@ export default function SchedulePage({
   }, []);
 
   useEffect(() => {
-    if (!scheduleLoaded || lessons.length === 0 || !animateEnter) return;
-    initialLessonsAnimated = true;
+    if (!scheduleLoaded || !animateEnter) return;
+    if (lessons.length > 0) initialLessonsAnimated = true;
     const t = setTimeout(() => setAnimateEnter(false), 650);
     return () => clearTimeout(t);
-  }, [scheduleLoaded, lessons.length, animateEnter]);
+  }, [scheduleLoaded, lessons.length, animateEnter, enterAnimKey]);
+
+  const triggerEnterAnim = () => {
+    setEnterAnimKey(k => k + 1);
+    setAnimateEnter(true);
+  };
 
   const nowDate = useMemo(() => new Date(nowTick), [nowTick]);
   const dayInfo = DAYS.find(d => d.id === selectedDay) || DAYS[0];
@@ -385,14 +417,16 @@ export default function SchedulePage({
     setPendingPhotos([]);
     setEditingLesson(lesson);
     const win = lesson ? isWindowLesson(lesson) : false;
+    const exam = lesson && !win ? getLessonExam(lesson) : null;
     setEdType(win ? 'window' : 'lesson');
     setEdNum(lesson ? lesson.lesson_number : baseDayLessons.length + 1);
     setEdSubject(lesson && !win ? lesson.subject || '' : '');
     setEdHw(lesson ? lesson.homework || '' : '');
+    setEdIsExam(Boolean(exam));
+    setEdExamNote(exam?.label && exam.label !== 'Контрольная' ? exam.label : '');
     setEdCancelled(Boolean(lesson?.is_cancelled));
-    setEdSilent(false);
     setEdPhotos(Array.isArray(lesson?.photo_urls) ? [...lesson.photo_urls] : []);
-    setEdAttachments(Array.isArray(lesson?.attachments) ? [...lesson.attachments] : []);
+    setEdAttachments(getLessonFiles(lesson));
     setEdMsg('');
     setDetailLesson(null);
     setEditorOpen(true);
@@ -539,6 +573,10 @@ export default function SchedulePage({
           (editingLesson && editingLesson.subject === cleanSubj ? editingLesson.teacher : '') ||
           '';
 
+        const finalAttachments = edIsExam
+          ? [{ type: 'exam', label: edExamNote.trim() || 'Контрольная' }, ...edAttachments]
+          : edAttachments;
+
         payload = {
           day_of_week: dayOfWeek,
           lesson_number: numVal,
@@ -548,7 +586,7 @@ export default function SchedulePage({
           homework: edHw.trim(),
           is_cancelled: Boolean(edCancelled),
           photo_urls: uploadedUrls,
-          attachments: edAttachments
+          attachments: finalAttachments
         };
       } catch (err) {
         setEdMsg(err?.message || 'Не удалось загрузить фотографии');
@@ -565,14 +603,14 @@ export default function SchedulePage({
     try {
       const prevHw = String(editingLesson?.homework || '').trim();
       const prevPhotos = editingLesson?.photo_urls || [];
-      const prevAttach = Array.isArray(editingLesson?.attachments) ? editingLesson.attachments : [];
+      const prevAttach = getLessonFiles(editingLesson);
       const hadHwBefore = Boolean(prevHw || prevPhotos.length || prevAttach.length);
 
       const hwChanged =
         payload.homework !== prevHw ||
         JSON.stringify(payload.photo_urls) !== JSON.stringify(prevPhotos) ||
-        JSON.stringify(payload.attachments) !== JSON.stringify(prevAttach);
-      const hasNewContent = !isWindowLesson(payload) && Boolean(payload.homework || payload.photo_urls.length || payload.attachments.length);
+        JSON.stringify(edAttachments) !== JSON.stringify(prevAttach);
+      const hasNewContent = !isWindowLesson(payload) && Boolean(payload.homework || payload.photo_urls.length || edAttachments.length);
       const cancelChanged = Boolean(editingLesson?.is_cancelled) !== Boolean(payload.is_cancelled);
 
       let savedId = editingLesson?.id || null;
@@ -593,7 +631,7 @@ export default function SchedulePage({
         onShowToast('Окно сохранено');
       } else if (savedId) {
         if (hasNewContent && hwChanged) {
-          if (edSilent) {
+          if (silentMode) {
             onShowToast('ДЗ сохранено бесшумно');
           } else {
             onShowToast('Сохранено');
@@ -602,7 +640,7 @@ export default function SchedulePage({
         } else {
           onShowToast('Сохранено');
         }
-        if (cancelChanged && !edSilent) {
+        if (cancelChanged && !silentMode) {
           triggerLessonCancelPush(savedId);
         }
       }
@@ -748,11 +786,11 @@ export default function SchedulePage({
           .single();
         if (error) throw error;
         annId = data?.id || null;
-        if (annId) triggerAnnouncementPush(annId);
+        if (annId && !silentMode) triggerAnnouncementPush(annId);
       }
       logAppActivity(currentUser?.id, 'save_announcement', payload.subject || payload.body.slice(0, 60));
       setAnnEditorOpen(false);
-      onShowToast('Объявление сохранено');
+      onShowToast(!editingAnn?.id && silentMode ? 'Объявление сохранено бесшумно' : 'Объявление сохранено');
       await onReloadAll();
     } catch (err) {
       onShowToast('Ошибка: ' + err.message);
@@ -779,11 +817,13 @@ export default function SchedulePage({
     const shareDate = formatDayDateRu(getDateForWeekday(lesson.day_of_week));
     const dateLine = [shareDay, shareDate].filter(Boolean).join(', ');
     const photoUrls = Array.isArray(lesson.photo_urls) ? lesson.photo_urls.filter(Boolean) : [];
-    const attach = Array.isArray(lesson.attachments) ? lesson.attachments : [];
+    const exam = getLessonExam(lesson);
+    const attach = getLessonFiles(lesson);
 
     const buildText = includePhotoUrls => {
       let txt = `📚 ${lesson.subject || 'Урок'}`;
       if (dateLine) txt += `\n📅 ${dateLine}`;
+      if (exam) txt += `\n📝 ${exam.label && exam.label !== 'Контрольная' ? `Контрольная: ${exam.label}` : 'Контрольная'}`;
       if (lesson.is_cancelled) txt += '\n⚠️ Урок отменён';
       const hw = String(lesson.homework || '').trim();
       txt += hw ? `\nДЗ: ${hw}` : '\nДЗ: не задано';
@@ -1052,7 +1092,10 @@ export default function SchedulePage({
     return (
       <div key={dayId} className={`days-pane ${isActivePane ? '' : 'is-inactive'}`}>
         {paneAnnouncements.length > 0 && (
-          <div className="ann-banner">
+          <div
+            key={isActivePane ? `ann-${dayId}-${enterAnimKey}` : `ann-${dayId}`}
+            className={`ann-banner ${isActivePane && animateEnter ? 'page-refresh-anim' : ''}`}
+          >
             {paneAnnouncements.map(ann => (
               <div key={ann.id} className="ann-row">
                 <div className="ann-content">
@@ -1063,10 +1106,18 @@ export default function SchedulePage({
                   </div>
                   <div className="ann-text">{renderLinkedText(ann.body)}</div>
                 </div>
-                {isActivePane && isAdmin && editMode && (
-                  <button type="button" className="sheet-circle-btn" onClick={() => openAnnEditor(ann)} aria-label="Редактировать объявление">
-                    <Edit3 size={14} />
-                  </button>
+                {isActivePane && isAdmin && (
+                  <div className={`inline-expand gap-left ${editMode ? 'is-open' : ''}`}>
+                    <button
+                      type="button"
+                      className="sheet-circle-btn"
+                      tabIndex={editMode ? 0 : -1}
+                      onClick={() => openAnnEditor(ann)}
+                      aria-label="Редактировать объявление"
+                    >
+                      <Edit3 size={14} />
+                    </button>
+                  </div>
                 )}
               </div>
             ))}
@@ -1080,17 +1131,25 @@ export default function SchedulePage({
             ))}
           </div>
         ) : paneLessons.length === 0 ? (
-          <div className="empty-state">
+          <div
+            key={isActivePane ? `empty-${dayId}-${enterAnimKey}` : `empty-${dayId}`}
+            className={`empty-state ${isActivePane && animateEnter ? 'page-refresh-anim' : ''}`}
+          >
             На {paneDayInfo.full.toLowerCase()} уроки пока не добавлены.
             {isAdmin && !editMode && ' Нажмите «Править», чтобы заполнить день.'}
           </div>
         ) : (
-          <div className="lesson-list" ref={isActivePane ? activeListRef : undefined}>
+          <div
+            key={isActivePane ? `list-${dayId}-${enterAnimKey}` : `list-${dayId}`}
+            className="lesson-list"
+            ref={isActivePane ? activeListRef : undefined}
+          >
             {paneLessons.map((l, idx) => {
               const win = isWindowLesson(l);
+              const exam = !win ? getLessonExam(l) : null;
               const done = !win && completedIds.has(l.id);
               const photos = Array.isArray(l.photo_urls) ? l.photo_urls : [];
-              const attach = Array.isArray(l.attachments) ? l.attachments : [];
+              const attach = getLessonFiles(l);
               const timeLabel = lessonTimes[l.lesson_number] || l.lesson_time || '';
               const liveInfo = getCurrentLessonLiveInfo(l, lessonTimes, nowDate);
               const nextBreak = !liveInfo && paneBreakInfo?.lessonId === l.id ? paneBreakInfo : null;
@@ -1125,6 +1184,7 @@ export default function SchedulePage({
                     'lesson-card',
                     isEntering ? 'is-entering' : '',
                     win ? 'is-window' : '',
+                    exam ? 'is-exam' : '',
                     liveInfo ? 'is-live' : '',
                     l.is_cancelled ? 'is-cancelled' : '',
                     done ? 'is-done' : '',
@@ -1142,15 +1202,21 @@ export default function SchedulePage({
                     }
                   }}
                 >
-                  {!win && !editMode && (
-                    <button
-                      type="button"
-                      className={`check-circle ${done ? 'checked' : ''}`}
-                      onClick={e => toggleDone(e, l)}
-                      aria-label={done ? 'Снять отметку' : 'Отметить выполненным'}
-                    >
-                      {done && <Check size={14} strokeWidth={3} />}
-                    </button>
+                  {!win && (
+                    <div className={`inline-expand gap-right ${!editMode ? 'is-open' : ''}`}>
+                      <button
+                        type="button"
+                        className={`check-circle ${done ? 'checked' : ''}`}
+                        tabIndex={editMode ? -1 : 0}
+                        onClick={e => {
+                          if (editMode) return;
+                          toggleDone(e, l);
+                        }}
+                        aria-label={done ? 'Снять отметку' : 'Отметить выполненным'}
+                      >
+                        {done && <Check size={14} strokeWidth={3} />}
+                      </button>
+                    </div>
                   )}
 
                   <div className="lesson-num">{l.lesson_number}</div>
@@ -1158,7 +1224,16 @@ export default function SchedulePage({
                   <div className="lesson-main">
                     <div className="lesson-top-row">
                       <span className="lesson-subject">{win ? 'Нет урока' : l.subject}</span>
-                      {l.is_cancelled && <span className="badge red">Отменён</span>}
+                      {(exam || l.is_cancelled) && (
+                        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                          {exam && (
+                            <span className="badge orange">
+                              {exam.label && exam.label !== 'Контрольная' ? `Контрольная · ${exam.label}` : 'Контрольная'}
+                            </span>
+                          )}
+                          {l.is_cancelled && <span className="badge red">Отменён</span>}
+                        </div>
+                      )}
                     </div>
 
                     {!win && (timeLabel || liveInfo || nextBreak) && (
@@ -1213,14 +1288,18 @@ export default function SchedulePage({
                     )}
                   </div>
 
-                  {isActivePane && editMode && isAdmin && (
-                    <div
-                      className="drag-handle"
-                      onPointerDown={e => startDragLesson(e, l.id)}
-                      onClick={e => e.stopPropagation()}
-                      aria-label="Перетащить урок"
-                    >
-                      <GripVertical size={18} />
+                  {isActivePane && isAdmin && (
+                    <div className={`inline-expand gap-left ${editMode ? 'is-open' : ''}`}>
+                      <div
+                        className="drag-handle"
+                        onPointerDown={e => {
+                          if (editMode) startDragLesson(e, l.id);
+                        }}
+                        onClick={e => e.stopPropagation()}
+                        aria-label="Перетащить урок"
+                      >
+                        <GripVertical size={18} />
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1242,6 +1321,7 @@ export default function SchedulePage({
     setRefreshing(true);
     try {
       await Promise.all([onReloadAll?.(), new Promise(r => setTimeout(r, 450))]);
+      triggerEnterAnim();
     } finally {
       setRefreshing(false);
     }
@@ -1295,7 +1375,12 @@ export default function SchedulePage({
             role="tab"
             aria-selected={d.id === barSelectedDay}
             className={`days-bar-btn ${d.id === barSelectedDay ? 'active' : ''}`}
-            onClick={() => onSelectDay(d.id)}
+            onClick={() => {
+              if (d.id !== selectedDay) {
+                onSelectDay(d.id);
+                triggerEnterAnim();
+              }
+            }}
           >
             {d.short}
           </button>
@@ -1303,75 +1388,83 @@ export default function SchedulePage({
       </div>
 
       {/* Day-level Request Homework button or active request status */}
-      {!editMode && (
-        myActiveDayReq ? (
-          <div
-            className="ios-group"
-            style={{
-              marginBottom: 12,
-              padding: '8px 12px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 10
-            }}
-          >
-            <div className="row" style={{ gap: 8, minWidth: 0 }}>
-              <span className={`badge ${myActiveDayReq.status === 'in_progress' ? 'blue' : 'orange'}`}>
-                {myActiveDayReq.status === 'in_progress' ? 'В работе' : 'Ожидает'}
-              </span>
-              <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                Запрос ДЗ отправлен
-              </span>
+      <div className={`expand-wrap has-mb ${!editMode ? 'is-open' : ''}`}>
+        <div className="expand-inner">
+          {myActiveDayReq ? (
+            <div
+              className="ios-group"
+              style={{
+                marginBottom: 0,
+                padding: '8px 12px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10
+              }}
+            >
+              <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                <span className={`badge ${myActiveDayReq.status === 'in_progress' ? 'blue' : 'orange'}`}>
+                  {myActiveDayReq.status === 'in_progress' ? 'В работе' : 'Ожидает'}
+                </span>
+                <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  Запрос ДЗ отправлен
+                </span>
+              </div>
+              {myActiveDayReq.status === 'pending' && (
+                <button
+                  type="button"
+                  className="btn sm danger-soft"
+                  disabled={cancellingReq}
+                  tabIndex={editMode ? -1 : 0}
+                  onClick={() => cancelMyHwRequest(myActiveDayReq.id)}
+                >
+                  Отменить
+                </button>
+              )}
             </div>
-            {myActiveDayReq.status === 'pending' && (
-              <button
-                type="button"
-                className="btn sm danger-soft"
-                disabled={cancellingReq}
-                onClick={() => cancelMyHwRequest(myActiveDayReq.id)}
-              >
-                Отменить
-              </button>
-            )}
-          </div>
-        ) : (
-          <button
-            type="button"
-            className="btn sm soft"
-            style={{ width: '100%', marginBottom: 12 }}
-            onClick={() =>
-              setReqTargetLesson({
-                day_of_week: selectedDay,
-                subject: dayInfo.full
-              })
-            }
-          >
-            <Send size={15} />
-            <span>Запросить ДЗ</span>
-          </button>
-        )
-      )}
+          ) : (
+            <button
+              type="button"
+              className="btn sm soft"
+              style={{ width: '100%' }}
+              tabIndex={editMode ? -1 : 0}
+              onClick={() =>
+                setReqTargetLesson({
+                  day_of_week: selectedDay,
+                  subject: dayInfo.full
+                })
+              }
+            >
+              <Send size={15} />
+              <span>Запросить ДЗ</span>
+            </button>
+          )}
+        </div>
+      </div>
 
       {/* In-context Admin Edit Toolbar */}
-      {isAdmin && editMode && (
-        <div className="edit-toolbar">
-          <button type="button" className="btn sm" onClick={() => openEditor(null)}>
-            <Plus size={15} />
-            <span>Урок</span>
-          </button>
-          <button type="button" className="btn sm soft" onClick={() => openAnnEditor(null)}>
-            <Megaphone size={15} />
-            <span>Объявление</span>
-          </button>
-          <button type="button" className="btn sm soft" onClick={openBaseSchedule}>
-            <Sparkles size={15} />
-            <span>Основное</span>
-          </button>
-          <button type="button" className="btn sm danger-soft" onClick={() => setConfirmClearOpen(true)}>
-            <Trash2 size={15} />
-            <span>Очистить ДЗ</span>
-          </button>
+      {isAdmin && (
+        <div className={`expand-wrap has-mb ${editMode ? 'is-open' : ''}`}>
+          <div className="expand-inner">
+            <div className="edit-toolbar">
+              <button type="button" className="btn sm" tabIndex={editMode ? 0 : -1} onClick={() => openEditor(null)}>
+                <Plus size={15} />
+                <span>Урок</span>
+              </button>
+              <button type="button" className="btn sm soft" tabIndex={editMode ? 0 : -1} onClick={() => openAnnEditor(null)}>
+                <Megaphone size={15} />
+                <span>Объявление</span>
+              </button>
+              <button type="button" className="btn sm soft" tabIndex={editMode ? 0 : -1} onClick={openBaseSchedule}>
+                <Sparkles size={15} />
+                <span>Основное</span>
+              </button>
+              <button type="button" className="btn sm danger-soft" tabIndex={editMode ? 0 : -1} onClick={() => setConfirmClearOpen(true)}>
+                <Trash2 size={15} />
+                <span>Очистить ДЗ</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -1405,6 +1498,8 @@ export default function SchedulePage({
       >
         {detailLesson && (() => {
           const detailLive = getCurrentLessonLiveInfo(detailLesson, lessonTimes, nowDate);
+          const detailExam = getLessonExam(detailLesson);
+          const detailFiles = getLessonFiles(detailLesson);
           return (
           <div className="stack">
             <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
@@ -1412,6 +1507,13 @@ export default function SchedulePage({
                 {dayInfo.full}{dayDateStr ? `, ${dayDateStr}` : ''} · {lessonTimes[detailLesson.lesson_number] || detailLesson.lesson_time || '—'}
               </span>
               {detailLive && <span className="live-pill">До конца {detailLive.remainingMin} мин</span>}
+              {detailExam && (
+                <span className="badge orange">
+                  {detailExam.label && detailExam.label !== 'Контрольная'
+                    ? `Контрольная · ${detailExam.label}`
+                    : 'Контрольная'}
+                </span>
+              )}
               {detailLesson.teacher && <span className="badge gray">{detailLesson.teacher}</span>}
               {detailLesson.is_cancelled && <span className="badge red">Урока не будет</span>}
             </div>
@@ -1446,9 +1548,9 @@ export default function SchedulePage({
               </div>
             )}
 
-            {Array.isArray(detailLesson.attachments) && detailLesson.attachments.length > 0 && (
+            {detailFiles.length > 0 && (
               <div className="attach-list">
-                {detailLesson.attachments.map((att, idx) => (
+                {detailFiles.map((att, idx) => (
                   <a
                     key={idx}
                     href={att.url}
@@ -1588,16 +1690,37 @@ export default function SchedulePage({
               </div>
 
               <div className="ios-group" style={{ marginBottom: 0 }}>
+                <div className="ios-row" onClick={() => setEdIsExam(v => !v)}>
+                  <div className="ios-row-text">
+                    <div className="ios-row-title">Контрольная</div>
+                    <div className="ios-row-sub">Выделить урок оранжевой меткой</div>
+                  </div>
+                  <IosSwitch checked={edIsExam} onChange={setEdIsExam} label="Контрольная" />
+                </div>
                 <div className="ios-row" onClick={() => setEdCancelled(v => !v)}>
                   <span className="ios-row-title">Урока не будет (отменён)</span>
                   <IosSwitch checked={edCancelled} onChange={setEdCancelled} label="Урока не будет" />
                 </div>
-                <div className="ios-row" onClick={() => setEdSilent(v => !v)}>
+                <div className="ios-row" onClick={() => updateSilentMode(!silentMode)}>
                   <div className="ios-row-text">
                     <div className="ios-row-title">Бесшумно</div>
-                    <div className="ios-row-sub">Не отправлять push-уведомление</div>
+                    <div className="ios-row-sub">Не отправлять push-уведомление (сохраняется)</div>
                   </div>
-                  <IosSwitch checked={edSilent} onChange={setEdSilent} label="Бесшумно" />
+                  <IosSwitch checked={silentMode} onChange={updateSilentMode} label="Бесшумно" />
+                </div>
+              </div>
+              <div className={`expand-wrap ${edIsExam ? 'is-open' : ''}`}>
+                <div className="expand-inner">
+                  <div className="field" style={{ paddingTop: 2 }}>
+                    <label>Тема контрольной (необязательно)</label>
+                    <input
+                      className="input"
+                      type="text"
+                      value={edExamNote}
+                      onChange={e => setEdExamNote(e.target.value)}
+                      placeholder="Например: Квадратные уравнения"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -1833,6 +1956,15 @@ export default function SchedulePage({
               onChange={e => setAnnBody(e.target.value)}
               placeholder="Например: Не забудьте принести циркуль..."
             />
+          </div>
+          <div className="ios-group" style={{ marginBottom: 0 }}>
+            <div className="ios-row" onClick={() => updateSilentMode(!silentMode)}>
+              <div className="ios-row-text">
+                <div className="ios-row-title">Бесшумно</div>
+                <div className="ios-row-sub">Не отправлять push-уведомление (сохраняется)</div>
+              </div>
+              <IosSwitch checked={silentMode} onChange={updateSilentMode} label="Бесшумно" />
+            </div>
           </div>
         </div>
       </BottomSheet>

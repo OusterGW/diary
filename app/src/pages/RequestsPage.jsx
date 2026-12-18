@@ -11,6 +11,7 @@ export default function RequestsPage({
   onShowToast
 }) {
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
   const isAdmin = currentProfile?.role === 'admin' || currentProfile?.role === 'super_admin';
   const pendingCount = hwRequests.filter(r => r.status === 'pending').length;
 
@@ -19,6 +20,7 @@ export default function RequestsPage({
     setRefreshing(true);
     try {
       await Promise.all([onReloadAll?.(), new Promise(r => setTimeout(r, 450))]);
+      setRefreshKey(k => k + 1);
     } finally {
       setRefreshing(false);
     }
@@ -38,14 +40,16 @@ export default function RequestsPage({
         </div>
       </div>
 
-      <HwRequestsList
-        hwRequests={hwRequests}
-        members={members}
-        currentUser={currentUser}
-        isAdmin={isAdmin}
-        onReloadAll={onReloadAll}
-        onShowToast={onShowToast}
-      />
+      <div key={refreshKey} className={refreshKey > 0 ? 'page-refresh-anim' : undefined}>
+        <HwRequestsList
+          hwRequests={hwRequests}
+          members={members}
+          currentUser={currentUser}
+          isAdmin={isAdmin}
+          onReloadAll={onReloadAll}
+          onShowToast={onShowToast}
+        />
+      </div>
     </div>
   );
 }

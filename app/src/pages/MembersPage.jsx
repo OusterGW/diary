@@ -1,10 +1,96 @@
 import React, { useEffect, useState } from 'react';
-import { Camera, Crop, MoreHorizontal, RefreshCw, ShieldCheck, ShieldOff, Trash2, UserCog } from 'lucide-react';
+import { Camera, Crop, MoreHorizontal, RefreshCw, Search, ShieldCheck, ShieldOff, Trash2, UserCog, X } from 'lucide-react';
 import Avatar from '../components/Avatar';
 import BottomSheet from '../components/BottomSheet';
 import ImageCropModal from '../components/ImageCropModal';
 import { AVATAR_COLORS, pickAvatarColor, safeFullName, saveLocalAvatarColor, supabase } from '../lib/supabase';
 import { triggerRoleChangedPush } from '../services/push';
+
+const AVATAR_TINT_CACHE_KEY = 'diary_avatar_tint_cache_v1';
+const avatarColorCache = new Map();
+try {
+  const saved = JSON.parse(localStorage.getItem(AVATAR_TINT_CACHE_KEY) || '{}');
+  if (saved && typeof saved === 'object') {
+    for (const [k, v] of Object.entries(saved)) {
+      if (typeof v === 'string') avatarColorCache.set(k, v);
+    }
+  }
+} catch (e) {}
+
+function persistAvatarTintCache() {
+  try {
+    const entries = Array.from(avatarColorCache.entries()).slice(-80);
+    localStorage.setItem(AVATAR_TINT_CACHE_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch (e) {}
+}
+
+function extractAvatarDominantColor(url) {
+  if (!url) return Promise.resolve(null);
+  if (avatarColorCache.has(url)) return Promise.resolve(avatarColorCache.get(url));
+
+  return new Promise(resolve => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const size = 16;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return resolve(null);
+        ctx.drawImage(img, 0, 0, size, size);
+        const { data } = ctx.getImageData(0, 0, size, size);
+
+        let sumR = 0;
+        let sumG = 0;
+        let sumB = 0;
+        let totalW = 0;
+
+        for (let i = 0; i < data.length; i += 4) {
+          const r = data[i];
+          const g = data[i + 1];
+          const b = data[i + 2];
+          const a = data[i + 3];
+          if (a < 80) continue;
+
+          const max = Math.max(r, g, b);
+          const min = Math.min(r, g, b);
+          const sat = max > 0 ? (max - min) / max : 0;
+          const lum = (r + g + b) / 3;
+          const w = (0.25 + sat * 2.2) * (lum > 20 && lum < 245 ? 1 : 0.25);
+
+          sumR += r * w;
+          sumG += g * w;
+          sumB += b * w;
+          totalW += w;
+        }
+
+        if (!totalW) return resolve(null);
+        let r = sumR / totalW;
+        let g = sumG / totalW;
+        let b = sumB / totalW;
+
+        const peak = Math.max(r, g, b);
+        if (peak > 0 && peak < 110) {
+          const boost = 110 / peak;
+          r = Math.min(255, r * boost);
+          g = Math.min(255, g * boost);
+          b = Math.min(255, b * boost);
+        }
+
+        const color = `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`;
+        avatarColorCache.set(url, color);
+        persistAvatarTintCache();
+        resolve(color);
+      } catch (e) {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+}
 
 export default function MembersPage({
   currentUser,
@@ -24,9 +110,31 @@ export default function MembersPage({
   const [cropFileSrc, setCropFileSrc] = useState(null);
   const [saving, setSaving] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [query, setQuery] = useState('');
+  const [photoTints, setPhotoTints] = useState(() => Object.fromEntries(avatarColorCache));
 
   const isSuperAdmin = currentProfile?.role === 'super_admin';
   const isAdmin = currentProfile?.role === 'admin' || isSuperAdmin;
+
+  useEffect(() => {
+    const urls = [...new Set(members.map(m => m.avatar_url).filter(Boolean))].filter(url => !photoTints[url]);
+    if (!urls.length) return;
+    let active = true;
+    Promise.all(urls.map(async url => [url, await extractAvatarDominantColor(url)])).then(pairs => {
+      if (!active) return;
+      const next = {};
+      for (const [url, col] of pairs) {
+        if (col) next[url] = col;
+      }
+      if (Object.keys(next).length > 0) {
+        setPhotoTints(prev => ({ ...prev, ...next }));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [members]);
 
   useEffect(() => {
     if (!openMenuId) return;
@@ -45,6 +153,14 @@ export default function MembersPage({
     if (diff !== 0) return diff;
     return safeFullName(a).localeCompare(safeFullName(b), 'ru');
   });
+
+  const adminCount = sorted.filter(u => u.role === 'super_admin' || u.role === 'admin').length;
+  const normQuery = query.trim().toLowerCase();
+  const filtered = normQuery
+    ? sorted.filter(u => safeFullName(u).toLowerCase().includes(normQuery))
+    : sorted;
+  const adminMembers = filtered.filter(u => u.role === 'super_admin' || u.role === 'admin');
+  const studentMembers = filtered.filter(u => u.role !== 'super_admin' && u.role !== 'admin');
 
   const handleToggleAdmin = async member => {
     setOpenMenuId(null);
@@ -172,16 +288,115 @@ export default function MembersPage({
     setRefreshing(true);
     try {
       await Promise.all([onReloadMembers?.(), new Promise(r => setTimeout(r, 450))]);
+      setRefreshKey(k => k + 1);
     } finally {
       setRefreshing(false);
     }
   };
 
+  const renderMemberGrid = (list, offsetIdx = 0) => (
+    <div key={`${refreshKey}-${offsetIdx}`} className="members-grid">
+      {list.map((u, idx) => {
+        const isMe = u.id === currentUser?.id;
+        const canToggleRole = isSuperAdmin && !isMe && u.role !== 'super_admin';
+        const canEditUser = isAdmin && !isMe && (isSuperAdmin || u.role === 'user');
+        const hasActions = isMe || canToggleRole || canEditUser;
+        const isUnconfirmed = isAdmin && unconfirmedIds?.has(u.id);
+        const name = safeFullName(u);
+        const openUp = list.length > 2 && idx >= list.length - 2;
+        const alignLeft = idx % 2 === 0;
+        const cardTint = (u.avatar_url && photoTints[u.avatar_url]) || pickAvatarColor(u.id, u.avatar_color);
+
+        return (
+          <div
+            key={u.id}
+            className={`member-card ${refreshKey > 0 ? 'is-entering' : ''}`}
+            style={{
+              '--member-tint': cardTint,
+              ...(refreshKey > 0 ? { '--enter-delay': `${Math.min(idx + offsetIdx, 10) * 28}ms` } : {}),
+              ...(openMenuId === u.id ? { zIndex: 85 } : {})
+            }}
+          >
+            {isMe && <span className="member-me-pill">Вы</span>}
+
+            <div className="member-avatar-ring">
+              <Avatar
+                profile={u}
+                size={74}
+                onClick={u.avatar_url ? () => onOpenLightbox([u.avatar_url], 0) : undefined}
+              />
+            </div>
+
+            <div className="member-info">
+              <div className="member-name">{name}</div>
+              {(u.role === 'super_admin' || u.role === 'admin' || isUnconfirmed) && (
+                <div className="member-badges">
+                  {u.role === 'super_admin' && <span className="badge purple">Главный админ</span>}
+                  {u.role === 'admin' && <span className="badge red">Админ</span>}
+                  {isUnconfirmed && <span className="badge red">Почта не подтверждена</span>}
+                </div>
+              )}
+            </div>
+
+            {hasActions && (
+              <button
+                type="button"
+                className="more-btn"
+                aria-label="Действия"
+                onClick={e => {
+                  e.stopPropagation();
+                  setOpenMenuId(prev => (prev === u.id ? null : u.id));
+                }}
+              >
+                <MoreHorizontal size={18} />
+              </button>
+            )}
+
+            {openMenuId === u.id && (
+              <div
+                className={`context-menu ${openUp ? 'open-up' : ''} ${alignLeft ? 'menu-align-left' : ''}`}
+                onClick={e => e.stopPropagation()}
+              >
+                {canToggleRole && (
+                  <button
+                    type="button"
+                    className={`context-menu-item ${u.role === 'admin' ? 'danger' : ''}`}
+                    onClick={() => handleToggleAdmin(u)}
+                  >
+                    {u.role === 'admin' ? <ShieldOff size={16} /> : <ShieldCheck size={16} />}
+                    <span>{u.role === 'admin' ? 'Снять админа' : 'Сделать админом'}</span>
+                  </button>
+                )}
+
+                {isMe && (
+                  <button type="button" className="context-menu-item" onClick={() => openEditSheet(u)}>
+                    <UserCog size={16} />
+                    <span>Изменить профиль</span>
+                  </button>
+                )}
+
+                {canEditUser && (
+                  <button type="button" className="context-menu-item" onClick={() => openEditSheet(u)}>
+                    <UserCog size={16} />
+                    <span>Изменить профиль пользователя</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+
   return (
     <div className="page-wrap">
       <div className="page-header">
         <div className="page-title-block">
-          <div className="page-eyebrow">Класс · {sorted.length}</div>
+          <div className="page-eyebrow">
+            Класс · {sorted.length}
+            {adminCount > 0 ? ` · ${adminCount} адм.` : ''}
+          </div>
           <h1 className="page-title">Участники</h1>
         </div>
         <div className="header-actions">
@@ -191,91 +406,52 @@ export default function MembersPage({
         </div>
       </div>
 
-      <div className="members-grid">
-        {sorted.map((u, idx) => {
-          const isMe = u.id === currentUser?.id;
-          const canToggleRole = isSuperAdmin && !isMe && u.role !== 'super_admin';
-          const canEditUser = isAdmin && !isMe && (isSuperAdmin || u.role === 'user');
-          const hasActions = isMe || canToggleRole || canEditUser;
-          const isUnconfirmed = isAdmin && unconfirmedIds?.has(u.id);
-          const name = safeFullName(u);
-          const openUp = sorted.length > 2 && idx >= sorted.length - 2;
-          const alignLeft = idx % 2 === 0;
-
-          return (
-            <div
-              key={u.id}
-              className="member-card"
-              style={{ zIndex: openMenuId === u.id ? 85 : undefined }}
+      {members.length > 0 && (
+        <div className="members-search">
+          <Search size={16} />
+          <input
+            type="text"
+            enterKeyHint="search"
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            placeholder="Поиск участника..."
+            aria-label="Поиск участника"
+          />
+          {query && (
+            <button
+              type="button"
+              className="members-search-clear"
+              onClick={() => setQuery('')}
+              aria-label="Очистить поиск"
             >
-              <Avatar
-                profile={u}
-                size={68}
-                onClick={u.avatar_url ? () => onOpenLightbox([u.avatar_url], 0) : undefined}
-              />
-              <div className="member-info">
-                <div className="member-name">
-                  {name}
-                  {isMe ? ' (Вы)' : ''}
-                </div>
-                {(u.role === 'super_admin' || u.role === 'admin' || isUnconfirmed) && (
-                  <div className="member-badges">
-                    {u.role === 'super_admin' && <span className="badge orange">Главный админ</span>}
-                    {u.role === 'admin' && <span className="badge blue">Админ</span>}
-                    {isUnconfirmed && <span className="badge red">Почта не подтверждена</span>}
-                  </div>
-                )}
-              </div>
+              <X size={13} />
+            </button>
+          )}
+        </div>
+      )}
 
-              {hasActions && (
-                <button
-                  type="button"
-                  className="more-btn"
-                  aria-label="Действия"
-                  onClick={e => {
-                    e.stopPropagation();
-                    setOpenMenuId(prev => (prev === u.id ? null : u.id));
-                  }}
-                >
-                  <MoreHorizontal size={18} />
-                </button>
-              )}
-
-              {openMenuId === u.id && (
-                <div
-                  className={`context-menu ${openUp ? 'open-up' : ''} ${alignLeft ? 'menu-align-left' : ''}`}
-                  onClick={e => e.stopPropagation()}
-                >
-                  {canToggleRole && (
-                    <button
-                      type="button"
-                      className={`context-menu-item ${u.role === 'admin' ? 'danger' : ''}`}
-                      onClick={() => handleToggleAdmin(u)}
-                    >
-                      {u.role === 'admin' ? <ShieldOff size={16} /> : <ShieldCheck size={16} />}
-                      <span>{u.role === 'admin' ? 'Снять админа' : 'Сделать админом'}</span>
-                    </button>
-                  )}
-
-                  {isMe && (
-                    <button type="button" className="context-menu-item" onClick={() => openEditSheet(u)}>
-                      <UserCog size={16} />
-                      <span>Изменить профиль</span>
-                    </button>
-                  )}
-
-                  {canEditUser && (
-                    <button type="button" className="context-menu-item" onClick={() => openEditSheet(u)}>
-                      <UserCog size={16} />
-                      <span>Изменить профиль пользователя</span>
-                    </button>
-                  )}
-                </div>
-              )}
+      {filtered.length === 0 ? (
+        <div className="empty-state">Участники не найдены</div>
+      ) : adminMembers.length > 0 && studentMembers.length > 0 ? (
+        <>
+          <div className="members-section">
+            <div className="ios-section-label">
+              <span>Администрация</span>
+              <span>{adminMembers.length}</span>
             </div>
-          );
-        })}
-      </div>
+            {renderMemberGrid(adminMembers, 0)}
+          </div>
+          <div className="members-section">
+            <div className="ios-section-label">
+              <span>Ученики</span>
+              <span>{studentMembers.length}</span>
+            </div>
+            {renderMemberGrid(studentMembers, adminMembers.length)}
+          </div>
+        </>
+      ) : (
+        renderMemberGrid(filtered, 0)
+      )}
 
       <BottomSheet
         open={Boolean(editingMember)}

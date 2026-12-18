@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronRight, EyeOff, RefreshCw, Send, Trash2 } from 'lucide-react';
+import { BarChart3, Bug, ChevronRight, Clock, EyeOff, Inbox, RefreshCw, Send, Trash2 } from 'lucide-react';
 import Avatar from '../components/Avatar';
 import BottomSheet from '../components/BottomSheet';
 import HwRequestsList from '../components/HwRequestsList';
@@ -63,23 +63,16 @@ export default function AdminPage({
 }) {
   const isSuperAdmin = currentProfile?.role === 'super_admin';
   const pendingReqCount = useMemo(() => hwRequests.filter(r => r.status === 'pending').length, [hwRequests]);
-  const availableTabs = useMemo(
-    () =>
-      isSuperAdmin
-        ? [
-            { id: 'stats', label: 'Статистика' },
-            { id: 'requests', label: pendingReqCount > 0 ? `Запросы (${pendingReqCount})` : 'Запросы' },
-            { id: 'bells', label: 'Звонки' },
-            { id: 'bugs', label: 'Баги' }
-          ]
-        : [{ id: 'bugs', label: 'Баги и отзывы' }],
-    [isSuperAdmin, pendingReqCount]
+  const openBugsCount = useMemo(
+    () => bugs.filter(b => b.status === 'pending' || b.status === 'in_progress').length,
+    [bugs]
   );
 
   const [activeTab, setActiveTab] = useState(isSuperAdmin ? 'stats' : 'bugs');
 
   // Stats state
   const [period, setPeriod] = useState('today'); // 'today' | 'week' | 'all'
+  const [statsView, setStatsView] = useState('visits'); // 'visits' | 'logs'
   const [visits, setVisits] = useState(() => statsCache.visits);
   const [activityLogs, setActivityLogs] = useState(() => statsCache.activityLogs);
   const [statsLoading, setStatsLoading] = useState(() => isSuperAdmin && !statsCache.loaded);
@@ -95,10 +88,12 @@ export default function AdminPage({
   const [savingBells, setSavingBells] = useState(false);
 
   // Bugs detail & comment inputs
+  const [bugFilter, setBugFilter] = useState('open'); // 'open' | 'resolved' | 'all'
   const [selectedBugId, setSelectedBugId] = useState(null);
   const [commentInputs, setCommentInputs] = useState({});
   const [updatingBugId, setUpdatingBugId] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     if (bellConfig) setBellDraft(normalizeBellSchedule(bellConfig));
@@ -326,13 +321,21 @@ export default function AdminPage({
         activeTab === 'stats' ? loadStats() : onReloadAll?.(),
         new Promise(r => setTimeout(r, 450))
       ]);
+      setRefreshKey(k => k + 1);
     } finally {
       setRefreshing(false);
     }
   };
 
-  const tabIdx = Math.max(0, availableTabs.findIndex(t => t.id === activeTab));
+  const filteredBugs = useMemo(() => {
+    if (bugFilter === 'open') return bugs.filter(b => b.status === 'pending' || b.status === 'in_progress');
+    if (bugFilter === 'resolved') return bugs.filter(b => b.status === 'resolved' || b.status === 'cancelled');
+    return bugs;
+  }, [bugs, bugFilter]);
+
   const periodIdx = period === 'week' ? 1 : period === 'all' ? 2 : 0;
+  const statsViewIdx = statsView === 'logs' ? 1 : 0;
+  const bugFilterIdx = bugFilter === 'resolved' ? 1 : bugFilter === 'all' ? 2 : 0;
 
   return (
     <div className="page-wrap">
@@ -353,28 +356,98 @@ export default function AdminPage({
         </div>
       </div>
 
-      {availableTabs.length > 1 && (
-        <div
-          className={`segmented ${availableTabs.length >= 4 ? 'compact' : ''}`}
-          style={{ '--cols': availableTabs.length, marginBottom: 16 }}
-        >
-          <div className="seg-slider" style={{ '--idx': tabIdx }} />
-          {availableTabs.map(t => (
-            <button
-              key={t.id}
-              type="button"
-              className={`seg-btn ${activeTab === t.id ? 'active' : ''}`}
-              onClick={() => setActiveTab(t.id)}
-            >
-              {t.label}
-            </button>
-          ))}
+      {isSuperAdmin && (
+        <div className="admin-nav-grid" role="tablist" aria-label="Разделы админ-панели">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'stats'}
+            className={`admin-nav-card ${activeTab === 'stats' ? 'active' : ''}`}
+            onClick={() => setActiveTab('stats')}
+          >
+            <div className="admin-nav-top">
+              <div className="admin-nav-icon" style={{ background: '#007aff' }}>
+                <BarChart3 size={16} />
+              </div>
+              {statsSummary.activeUsers > 0 && <span className="badge blue">{statsSummary.activeUsers}</span>}
+            </div>
+            <div>
+              <div className="admin-nav-title">Статистика</div>
+              <div className="admin-nav-sub">
+                {statsCache.loaded || !statsLoading
+                  ? `${statsSummary.activeUsers} чел. · ${statsSummary.totalVisits} зах.`
+                  : 'Загрузка...'}
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'requests'}
+            className={`admin-nav-card ${activeTab === 'requests' ? 'active' : ''}`}
+            onClick={() => setActiveTab('requests')}
+          >
+            <div className="admin-nav-top">
+              <div className="admin-nav-icon" style={{ background: '#ff9500' }}>
+                <Inbox size={16} />
+              </div>
+              {pendingReqCount > 0 && <span className="badge orange">{pendingReqCount}</span>}
+            </div>
+            <div>
+              <div className="admin-nav-title">Запросы ДЗ</div>
+              <div className="admin-nav-sub">
+                {pendingReqCount > 0 ? `Ждут: ${pendingReqCount}` : `Всего ${hwRequests.length}`}
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'bugs'}
+            className={`admin-nav-card ${activeTab === 'bugs' ? 'active' : ''}`}
+            onClick={() => setActiveTab('bugs')}
+          >
+            <div className="admin-nav-top">
+              <div className="admin-nav-icon" style={{ background: '#ff3b30' }}>
+                <Bug size={16} />
+              </div>
+              {openBugsCount > 0 && <span className="badge red">{openBugsCount}</span>}
+            </div>
+            <div>
+              <div className="admin-nav-title">Баги и идеи</div>
+              <div className="admin-nav-sub">
+                {openBugsCount > 0 ? `Открыто: ${openBugsCount}` : `Всего ${bugs.length}`}
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'bells'}
+            className={`admin-nav-card ${activeTab === 'bells' ? 'active' : ''}`}
+            onClick={() => setActiveTab('bells')}
+          >
+            <div className="admin-nav-top">
+              <div className="admin-nav-icon" style={{ background: '#34c759' }}>
+                <Clock size={16} />
+              </div>
+            </div>
+            <div>
+              <div className="admin-nav-title">Звонки</div>
+              <div className="admin-nav-sub">
+                {bellDraft.firstStart} · {bellDraft.lessonCount} ур.
+              </div>
+            </div>
+          </button>
         </div>
       )}
 
       {/* STATS TAB */}
       {activeTab === 'stats' && isSuperAdmin && (
-        <div key="stats" className="stack fade-in-soft">
+        <div key={`stats-${refreshKey}`} className={`stack ${refreshKey > 0 ? 'page-refresh-anim' : 'fade-in-soft'}`}>
           <div className="segmented" style={{ '--cols': 3 }}>
             <div className="seg-slider" style={{ '--idx': periodIdx }} />
             <button type="button" className={`seg-btn ${period === 'today' ? 'active' : ''}`} onClick={() => setPeriod('today')}>
@@ -411,57 +484,80 @@ export default function AdminPage({
 
           {statsLoading && !statsCache.loaded ? (
             <div className="stack fade-in-soft">
-              <div className="stats-grid" style={{ marginBottom: 4 }}>
-                <div className="skeleton-block" style={{ height: 78 }} />
-                <div className="skeleton-block" style={{ height: 78 }} />
+              <div className="stats-grid-3">
+                <div className="skeleton-block" style={{ height: 74 }} />
+                <div className="skeleton-block" style={{ height: 74 }} />
+                <div className="skeleton-block" style={{ height: 74 }} />
               </div>
               <div className="skeleton-block" style={{ height: 196 }} />
             </div>
           ) : (
             <div className="stack fade-in-soft">
-              <div className="stats-grid" style={{ marginBottom: 4 }}>
+              <div className="stats-grid-3">
                 <div className="stat-card">
                   <div className="stat-value">{statsSummary.activeUsers}</div>
-                  <div className="stat-label">Участников зашло</div>
+                  <div className="stat-label">Участников</div>
                 </div>
                 <div className="stat-card">
                   <div className="stat-value">{statsSummary.totalVisits}</div>
-                  <div className="stat-label">Всего заходов</div>
+                  <div className="stat-label">Заходов</div>
+                </div>
+                <div className="stat-card">
+                  <div className="stat-value">{statsSummary.totalActions}</div>
+                  <div className="stat-label">Действий</div>
                 </div>
               </div>
 
-              {statsSummary.userRows.length === 0 ? (
-                <div className="empty-state">За выбранный период записей о заходах нет</div>
-              ) : (
-                <div className="ios-group">
-                  {statsSummary.userRows.map(row => (
-                    <div key={row.userId} className="ios-row">
-                      <div className="ios-row-left">
-                        <Avatar profile={row.profile} size={38} />
-                        <div className="ios-row-text">
-                          <div className="ios-row-title">{safeFullName(row.profile)}</div>
-                          <div className="ios-row-sub">
-                            {PLATFORM_LABELS[row.platform] || 'Веб'} ·{' '}
-                            {new Date(row.lastAt).toLocaleString('ru-RU', {
-                              day: 'numeric',
-                              month: 'short',
-                              hour: '2-digit',
-                              minute: '2-digit'
-                            })}
+              <div className="segmented" style={{ '--cols': 2 }}>
+                <div className="seg-slider" style={{ '--idx': statsViewIdx }} />
+                <button
+                  type="button"
+                  className={`seg-btn ${statsView === 'visits' ? 'active' : ''}`}
+                  onClick={() => setStatsView('visits')}
+                >
+                  Заходы ({statsSummary.activeUsers})
+                </button>
+                <button
+                  type="button"
+                  className={`seg-btn ${statsView === 'logs' ? 'active' : ''}`}
+                  onClick={() => setStatsView('logs')}
+                >
+                  Журнал ({statsSummary.totalActions})
+                </button>
+              </div>
+
+              {statsView === 'visits' ? (
+                statsSummary.userRows.length === 0 ? (
+                  <div className="empty-state">За выбранный период записей о заходах нет</div>
+                ) : (
+                  <div className="ios-group" style={{ marginBottom: 0 }}>
+                    {statsSummary.userRows.map(row => (
+                      <div key={row.userId} className="ios-row">
+                        <div className="ios-row-left">
+                          <Avatar profile={row.profile} size={38} />
+                          <div className="ios-row-text">
+                            <div className="ios-row-title">{safeFullName(row.profile)}</div>
+                            <div className="ios-row-sub">
+                              {PLATFORM_LABELS[row.platform] || 'Веб'} ·{' '}
+                              {new Date(row.lastAt).toLocaleString('ru-RU', {
+                                day: 'numeric',
+                                month: 'short',
+                                hour: '2-digit',
+                                minute: '2-digit'
+                              })}
+                            </div>
                           </div>
                         </div>
+                        <span className="badge blue">{row.count}</span>
                       </div>
-                      <span className="badge blue">{row.count}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {statsSummary.totalActions > 0 && (
+                    ))}
+                  </div>
+                )
+              ) : (
                 <>
                   <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
                     <div className="ios-section-label" style={{ paddingBottom: 0 }}>
-                      Последние действия ({statsSummary.filteredActionsCount})
+                      Действий ({statsSummary.filteredActionsCount})
                     </div>
                     <select
                       className="select"
@@ -481,7 +577,9 @@ export default function AdminPage({
 
                   {statsSummary.recentLogs.length === 0 ? (
                     <div className="empty-state" style={{ padding: 24 }}>
-                      У выбранного участника нет действий за этот период
+                      {statsSummary.totalActions === 0
+                        ? 'За выбранный период действий нет'
+                        : 'У выбранного участника нет действий за этот период'}
                     </div>
                   ) : (
                     <div className="ios-group" style={{ marginBottom: 0 }}>
@@ -528,7 +626,7 @@ export default function AdminPage({
 
       {/* REQUESTS TAB */}
       {activeTab === 'requests' && isSuperAdmin && (
-        <div key="requests" className="stack fade-in-soft">
+        <div key={`requests-${refreshKey}`} className={`stack ${refreshKey > 0 ? 'page-refresh-anim' : 'fade-in-soft'}`}>
           <HwRequestsList
             hwRequests={hwRequests}
             members={members}
@@ -542,7 +640,7 @@ export default function AdminPage({
 
       {/* BELL SCHEDULE TAB */}
       {activeTab === 'bells' && isSuperAdmin && (
-        <div key="bells" className="stack fade-in-soft">
+        <div key={`bells-${refreshKey}`} className={`stack ${refreshKey > 0 ? 'page-refresh-anim' : 'fade-in-soft'}`}>
           <div className="ios-group" style={{ padding: 16 }}>
             <div className="stack">
               <div className="field">
@@ -584,27 +682,36 @@ export default function AdminPage({
             </div>
           </div>
 
-          <div className="ios-section-label">Предпросмотр и перемены</div>
-          <div className="ios-group">
+          <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+            <div className="ios-section-label" style={{ paddingBottom: 0 }}>
+              Уроки и перемены
+            </div>
+            <button type="button" className="btn sm" onClick={handleSaveBells} disabled={savingBells}>
+              {savingBells ? 'Сохранение...' : 'Сохранить'}
+            </button>
+          </div>
+
+          <div className="ios-group" style={{ marginBottom: 0 }}>
             {Array.from({ length: bellDraft.lessonCount }, (_, idx) => {
               const num = idx + 1;
               return (
-                <React.Fragment key={num}>
-                  <div className="ios-row">
-                    <span className="ios-row-title">{num} урок</span>
-                    <span style={{ color: 'var(--muted)', fontVariantNumeric: 'tabular-nums' }}>
+                <div key={num} className="ios-row bell-row-compact">
+                  <div className="row" style={{ gap: 10, minWidth: 0 }}>
+                    <div className="lesson-num" style={{ marginRight: 0 }}>{num}</div>
+                    <span style={{ fontSize: 14.5, fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
                       {previewBellTimes[num]}
                     </span>
                   </div>
                   {num < bellDraft.lessonCount && (
-                    <div className="ios-row" style={{ background: 'var(--bg)' }}>
-                      <span className="ios-row-sub">Перемена после {num} урока (мин)</span>
+                    <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+                      <span style={{ fontSize: 12, color: 'var(--muted)' }}>перемена</span>
                       <input
                         className="input"
                         type="number"
                         min={0}
                         max={60}
-                        style={{ width: 74, padding: '6px 10px', textAlign: 'center' }}
+                        aria-label={`Перемена после ${num} урока (мин)`}
+                        style={{ width: 56, padding: '6px 8px', textAlign: 'center', fontSize: 14 }}
                         value={bellDraft.breaks[idx] ?? 10}
                         onChange={e => {
                           const val = Math.max(0, Math.min(60, Number(e.target.value) || 0));
@@ -615,27 +722,49 @@ export default function AdminPage({
                           });
                         }}
                       />
+                      <span style={{ fontSize: 12, color: 'var(--muted)' }}>м</span>
                     </div>
                   )}
-                </React.Fragment>
+                </div>
               );
             })}
           </div>
-
-          <button type="button" className="btn" onClick={handleSaveBells} disabled={savingBells}>
-            {savingBells ? 'Сохранение...' : 'Сохранить расписание звонков'}
-          </button>
         </div>
       )}
 
       {/* BUGS & FEEDBACK TAB */}
       {activeTab === 'bugs' && (
-        <div key="bugs" className="stack fade-in-soft">
-          {bugs.length === 0 ? (
-            <div className="empty-state">Баг-репортов и отзывов пока нет</div>
+        <div key={`bugs-${refreshKey}`} className={`stack ${refreshKey > 0 ? 'page-refresh-anim' : 'fade-in-soft'}`}>
+          <div className="segmented" style={{ '--cols': 3 }}>
+            <div className="seg-slider" style={{ '--idx': bugFilterIdx }} />
+            <button type="button" className={`seg-btn ${bugFilter === 'open' ? 'active' : ''}`} onClick={() => setBugFilter('open')}>
+              Открытые
+            </button>
+            <button type="button" className={`seg-btn ${bugFilter === 'resolved' ? 'active' : ''}`} onClick={() => setBugFilter('resolved')}>
+              Исправлено
+            </button>
+            <button type="button" className={`seg-btn ${bugFilter === 'all' ? 'active' : ''}`} onClick={() => setBugFilter('all')}>
+              Все ({bugs.length})
+            </button>
+          </div>
+
+          {filteredBugs.length === 0 ? (
+            <div className="empty-state">
+              <div>{bugs.length === 0 ? 'Баг-репортов и отзывов пока нет' : 'В этой категории обращений нет'}</div>
+              {bugs.length > 0 && bugFilter !== 'all' && (
+                <button
+                  type="button"
+                  className="btn sm soft"
+                  style={{ marginTop: 12 }}
+                  onClick={() => setBugFilter('all')}
+                >
+                  Показать все ({bugs.length})
+                </button>
+              )}
+            </div>
           ) : (
             <div className="ios-group" style={{ marginBottom: 0 }}>
-              {bugs.map(bug => {
+              {filteredBugs.map(bug => {
                 const comments = bugComments[bug.id] || [];
                 const statusObj = BUG_STATUS_OPTIONS.find(s => s.value === bug.status) || {
                   label: bug.status === 'cancelled' ? 'Отменён' : 'Новое',
