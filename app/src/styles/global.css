@@ -1201,8 +1201,13 @@ button.ios-row:active {
   transition: bottom 0.38s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.dock-wrap.dock-hidden,
-body.sheet-open .dock-wrap {
+.dock-wrap.dock-hidden {
+  bottom: max(6px, calc(var(--safe-bottom) - 20px));
+  pointer-events: none;
+}
+
+body.sheet-open .dock-wrap,
+body.sheet-open .dock-wrap.dock-hidden {
   bottom: calc(-104px - var(--safe-bottom));
   pointer-events: none;
 }
@@ -1222,6 +1227,16 @@ body.sheet-open .dock-wrap {
   box-shadow: var(--glass-shadow);
   position: relative;
   overflow: hidden;
+  transition:
+    max-width 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    padding 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dock-wrap.dock-hidden .dock {
+  max-width: calc(var(--tabs, 3) * 62px + 8px);
+  padding: 3px;
+  border-radius: 26px;
 }
 
 .dock-pill {
@@ -1233,8 +1248,18 @@ body.sheet-open .dock-wrap {
   border-radius: 26px;
   background: var(--accent-soft);
   border: 0.5px solid rgba(0, 122, 255, 0.08);
-  transition: left 0.34s cubic-bezier(0.32, 1.08, 0.46, 1);
+  transition:
+    left 0.34s cubic-bezier(0.32, 1.08, 0.46, 1),
+    top 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.38s cubic-bezier(0.22, 1, 0.36, 1);
   pointer-events: none;
+}
+
+.dock-wrap.dock-hidden .dock-pill {
+  top: 3px;
+  height: calc(100% - 6px);
+  border-radius: 23px;
 }
 
 .dock-item {
@@ -1250,7 +1275,40 @@ body.sheet-open .dock-wrap {
   font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--muted);
-  transition: color 0.16s ease, transform 0.14s var(--ease-ios);
+  transition:
+    color 0.16s ease,
+    transform 0.14s var(--ease-ios),
+    height 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    gap 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dock-item svg {
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dock-item span:not(.dock-badge) {
+  display: block;
+  max-height: 16px;
+  overflow: hidden;
+  transition:
+    max-height 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.24s ease,
+    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dock-wrap.dock-hidden .dock-item {
+  height: 40px;
+  gap: 0;
+}
+
+.dock-wrap.dock-hidden .dock-item svg {
+  transform: scale(0.95);
+}
+
+.dock-wrap.dock-hidden .dock-item span:not(.dock-badge) {
+  max-height: 0;
+  opacity: 0;
+  transform: translateY(4px) scale(0.85);
 }
 
 .dock-item:active {
@@ -1276,6 +1334,14 @@ body.sheet-open .dock-wrap {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  transition:
+    top 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    right 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dock-wrap.dock-hidden .dock-badge {
+  top: 3px;
+  right: calc(50% - 16px);
 }
 
 /* Bottom Sheet Modal (always slides from bottom, no blur for 60/120fps) */
