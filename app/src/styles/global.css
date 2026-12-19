@@ -452,7 +452,8 @@ body.sheet-open {
 
 .days-viewport.is-swiping .days-pane.is-inactive {
   height: auto;
-  overflow: visible;
+  max-height: max(var(--swipe-h, 0px), calc(100vh - 180px));
+  overflow: hidden;
 }
 
 @media (min-width: 1100px) {

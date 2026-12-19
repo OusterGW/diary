@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
   Bug,
@@ -22,9 +22,12 @@ import {
   AVATAR_COLORS,
   compressImage,
   pickAvatarColor,
+  removeStoragePaths,
+  removeStorageUrls,
   safeFullName,
   saveLocalAvatarColor,
-  supabase
+  supabase,
+  withTimeout
 } from '../lib/supabase';
 import { logAppActivity } from '../services/analytics';
 import {
@@ -56,6 +59,7 @@ export default function SettingsPage({
   onChangeTheme,
   myBugs,
   bugComments = {},
+  openMyBugsSignal = 0,
   onReloadProfile,
   onReloadBugs,
   onOpenOnboarding,
@@ -81,11 +85,37 @@ export default function SettingsPage({
 
   const [myBugsOpen, setMyBugsOpen] = useState(false);
   const [selectedMyBugId, setSelectedMyBugId] = useState(null);
-  const [myCommentText, setMyCommentText] = useState('');
+  const [myCommentInputs, setMyCommentInputs] = useState({});
   const [sendingMyComment, setSendingMyComment] = useState(false);
+  const [cancellingBug, setCancellingBug] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const openedBugFromListRef = useRef(false);
+
+  const cropFileSrcRef = useRef(cropFileSrc);
+  cropFileSrcRef.current = cropFileSrc;
+  const draftAvatarRef = useRef(draftAvatar);
+  draftAvatarRef.current = draftAvatar;
+  const bugMediaRef = useRef(bugMedia);
+  bugMediaRef.current = bugMedia;
 
   const selectedMyBug = myBugs.find(b => b.id === selectedMyBugId) || null;
+
+  useEffect(() => () => {
+    if (cropFileSrcRef.current && cropFileSrcRef.current.startsWith('blob:') && cropFileSrcRef.current !== draftAvatarRef.current?.preview) {
+      URL.revokeObjectURL(cropFileSrcRef.current);
+    }
+    if (draftAvatarRef.current?.preview) {
+      URL.revokeObjectURL(draftAvatarRef.current.preview);
+    }
+    bugMediaRef.current.forEach(m => m.preview && URL.revokeObjectURL(m.preview));
+  }, []);
+
+  useEffect(() => {
+    if (openMyBugsSignal > 0 && myBugs.length > 0) {
+      setMyBugsOpen(true);
+    }
+  }, [openMyBugsSignal]);
 
   useEffect(() => {
     getPushStatus().then(next => onUpdatePushState?.(next));
@@ -139,12 +169,15 @@ export default function SettingsPage({
   };
 
   const handleSaveProfile = async () => {
+    if (savingProfile) return;
     const clean = draftName.trim();
     if (!clean) {
       onShowToast('Введите имя');
       return;
     }
     setSavingProfile(true);
+    const oldAvatarUrl = currentProfile?.avatar_url;
+    let uploadedAvatarPath = null;
     try {
       const updatePayload = { full_name: clean, avatar_color: draftColor };
 
@@ -156,27 +189,36 @@ export default function SettingsPage({
           upsert: true
         });
         if (upErr) throw upErr;
+        uploadedAvatarPath = path;
         const { data: pub } = supabase.storage.from('avatars').getPublicUrl(path);
         updatePayload.avatar_url = pub.publicUrl;
       } else if (draftAvatarRemoved) {
         updatePayload.avatar_url = null;
       }
 
-      let { error } = await supabase
+      let { data, error } = await supabase
         .from('profiles')
         .update(updatePayload)
-        .eq('id', currentUser.id);
+        .eq('id', currentUser.id)
+        .select('id');
       if (error && /avatar_color|column/i.test(error.message || '')) {
         const { avatar_color: _ignored, ...fallbackPayload } = updatePayload;
-        const res = await supabase.from('profiles').update(fallbackPayload).eq('id', currentUser.id);
+        const res = await supabase.from('profiles').update(fallbackPayload).eq('id', currentUser.id).select('id');
+        data = res.data;
         error = res.error;
       }
       if (error) throw error;
+      if (!Array.isArray(data) || !data.length) throw new Error('Нет прав на обновление профиля');
+
+      if ((uploadedAvatarPath || draftAvatarRemoved) && oldAvatarUrl) {
+        removeStorageUrls('avatars', [oldAvatarUrl]);
+      }
       saveLocalAvatarColor(currentUser?.id, draftColor);
       closeProfileSheet();
       await onReloadProfile();
       onShowToast('Профиль сохранён');
     } catch (err) {
+      if (uploadedAvatarPath) removeStoragePaths('avatars', [uploadedAvatarPath]);
       onShowToast('Ошибка: ' + err.message);
     } finally {
       setSavingProfile(false);
@@ -214,20 +256,30 @@ export default function SettingsPage({
   };
 
   const handlePickBugMedia = files => {
-    const picked = Array.from(files || []).map(file => ({
-      file,
-      type: file.type.startsWith('video/') ? 'video' : 'image',
-      preview: URL.createObjectURL(file)
-    }));
-    setBugMedia(prev => [...prev, ...picked]);
+    const maxBytes = 25 * 1024 * 1024;
+    const picked = [];
+    for (const file of Array.from(files || [])) {
+      if (file.size > maxBytes) {
+        onShowToast(`Файл «${file.name}» больше 25 МБ`);
+        continue;
+      }
+      picked.push({
+        file,
+        type: file.type.startsWith('video/') ? 'video' : 'image',
+        preview: URL.createObjectURL(file)
+      });
+    }
+    if (picked.length) setBugMedia(prev => [...prev, ...picked]);
   };
 
   const handleSubmitBug = async () => {
-    if (!bugTitle.trim() || bugSending) {
+    if (bugSending) return;
+    if (!bugTitle.trim()) {
       onShowToast('Укажите заголовок сообщения');
       return;
     }
     setBugSending(true);
+    const uploadedPaths = [];
     try {
       const uploadedMedia = [];
       for (const item of bugMedia) {
@@ -242,6 +294,7 @@ export default function SettingsPage({
         const path = `${currentUser.id}/${Date.now()}_${Math.random().toString(36).slice(2)}.${ext}`;
         const { error: upErr } = await supabase.storage.from('bug-media').upload(path, bodyToUpload, { contentType });
         if (upErr) throw upErr;
+        uploadedPaths.push(path);
         const { data: pub } = supabase.storage.from('bug-media').getPublicUrl(path);
         uploadedMedia.push({ url: pub.publicUrl, type: item.type });
       }
@@ -274,6 +327,7 @@ export default function SettingsPage({
       onShowToast('Спасибо! Отчёт отправлен');
       await onReloadBugs();
     } catch (err) {
+      if (uploadedPaths.length) removeStoragePaths('bug-media', uploadedPaths);
       onShowToast('Ошибка отправки: ' + err.message);
     } finally {
       setBugSending(false);
@@ -281,7 +335,7 @@ export default function SettingsPage({
   };
 
   const handleSendMyComment = async bugId => {
-    const body = myCommentText.trim();
+    const body = (myCommentInputs[bugId] || '').trim();
     if (!body || sendingMyComment || !currentUser?.id) return;
     setSendingMyComment(true);
     try {
@@ -292,18 +346,54 @@ export default function SettingsPage({
         onShowToast('Ошибка: ' + error.message);
         return;
       }
-      setMyCommentText('');
+      setMyCommentInputs(prev => ({ ...prev, [bugId]: '' }));
       await onReloadBugs();
     } finally {
       setSendingMyComment(false);
     }
   };
 
-  const handleSignOut = async () => {
+  const handleCancelMyBug = async bugId => {
+    if (!bugId || cancellingBug || !currentUser?.id) return;
+    setCancellingBug(true);
     try {
-      await unsubscribeDeviceFromPush(currentUser?.id);
-    } catch (e) {}
-    await supabase.auth.signOut();
+      const { data, error } = await supabase
+        .from('bug_reports')
+        .update({ status: 'cancelled' })
+        .eq('id', bugId)
+        .eq('user_id', currentUser.id)
+        .select('id, status');
+      if (error) {
+        onShowToast('Ошибка: ' + error.message);
+        return;
+      }
+      if (!Array.isArray(data) || !data.length) {
+        onShowToast('Не удалось отменить обращение');
+        return;
+      }
+      onShowToast('Обращение отменено');
+      await onReloadBugs();
+    } finally {
+      setCancellingBug(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      try {
+        await withTimeout(unsubscribeDeviceFromPush(currentUser?.id), 3000);
+      } catch (e) {}
+      const { error } = await withTimeout(supabase.auth.signOut(), 10000);
+      if (error) {
+        onShowToast('Ошибка выхода: ' + error.message);
+      }
+    } catch (err) {
+      onShowToast('Не удалось выйти: ' + (err?.message || 'проверьте соединение'));
+    } finally {
+      setSigningOut(false);
+    }
   };
 
   const roleText = viewAsUser
@@ -475,11 +565,11 @@ export default function SettingsPage({
 
       {/* Sign out */}
       <div className="ios-group">
-        <button type="button" className="ios-row" onClick={handleSignOut}>
+        <button type="button" className="ios-row" onClick={handleSignOut} disabled={signingOut}>
           <div className="ios-row-left">
             <LogOut size={18} color="var(--red)" />
             <span className="ios-row-title" style={{ color: 'var(--red)', fontWeight: 600 }}>
-              Выйти из аккаунта
+              {signingOut ? 'Выход...' : 'Выйти из аккаунта'}
             </span>
           </div>
         </button>
@@ -673,6 +763,7 @@ export default function SettingsPage({
                 className="ios-group"
                 style={{ marginBottom: 0, padding: 14, width: '100%', textAlign: 'left' }}
                 onClick={() => {
+                  openedBugFromListRef.current = true;
                   setMyBugsOpen(false);
                   setSelectedMyBugId(b.id);
                 }}
@@ -707,7 +798,10 @@ export default function SettingsPage({
         open={Boolean(selectedMyBug)}
         onClose={() => {
           setSelectedMyBugId(null);
-          setMyBugsOpen(true);
+          if (openedBugFromListRef.current) {
+            openedBugFromListRef.current = false;
+            setMyBugsOpen(true);
+          }
         }}
         title={selectedMyBug?.title || 'Обращение'}
       >
@@ -786,27 +880,37 @@ export default function SettingsPage({
               )}
 
               {!isBugClosed && (
-                <div className="row">
-                  <input
-                    className="input"
-                    style={{ padding: '10px 12px', fontSize: 14 }}
-                    placeholder="Написать комментарий..."
-                    value={myCommentText}
-                    onChange={e => setMyCommentText(e.target.value)}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter') handleSendMyComment(selectedMyBug.id);
-                    }}
-                  />
+                <>
+                  <div className="row">
+                    <input
+                      className="input"
+                      style={{ padding: '10px 12px', fontSize: 14 }}
+                      placeholder="Написать комментарий..."
+                      value={myCommentInputs[selectedMyBug.id] || ''}
+                      onChange={e => setMyCommentInputs(prev => ({ ...prev, [selectedMyBug.id]: e.target.value }))}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter') handleSendMyComment(selectedMyBug.id);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn sm"
+                      disabled={sendingMyComment}
+                      onClick={() => handleSendMyComment(selectedMyBug.id)}
+                      aria-label="Отправить комментарий"
+                    >
+                      <Send size={15} />
+                    </button>
+                  </div>
                   <button
                     type="button"
-                    className="btn sm"
-                    disabled={sendingMyComment}
-                    onClick={() => handleSendMyComment(selectedMyBug.id)}
-                    aria-label="Отправить комментарий"
+                    className="btn sm danger-soft"
+                    disabled={cancellingBug}
+                    onClick={() => handleCancelMyBug(selectedMyBug.id)}
                   >
-                    <Send size={15} />
+                    {cancellingBug ? 'Отмена...' : 'Отменить обращение'}
                   </button>
-                </div>
+                </>
               )}
             </div>
           );

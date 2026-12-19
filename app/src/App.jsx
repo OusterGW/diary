@@ -15,7 +15,7 @@ import {
 } from './lib/supabase';
 import SchedulePage from './pages/SchedulePage';
 import { logAppActivity, recordAppVisit } from './services/analytics';
-import { ensureServiceWorker, getPushStatus, subscribeDeviceToPush } from './services/push';
+import { ensureServiceWorker, getPushStatus, subscribeDeviceToPush, subscribeSwNavigate } from './services/push';
 
 const AdminPage = lazy(() => import('./pages/AdminPage'));
 const AuthPage = lazy(() => import('./pages/AuthPage'));
@@ -49,34 +49,46 @@ function writeBootstrapCache(userId, patch) {
   } catch (e) {}
 }
 
+function readInitialUrlParams() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const d = Number(params.get('day'));
+    return {
+      day: d >= 1 && d <= 5 ? d : null,
+      page: params.get('page') || ''
+    };
+  } catch (e) {
+    return { day: null, page: '' };
+  }
+}
+
 function readInitialTab() {
   try {
     const hash = window.location.hash.replace(/^#\/?/, '').trim();
     if (VALID_TABS.has(hash)) return hash;
-    const params = new URLSearchParams(window.location.search);
-    const page = params.get('page');
+    const { page } = readInitialUrlParams();
     if (page === 'members') return 'members';
     if (page === 'profile' || page === 'settings') return 'settings';
-    if (page === 'bugs') return 'admin';
   } catch (e) {}
   return 'schedule';
 }
 
 export default function App() {
+  const initialUrlRef = useRef(null);
+  if (!initialUrlRef.current) {
+    initialUrlRef.current = readInitialUrlParams();
+  }
+
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
 
   const [tab, setTab] = useState(readInitialTab);
-  const [selectedDay, setSelectedDay] = useState(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const d = Number(params.get('day'));
-      if (d >= 1 && d <= 5) return d;
-    } catch (e) {}
-    return getSmartDefaultDay();
-  });
-  const dayPickedExplicitRef = useRef(false);
+  const [selectedDay, setSelectedDay] = useState(() => initialUrlRef.current.day || getSmartDefaultDay());
+  const dayPickedExplicitRef = useRef(Boolean(initialUrlRef.current.day));
+  const pendingPushRouteRef = useRef(initialUrlRef.current.page || null);
+  const [adminNavReq, setAdminNavReq] = useState(null);
+  const [settingsMyBugsReq, setSettingsMyBugsReq] = useState(0);
 
   const [themeMode, setThemeMode] = useState(() => {
     try {
@@ -98,13 +110,11 @@ export default function App() {
   const [bugs, setBugs] = useState([]);
   const [bugComments, setBugComments] = useState({});
   const [hwRequests, setHwRequests] = useState([]);
-  const [requestsSheetOpen, setRequestsSheetOpen] = useState(() => {
-    try {
-      return new URLSearchParams(window.location.search).get('page') === 'requests';
-    } catch (e) {
-      return false;
-    }
-  });
+  const [requestsSheetOpen, setRequestsSheetOpen] = useState(false);
+  const bellConfigRef = useRef(bellConfig);
+  bellConfigRef.current = bellConfig;
+  const activeUserIdRef = useRef(null);
+  const bootstrappedUserIdRef = useRef(null);
 
   // Global UI overlays
   const [toastMsg, setToastMsg] = useState('');
@@ -129,6 +139,8 @@ export default function App() {
     clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => setToastMsg(''), 2800);
   }, []);
+
+  useEffect(() => () => clearTimeout(toastTimerRef.current), []);
 
   const handleToggleViewAsUser = useCallback(
     next => {
@@ -238,25 +250,66 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
-  // Register Service Worker & handle push click navigation
+  // Register Service Worker once & manage push navigation listener cleanly
   useEffect(() => {
-    ensureServiceWorker(data => {
-      if (data?.day && Number(data.day) >= 1 && Number(data.day) <= 5) {
+    ensureServiceWorker();
+  }, []);
+
+  const realIsAdmin = profile?.role === 'admin' || profile?.role === 'super_admin';
+  const isViewingAsUser = realIsAdmin && viewAsUser;
+  const effectiveProfile = useMemo(
+    () => (isViewingAsUser && profile ? { ...profile, role: 'user' } : profile),
+    [isViewingAsUser, profile]
+  );
+
+  const applyPushRoute = useCallback(
+    (data, roleOverride = null) => {
+      if (!data) return;
+      const dNum = Number(data.day);
+      if (dNum >= 1 && dNum <= 5) {
         dayPickedExplicitRef.current = true;
-        setSelectedDay(Number(data.day));
+        setSelectedDay(dNum);
       }
-      if (data?.page === 'requests') {
-        navigateTab('schedule');
-        setRequestsSheetOpen(true);
-      } else if (data?.page === 'bugs') {
-        navigateTab(profile?.role === 'super_admin' ? 'admin' : 'settings');
-      } else if (data?.page === 'members') {
+      const page = data.page;
+      if (!page) return;
+      const role = roleOverride || effectiveProfile?.role || 'user';
+      if (page === 'requests') {
+        if (role === 'super_admin') {
+          navigateTab('admin');
+          setAdminNavReq({ tab: 'requests', seq: Date.now() });
+        } else if (role === 'admin') {
+          navigateTab('requests');
+        } else {
+          navigateTab('schedule');
+          setRequestsSheetOpen(true);
+        }
+      } else if (page === 'bugs') {
+        if (role === 'super_admin') {
+          navigateTab('admin');
+          setAdminNavReq({ tab: 'bugs', seq: Date.now() });
+        } else {
+          navigateTab('settings');
+          setSettingsMyBugsReq(Date.now());
+        }
+      } else if (page === 'members') {
         navigateTab('members');
-      } else if (data?.page === 'hw') {
+      } else if (page === 'profile' || page === 'settings') {
+        navigateTab('settings');
+      } else if (page === 'hw') {
         navigateTab('schedule');
       }
-    });
-  }, [navigateTab, profile?.role]);
+    },
+    [navigateTab, effectiveProfile?.role]
+  );
+
+  useEffect(() => subscribeSwNavigate(data => applyPushRoute(data)), [applyPushRoute]);
+
+  useEffect(() => {
+    if (!user?.id || !effectiveProfile || !pendingPushRouteRef.current) return;
+    const pendingPage = pendingPushRouteRef.current;
+    pendingPushRouteRef.current = null;
+    applyPushRoute({ page: pendingPage }, effectiveProfile.role);
+  }, [user?.id, effectiveProfile, applyPushRoute]);
 
   const loadMyProfile = useCallback(async authUser => {
     if (!authUser?.id) return null;
@@ -291,7 +344,7 @@ export default function App() {
           supabase.from('homework_requests').select('*').order('created_at', { ascending: false }).limit(60)
         ]);
 
-        let nextBell = bellConfig;
+        let nextBell = bellConfigRef.current;
         if (!bellRes.error && bellRes.data?.value) {
           nextBell = normalizeBellSchedule(bellRes.data.value);
           saveBellScheduleConfigLocal(nextBell);
@@ -372,7 +425,7 @@ export default function App() {
         setScheduleLoaded(true);
       }
     },
-    [bellConfig]
+    []
   );
 
   const loadMembersData = useCallback(async currentProf => {
@@ -394,18 +447,36 @@ export default function App() {
   }, []);
 
   const loadBugsData = useCallback(async () => {
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('bug_reports')
-      .select('*, profiles(full_name, avatar_url)')
+      .select('*, profiles(*)')
       .order('created_at', { ascending: false });
+    if (error) {
+      const fallback = await supabase
+        .from('bug_reports')
+        .select('*')
+        .order('created_at', { ascending: false });
+      data = fallback.data;
+      error = fallback.error;
+    }
     if (error || !Array.isArray(data)) return;
     setBugs(data);
     if (data.length) {
-      const { data: comments, error: cErr } = await supabase
+      const bugIds = data.map(b => b.id);
+      let { data: comments, error: cErr } = await supabase
         .from('bug_comments')
-        .select('*, profiles(full_name, avatar_url, role)')
-        .in('bug_id', data.map(b => b.id))
+        .select('*, profiles(*)')
+        .in('bug_id', bugIds)
         .order('created_at', { ascending: true });
+      if (cErr) {
+        const cFallback = await supabase
+          .from('bug_comments')
+          .select('*')
+          .in('bug_id', bugIds)
+          .order('created_at', { ascending: true });
+        comments = cFallback.data;
+        cErr = cFallback.error;
+      }
       if (!cErr && Array.isArray(comments)) {
         const grouped = {};
         for (const c of comments) {
@@ -429,11 +500,39 @@ export default function App() {
   useEffect(() => {
     let active = true;
 
+    const resetSessionState = (prevUid, clearCache = true) => {
+      if (clearCache && prevUid) {
+        try {
+          localStorage.removeItem(getBootstrapCacheKey(prevUid));
+        } catch (e) {}
+      }
+      try {
+        localStorage.removeItem('diary_view_as_user');
+      } catch (e) {}
+      setViewAsUser(false);
+      setProfile(null);
+      setLessons([]);
+      setScheduleLoaded(false);
+      setAnnouncements([]);
+      setCompletedIds(new Set());
+      setHwRequests([]);
+      setMembers([]);
+      setUnconfirmedIds(new Set());
+      setBugs([]);
+      setBugComments({});
+      setRequestsSheetOpen(false);
+      setOnboardingOpen(false);
+      setLightboxState({ images: [], index: 0 });
+      setRecoveryOpen(false);
+    };
+
     supabase.auth.getSession().then(async ({ data: { session } }) => {
       if (!active) return;
       const u = session?.user || null;
       setUser(u);
       if (u) {
+        activeUserIdRef.current = u.id;
+        bootstrappedUserIdRef.current = u.id;
         const cached = readBootstrapCache(u.id);
         if (cached) {
           if (cached.profile) setProfile(cached.profile);
@@ -442,7 +541,7 @@ export default function App() {
             if (cached.lessons.length > 0) {
               setScheduleLoaded(true);
               if (!dayPickedExplicitRef.current) {
-                setSelectedDay(getSmartDefaultDay(cached.lessons, computeLessonTimes(bellConfig)));
+                setSelectedDay(getSmartDefaultDay(cached.lessons, computeLessonTimes(bellConfigRef.current)));
               }
             }
           }
@@ -465,6 +564,8 @@ export default function App() {
           }
         });
       } else if (active) {
+        activeUserIdRef.current = null;
+        bootstrappedUserIdRef.current = null;
         setAuthReady(true);
       }
     });
@@ -475,22 +576,35 @@ export default function App() {
         setRecoveryOpen(true);
       }
       const nextUser = session?.user || null;
+      const prevUid = activeUserIdRef.current;
+
+      if (!nextUser) {
+        activeUserIdRef.current = null;
+        bootstrappedUserIdRef.current = null;
+        setUser(null);
+        resetSessionState(prevUid, true);
+        setAuthReady(true);
+        return;
+      }
+
+      if (prevUid && prevUid !== nextUser.id) {
+        resetSessionState(prevUid, false);
+      }
+      activeUserIdRef.current = nextUser.id;
       setUser(nextUser);
-      if (nextUser && (event === 'SIGNED_IN' || event === 'USER_UPDATED')) {
+
+      if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
+        if (event === 'SIGNED_IN' && bootstrappedUserIdRef.current === nextUser.id) {
+          setAuthReady(true);
+          return;
+        }
+        bootstrappedUserIdRef.current = nextUser.id;
         const [prof] = await Promise.all([loadMyProfile(nextUser), loadScheduleData(nextUser.id)]);
         if (!active) return;
         setAuthReady(true);
         loadMembersData(prof);
         loadBugsData();
         recordAppVisit(nextUser.id);
-      } else if (!nextUser) {
-        setProfile(null);
-        setLessons([]);
-        setScheduleLoaded(false);
-        setAnnouncements([]);
-        setMembers([]);
-        setBugs([]);
-        setAuthReady(true);
       } else {
         setAuthReady(true);
       }
@@ -500,7 +614,7 @@ export default function App() {
       active = false;
       sub.subscription.unsubscribe();
     };
-  }, []);
+  }, [loadMyProfile, loadScheduleData, loadMembersData, loadBugsData]);
 
   // Show welcome onboarding on first launch after sign-in
   useEffect(() => {
@@ -546,14 +660,23 @@ export default function App() {
   }, [user?.id, loadScheduleData]);
 
   const lessonTimes = useMemo(() => computeLessonTimes(bellConfig), [bellConfig]);
-  const realIsAdmin = profile?.role === 'admin' || profile?.role === 'super_admin';
-  const isViewingAsUser = realIsAdmin && viewAsUser;
-  const effectiveProfile = useMemo(
-    () => (isViewingAsUser && profile ? { ...profile, role: 'user' } : profile),
-    [isViewingAsUser, profile]
-  );
   const isSuperAdmin = effectiveProfile?.role === 'super_admin';
   const isRegularAdmin = effectiveProfile?.role === 'admin';
+
+  // Sync PWA app icon badge with pending homework requests
+  useEffect(() => {
+    if (typeof navigator === 'undefined') return;
+    if (!user?.id || (!isSuperAdmin && !isRegularAdmin)) {
+      navigator.clearAppBadge?.().catch?.(() => {});
+      return;
+    }
+    const pendingCount = hwRequests.filter(r => r.status === 'pending').length;
+    if (pendingCount > 0) {
+      navigator.setAppBadge?.(pendingCount)?.catch?.(() => {});
+    } else {
+      navigator.clearAppBadge?.().catch?.(() => {});
+    }
+  }, [user?.id, isSuperAdmin, isRegularAdmin, hwRequests]);
 
   // Ensure users only access tabs permitted for their role
   const effectiveTab =
@@ -706,6 +829,7 @@ export default function App() {
                 bugs={bugs}
                 bugComments={bugComments}
                 bellConfig={bellConfig}
+                navRequest={adminNavReq}
                 onBellConfigSaved={cfg => setBellConfig(cfg)}
                 onUpdateBugStatusLocal={(bugId, status) =>
                   setBugs(prev => prev.map(b => (b.id === bugId ? { ...b, status } : b)))
@@ -730,6 +854,7 @@ export default function App() {
                 onChangeTheme={setThemeMode}
                 myBugs={myBugs}
                 bugComments={bugComments}
+                openMyBugsSignal={settingsMyBugsReq}
                 onReloadProfile={async () => {
                   const prof = await loadMyProfile(user);
                   await loadMembersData(prof || profile);

@@ -30,9 +30,13 @@ import {
   getDateForWeekday,
   getFileExtLabel,
   getNextLessonBreakInfo,
+  isFridayAfterSchool,
+  isSafeHttpUrl,
   isWindowLesson,
   LESSON_FILES_BUCKET,
   MAX_LESSON_FILE_MB,
+  removeStoragePaths,
+  removeStorageUrls,
   SUBJECT_SUGGESTIONS,
   supabase
 } from '../lib/supabase';
@@ -100,7 +104,8 @@ export default function SchedulePage({
 
   const [editMode, setEditMode] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [detailLesson, setDetailLesson] = useState(null);
+  const [detailLessonId, setDetailLessonId] = useState(null);
+  const detailLesson = useMemo(() => lessons.find(l => l.id === detailLessonId) || null, [lessons, detailLessonId]);
   const [animateEnter, setAnimateEnter] = useState(!initialLessonsAnimated);
   const [enterAnimKey, setEnterAnimKey] = useState(0);
 
@@ -128,15 +133,23 @@ export default function SchedulePage({
       localStorage.setItem(SILENT_STORAGE_KEY, val ? '1' : '0');
     } catch (e) {}
   };
-  const [edPhotos, setEdPhotos] = useState([]); // saved URLs
-  const [pendingPhotos, setPendingPhotos] = useState([]); // { file, preview }
+  const [edPhotoItems, setEdPhotoItems] = useState([]); // { kind: 'saved', url } | { kind: 'pending', file, preview }
+  const edPhotoItemsRef = useRef([]);
+  edPhotoItemsRef.current = edPhotoItems;
   const [edAttachments, setEdAttachments] = useState([]);
   const [edSaving, setEdSaving] = useState(false);
+  const edSavingRef = useRef(false);
   const [edSaveStatus, setEdSaveStatus] = useState('');
   const [edUploadPct, setEdUploadPct] = useState(0);
   const [edFilesUploading, setEdFilesUploading] = useState(false);
   const [edMsg, setEdMsg] = useState('');
-  const [cropTarget, setCropTarget] = useState(null); // { kind: 'saved' | 'pending', index, src }
+  const [cropTarget, setCropTarget] = useState(null); // { index, src }
+  const pendingRemovedFilesRef = useRef([]);
+  const sessionUploadedFilesRef = useRef([]);
+  const doneInFlightRef = useRef(new Set());
+  const reorderingRef = useRef(false);
+  const dragRafRef = useRef(0);
+  const prefetchedShareRef = useRef({ key: '', files: [] });
 
   // Announcements state
   const [annEditorOpen, setAnnEditorOpen] = useState(false);
@@ -155,6 +168,8 @@ export default function SchedulePage({
   // Clear homework confirmation sheet
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [confirmDeleteLesson, setConfirmDeleteLesson] = useState(null);
+  const [confirmLoadBaseOpen, setConfirmLoadBaseOpen] = useState(false);
+  const [baseActionLoading, setBaseActionLoading] = useState(false);
 
   // Homework request sheet
   const [reqComment, setReqComment] = useState('');
@@ -181,6 +196,7 @@ export default function SchedulePage({
 
   // Live lesson & break countdown + interactive 3-pane day swipe state
   const [nowTick, setNowTick] = useState(() => Date.now());
+  const lastMinuteRef = useRef(Math.floor(Date.now() / 60000));
   const [visualBarDay, setVisualBarDay] = useState(null);
   const pageRef = useRef(null);
   const viewportRef = useRef(null);
@@ -194,9 +210,56 @@ export default function SchedulePage({
   const latestSwipeMetaRef = useRef({ prevDayId: 1, nextDayId: 2, onSelectDay });
 
   useEffect(() => {
-    const id = setInterval(() => setNowTick(Date.now()), 15000);
+    const id = setInterval(() => {
+      const now = Date.now();
+      const curMin = Math.floor(now / 60000);
+      if (curMin !== lastMinuteRef.current) {
+        lastMinuteRef.current = curMin;
+        setNowTick(now);
+      }
+    }, 15000);
     return () => clearInterval(id);
   }, []);
+
+  useEffect(() => () => {
+    if (dragRafRef.current) cancelAnimationFrame(dragRafRef.current);
+    edPhotoItemsRef.current.forEach(item => {
+      if (item.kind === 'pending' && item.preview) URL.revokeObjectURL(item.preview);
+    });
+    if (sessionUploadedFilesRef.current.length > 0) {
+      removeStoragePaths(LESSON_FILES_BUCKET, sessionUploadedFilesRef.current);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!detailLesson) {
+      prefetchedShareRef.current = { key: '', files: [] };
+      return;
+    }
+    const photoUrls = Array.isArray(detailLesson.photo_urls) ? detailLesson.photo_urls.filter(Boolean) : [];
+    const key = `${detailLesson.id}:${photoUrls.join('|')}`;
+    if (!photoUrls.length || typeof File !== 'function' || prefetchedShareRef.current.key === key) return;
+    let active = true;
+    Promise.allSettled(
+      photoUrls.map(async (url, idx) => {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const blob = await res.blob();
+        const mime = blob.type && blob.type.startsWith('image/') ? blob.type : 'image/jpeg';
+        const ext = mime === 'image/png' ? 'png' : (mime === 'image/webp' ? 'webp' : 'jpg');
+        return new File([blob], `hw-photo-${idx + 1}.${ext}`, { type: mime });
+      })
+    ).then(settled => {
+      if (!active) return;
+      const files = settled.filter(r => r.status === 'fulfilled' && r.value).map(r => r.value);
+      if (files.length) {
+        prefetchedShareRef.current = { key, files };
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [detailLesson]);
 
   useEffect(() => {
     if (!scheduleLoaded || !animateEnter) return;
@@ -211,8 +274,12 @@ export default function SchedulePage({
   };
 
   const nowDate = useMemo(() => new Date(nowTick), [nowTick]);
+  const afterFriSchool = useMemo(() => isFridayAfterSchool(lessons, lessonTimes, nowDate), [lessons, lessonTimes, nowDate]);
   const dayInfo = DAYS.find(d => d.id === selectedDay) || DAYS[0];
-  const dayDateStr = useMemo(() => formatDayDateRu(getDateForWeekday(selectedDay, nowDate)), [selectedDay, nowDate]);
+  const dayDateStr = useMemo(
+    () => formatDayDateRu(getDateForWeekday(selectedDay, nowDate, { afterFriSchool })),
+    [selectedDay, nowDate, afterFriSchool]
+  );
 
   const barSelectedDay = visualBarDay ?? selectedDay;
   const eyebrowTrackRef = useRef({ cur: barSelectedDay, dir: 1 });
@@ -226,8 +293,8 @@ export default function SchedulePage({
   const eyebrowDir = eyebrowTrackRef.current.dir;
   const eyebrowDayInfo = DAYS.find(d => d.id === barSelectedDay) || DAYS[0];
   const eyebrowDateStr = useMemo(
-    () => formatDayDateRu(getDateForWeekday(barSelectedDay, nowDate)),
-    [barSelectedDay, nowDate]
+    () => formatDayDateRu(getDateForWeekday(barSelectedDay, nowDate, { afterFriSchool })),
+    [barSelectedDay, nowDate, afterFriSchool]
   );
 
   const lessonsByDay = useMemo(() => {
@@ -272,13 +339,20 @@ export default function SchedulePage({
       }
       s.deltaY = deltaY;
       s.overIndex = overIndex;
-      setDragVisual({
-        draggedId: s.draggedId,
-        originIndex: s.originIndex,
-        overIndex,
-        deltaY,
-        stepSize: s.stepSize
-      });
+      if (!dragRafRef.current) {
+        dragRafRef.current = requestAnimationFrame(() => {
+          dragRafRef.current = 0;
+          const cur = dragSessionRef.current;
+          if (!cur.active) return;
+          setDragVisual({
+            draggedId: cur.draggedId,
+            originIndex: cur.originIndex,
+            overIndex: cur.overIndex,
+            deltaY: cur.deltaY,
+            stepSize: cur.stepSize
+          });
+        });
+      }
     };
 
     const onTouchMoveLock = e => {
@@ -290,6 +364,10 @@ export default function SchedulePage({
     const finishDrag = async () => {
       const s = dragSessionRef.current;
       if (!s.active) return;
+      if (dragRafRef.current) {
+        cancelAnimationFrame(dragRafRef.current);
+        dragRafRef.current = 0;
+      }
       const { draggedId, originIndex, overIndex, items } = s;
       dragSessionRef.current.active = false;
       setDraggingId(null);
@@ -309,7 +387,7 @@ export default function SchedulePage({
         .map((id, idx) => {
           const lesson = currentList.find(l => l.id === id);
           const newNum = idx + 1;
-          const newTime = lessonTimes[newNum] || lesson?.lesson_time || '';
+          const newTime = lessonTimes[newNum] || '';
           if (!lesson || (lesson.lesson_number === newNum && lesson.lesson_time === newTime)) return null;
           return { id, lesson_number: newNum, lesson_time: newTime };
         })
@@ -317,6 +395,7 @@ export default function SchedulePage({
 
       if (!updates.length) return;
 
+      reorderingRef.current = true;
       setPendingReorder({ day: Number(selectedDay), ids: finalIds });
       try {
         const res = await Promise.all(
@@ -332,6 +411,7 @@ export default function SchedulePage({
         }
         await onReloadAll();
       } finally {
+        reorderingRef.current = false;
         setPendingReorder(null);
       }
     };
@@ -341,6 +421,10 @@ export default function SchedulePage({
     window.addEventListener('pointerup', finishDrag);
     window.addEventListener('pointercancel', finishDrag);
     return () => {
+      if (dragRafRef.current) {
+        cancelAnimationFrame(dragRafRef.current);
+        dragRafRef.current = 0;
+      }
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('touchmove', onTouchMoveLock);
       window.removeEventListener('pointerup', finishDrag);
@@ -349,6 +433,7 @@ export default function SchedulePage({
   }, [lessonsByDay, selectedDay, lessonTimes, onReloadAll, onShowToast]);
 
   const startDragLesson = (e, lessonId) => {
+    if (reorderingRef.current) return;
     e.preventDefault();
     e.stopPropagation();
     const container = activeListRef.current;
@@ -398,23 +483,35 @@ export default function SchedulePage({
   const toggleDone = async (e, lesson) => {
     e.stopPropagation();
     if (!currentUser?.id || isWindowLesson(lesson)) return;
+    if (doneInFlightRef.current.has(lesson.id)) return;
+    doneInFlightRef.current.add(lesson.id);
     const wasDone = completedIds.has(lesson.id);
     onSetCompletedLocal?.(lesson.id, !wasDone);
     logAppActivity(currentUser.id, 'toggle_done', `${wasDone ? 'Снял' : 'Выполнил'}: ${lesson.subject || 'Урок'}`);
 
-    const { error } = wasDone
-      ? await supabase.from('user_completions').delete().eq('user_id', currentUser.id).eq('lesson_id', lesson.id)
-      : await supabase.from('user_completions').upsert({ user_id: currentUser.id, lesson_id: lesson.id, completed: true });
+    try {
+      const { error } = wasDone
+        ? await supabase.from('user_completions').delete().eq('user_id', currentUser.id).eq('lesson_id', lesson.id)
+        : await supabase.from('user_completions').upsert({ user_id: currentUser.id, lesson_id: lesson.id, completed: true });
 
-    if (error) {
-      onSetCompletedLocal?.(lesson.id, wasDone);
-      onShowToast('Не удалось сохранить отметку: ' + error.message);
+      if (error) {
+        onSetCompletedLocal?.(lesson.id, wasDone);
+        onShowToast('Не удалось сохранить отметку: ' + error.message);
+      }
+    } finally {
+      doneInFlightRef.current.delete(lesson.id);
     }
   };
 
   const openEditor = (lesson = null) => {
-    pendingPhotos.forEach(p => p.preview && URL.revokeObjectURL(p.preview));
-    setPendingPhotos([]);
+    edPhotoItemsRef.current.forEach(item => {
+      if (item.kind === 'pending' && item.preview) URL.revokeObjectURL(item.preview);
+    });
+    if (sessionUploadedFilesRef.current.length > 0) {
+      removeStoragePaths(LESSON_FILES_BUCKET, sessionUploadedFilesRef.current);
+    }
+    sessionUploadedFilesRef.current = [];
+    pendingRemovedFilesRef.current = [];
     setEditingLesson(lesson);
     const win = lesson ? isWindowLesson(lesson) : false;
     const exam = lesson && !win ? getLessonExam(lesson) : null;
@@ -425,16 +522,23 @@ export default function SchedulePage({
     setEdIsExam(Boolean(exam));
     setEdExamNote(exam?.label && exam.label !== 'Контрольная' ? exam.label : '');
     setEdCancelled(Boolean(lesson?.is_cancelled));
-    setEdPhotos(Array.isArray(lesson?.photo_urls) ? [...lesson.photo_urls] : []);
+    setEdPhotoItems(Array.isArray(lesson?.photo_urls) ? lesson.photo_urls.filter(Boolean).map(url => ({ kind: 'saved', url })) : []);
     setEdAttachments(getLessonFiles(lesson));
     setEdMsg('');
-    setDetailLesson(null);
+    setDetailLessonId(null);
     setEditorOpen(true);
   };
 
-  const closeEditor = () => {
-    pendingPhotos.forEach(p => p.preview && URL.revokeObjectURL(p.preview));
-    setPendingPhotos([]);
+  const closeEditor = (saved = false) => {
+    edPhotoItemsRef.current.forEach(item => {
+      if (item.kind === 'pending' && item.preview) URL.revokeObjectURL(item.preview);
+    });
+    if (!saved && sessionUploadedFilesRef.current.length > 0) {
+      removeStoragePaths(LESSON_FILES_BUCKET, sessionUploadedFilesRef.current);
+    }
+    sessionUploadedFilesRef.current = [];
+    pendingRemovedFilesRef.current = [];
+    setEdPhotoItems([]);
     setCropTarget(null);
     setEditorOpen(false);
   };
@@ -446,26 +550,21 @@ export default function SchedulePage({
     }
     const file = new File([blob], `hw-crop-${Date.now()}.jpg`, { type: 'image/jpeg' });
     const preview = URL.createObjectURL(blob);
-    if (cropTarget.kind === 'pending') {
-      setPendingPhotos(prev =>
-        prev.map((item, idx) => {
-          if (idx !== cropTarget.index) return item;
-          if (item.preview) URL.revokeObjectURL(item.preview);
-          return { file, preview };
-        })
-      );
-    } else if (cropTarget.kind === 'saved') {
-      setEdPhotos(prev => prev.filter((_, idx) => idx !== cropTarget.index));
-      setPendingPhotos(prev => [...prev, { file, preview }]);
-    }
+    setEdPhotoItems(prev =>
+      prev.map((item, idx) => {
+        if (idx !== cropTarget.index) return item;
+        if (item.kind === 'pending' && item.preview) URL.revokeObjectURL(item.preview);
+        return { kind: 'pending', file, preview };
+      })
+    );
     setCropTarget(null);
   };
 
   const handlePickPhotos = fileList => {
     const files = Array.from(fileList || []);
     if (!files.length) return;
-    const next = files.map(file => ({ file, preview: URL.createObjectURL(file) }));
-    setPendingPhotos(prev => [...prev, ...next]);
+    const next = files.map(file => ({ kind: 'pending', file, preview: URL.createObjectURL(file) }));
+    setEdPhotoItems(prev => [...prev, ...next]);
   };
 
   const handlePickFiles = async fileList => {
@@ -487,6 +586,7 @@ export default function SchedulePage({
           onShowToast('Ошибка загрузки: ' + error.message);
           continue;
         }
+        sessionUploadedFilesRef.current.push(storagePath);
         const { data: pub } = supabase.storage.from(LESSON_FILES_BUCKET).getPublicUrl(storagePath);
         setEdAttachments(prev => [
           ...prev,
@@ -505,52 +605,70 @@ export default function SchedulePage({
     }
   };
 
-  const removeAttachment = async idx => {
+  const removeAttachment = idx => {
     const item = edAttachments[idx];
     if (item?.type === 'file' && item?.path) {
-      await supabase.storage.from(LESSON_FILES_BUCKET).remove([item.path]).catch(() => {});
+      if (sessionUploadedFilesRef.current.includes(item.path)) {
+        sessionUploadedFilesRef.current = sessionUploadedFilesRef.current.filter(p => p !== item.path);
+        removeStoragePaths(LESSON_FILES_BUCKET, [item.path]);
+      } else {
+        pendingRemovedFilesRef.current.push(item.path);
+      }
     }
     setEdAttachments(prev => prev.filter((_, i) => i !== idx));
   };
 
   const handleSaveLesson = async () => {
-    if (edSaving) return;
+    if (edSavingRef.current || edSaving) return;
     setEdMsg('');
 
     const numVal = Math.max(1, Math.min(12, Number(edNum) || 1));
     const lessonTime = lessonTimes[numVal] || '';
     const dayOfWeek = editingLesson ? editingLesson.day_of_week : selectedDay;
 
-    let payload;
-    if (edType === 'window') {
-      payload = {
-        day_of_week: dayOfWeek,
-        lesson_number: numVal,
-        subject: 'Нет урока',
-        teacher: '',
-        lesson_time: lessonTime,
-        homework: '',
-        is_cancelled: false,
-        photo_urls: [],
-        attachments: []
-      };
-    } else {
-      const cleanSubj = edSubject.trim();
+    let cleanSubj = '';
+    if (edType !== 'window') {
+      cleanSubj = edSubject.trim();
       if (!cleanSubj) {
         setEdMsg('Введите название предмета');
         return;
       }
-      setEdSaving(true);
-      try {
-        let newUrls = [];
-        if (pendingPhotos.length > 0) {
-          const total = pendingPhotos.length;
+    }
+
+    edSavingRef.current = true;
+    setEdSaving(true);
+    const uploadedNewPhotoPaths = [];
+
+    try {
+      let payload;
+      if (edType === 'window') {
+        payload = {
+          day_of_week: dayOfWeek,
+          lesson_number: numVal,
+          subject: 'Нет урока',
+          teacher: '',
+          lesson_time: lessonTime,
+          homework: '',
+          is_cancelled: false,
+          photo_urls: [],
+          attachments: []
+        };
+      } else {
+        const curItems = edPhotoItemsRef.current;
+        const pendingEntries = curItems
+          .map((item, idx) => (item.kind === 'pending' ? { item, idx } : null))
+          .filter(Boolean);
+
+        let uploadedUrls = [];
+        if (pendingEntries.length > 0) {
+          const total = pendingEntries.length;
           let doneCount = 0;
           setEdSaveStatus(`Загрузка фото (0/${total})...`);
           setEdUploadPct(10);
+          const uploadedByIdx = new Map();
 
-          newUrls = await Promise.all(
-            pendingPhotos.map(async (item, idx) => {
+          await Promise.all(
+            pendingEntries.map(async ({ item, idx }) => {
               const compressed = await compressImage(item.file, 1280, 0.78);
               const path = `${Date.now()}_${idx}_${Math.random().toString(36).slice(2)}.jpg`;
               const { error: upErr } = await supabase.storage.from('diary-photos').upload(path, compressed, {
@@ -558,15 +676,20 @@ export default function SchedulePage({
                 cacheControl: '31536000'
               });
               if (upErr) throw upErr;
+              uploadedNewPhotoPaths.push(path);
               const { data: pub } = supabase.storage.from('diary-photos').getPublicUrl(path);
               doneCount += 1;
               setEdSaveStatus(`Загрузка фото (${doneCount}/${total})...`);
               setEdUploadPct(Math.round(15 + (doneCount / total) * 70));
-              return pub.publicUrl;
+              uploadedByIdx.set(idx, pub.publicUrl);
             })
           );
+          uploadedUrls = curItems
+            .map((item, idx) => (item.kind === 'saved' ? item.url : uploadedByIdx.get(idx)))
+            .filter(Boolean);
+        } else {
+          uploadedUrls = curItems.filter(item => item.kind === 'saved').map(item => item.url);
         }
-        const uploadedUrls = [...edPhotos, ...newUrls];
 
         const teacher =
           findTeacherForSubject(cleanSubj, lessons) ||
@@ -588,21 +711,13 @@ export default function SchedulePage({
           photo_urls: uploadedUrls,
           attachments: finalAttachments
         };
-      } catch (err) {
-        setEdMsg(err?.message || 'Не удалось загрузить фотографии');
-        setEdSaving(false);
-        setEdSaveStatus('');
-        setEdUploadPct(0);
-        return;
       }
-    }
 
-    setEdSaving(true);
-    setEdSaveStatus('Сохранение урока...');
-    setEdUploadPct(92);
-    try {
+      setEdSaveStatus('Сохранение урока...');
+      setEdUploadPct(92);
+
       const prevHw = String(editingLesson?.homework || '').trim();
-      const prevPhotos = editingLesson?.photo_urls || [];
+      const prevPhotos = Array.isArray(editingLesson?.photo_urls) ? editingLesson.photo_urls : [];
       const prevAttach = getLessonFiles(editingLesson);
       const hadHwBefore = Boolean(prevHw || prevPhotos.length || prevAttach.length);
 
@@ -615,16 +730,28 @@ export default function SchedulePage({
 
       let savedId = editingLesson?.id || null;
       if (savedId) {
-        const { error } = await supabase.from('lessons').update(payload).eq('id', savedId);
+        const { data: updatedRows, error } = await supabase.from('lessons').update(payload).eq('id', savedId).select('id');
         if (error) throw error;
+        if (!Array.isArray(updatedRows) || !updatedRows.length) throw new Error('Нет прав на изменение урока');
       } else {
         const { data: inserted, error } = await supabase.from('lessons').insert([payload]).select('id').single();
         if (error) throw error;
         savedId = inserted?.id || null;
       }
 
+      // Clean up replaced/deleted photos and deferred deleted files only after DB succeeds
+      const keptPhotoSet = new Set(payload.photo_urls || []);
+      const removedPhotos = prevPhotos.filter(u => u && !keptPhotoSet.has(u));
+      if (removedPhotos.length) removeStorageUrls('diary-photos', removedPhotos);
+
+      const filesToDelete = [...pendingRemovedFilesRef.current];
+      if (edType === 'window') {
+        filesToDelete.push(...prevAttach.map(a => a.path).filter(Boolean), ...sessionUploadedFilesRef.current);
+      }
+      if (filesToDelete.length) removeStoragePaths(LESSON_FILES_BUCKET, filesToDelete);
+
       logAppActivity(currentUser?.id, 'save_lesson', `${editingLesson ? 'Изменил' : 'Добавил'}: ${payload.subject || 'Урок'}`);
-      closeEditor();
+      closeEditor(true);
       await onReloadAll();
 
       if (isWindowLesson(payload)) {
@@ -645,8 +772,12 @@ export default function SchedulePage({
         }
       }
     } catch (err) {
+      if (uploadedNewPhotoPaths.length > 0) {
+        removeStoragePaths('diary-photos', uploadedNewPhotoPaths);
+      }
       setEdMsg(err?.message || 'Ошибка сохранения');
     } finally {
+      edSavingRef.current = false;
       setEdSaving(false);
       setEdSaveStatus('');
       setEdUploadPct(0);
@@ -655,28 +786,51 @@ export default function SchedulePage({
 
   const handleDeleteLesson = async lesson => {
     if (!lesson?.id) return;
-    const { error } = await supabase.from('lessons').delete().eq('id', lesson.id);
+    const { data, error } = await supabase.from('lessons').delete().eq('id', lesson.id).select('id');
     if (error) {
       onShowToast('Ошибка удаления: ' + error.message);
       return;
     }
+    if (!Array.isArray(data) || !data.length) {
+      onShowToast('Нет прав на удаление урока');
+      return;
+    }
+    const oldPhotos = Array.isArray(lesson.photo_urls) ? lesson.photo_urls : [];
+    const oldFilePaths = [
+      ...getLessonFiles(lesson).map(a => a.path).filter(Boolean),
+      ...pendingRemovedFilesRef.current,
+      ...sessionUploadedFilesRef.current
+    ];
+    if (oldPhotos.length) removeStorageUrls('diary-photos', oldPhotos);
+    if (oldFilePaths.length) removeStoragePaths(LESSON_FILES_BUCKET, oldFilePaths);
+
     logAppActivity(currentUser?.id, 'delete_lesson', lesson.subject || `#${lesson.id}`);
     setConfirmDeleteLesson(null);
-    closeEditor();
+    closeEditor(true);
     onShowToast('Урок удалён');
     await onReloadAll();
   };
 
   const handleClearDayHomework = async () => {
     setConfirmClearOpen(false);
-    const { error } = await supabase
+    const oldPhotos = baseDayLessons.flatMap(l => (Array.isArray(l.photo_urls) ? l.photo_urls : []));
+    const oldFilePaths = baseDayLessons.flatMap(l => getLessonFiles(l).map(a => a.path).filter(Boolean));
+
+    const { data, error } = await supabase
       .from('lessons')
       .update({ homework: '', photo_urls: [], attachments: [] })
-      .eq('day_of_week', selectedDay);
+      .eq('day_of_week', selectedDay)
+      .select('id');
     if (error) {
       onShowToast('Ошибка очистки ДЗ: ' + error.message);
       return;
     }
+    if (baseDayLessons.length > 0 && (!Array.isArray(data) || !data.length)) {
+      onShowToast('Нет прав на очистку ДЗ');
+      return;
+    }
+    if (oldPhotos.length) removeStorageUrls('diary-photos', oldPhotos);
+    if (oldFilePaths.length) removeStoragePaths(LESSON_FILES_BUCKET, oldFilePaths);
     onShowToast(`ДЗ за ${dayInfo.full.toLowerCase()} очищено`);
     await onReloadAll();
   };
@@ -707,34 +861,55 @@ export default function SchedulePage({
       onShowToast('На этот день нет уроков');
       return;
     }
-    const { error: delErr } = await supabase.from('base_lessons').delete().eq('day_of_week', selectedDay);
-    if (delErr) {
-      onShowToast('Ошибка: ' + delErr.message);
-      return;
+    if (baseActionLoading) return;
+    setBaseActionLoading(true);
+    try {
+      const { data: oldBase, error: fetchErr } = await supabase
+        .from('base_lessons')
+        .select('id')
+        .eq('day_of_week', selectedDay);
+      if (fetchErr) {
+        onShowToast('Ошибка: ' + fetchErr.message);
+        return;
+      }
+      const oldIds = (oldBase || []).map(r => r.id).filter(Boolean);
+      const rows = baseDayLessons.map(l => ({
+        day_of_week: selectedDay,
+        lesson_number: l.lesson_number,
+        subject: l.subject,
+        teacher: isWindowLesson(l) ? '' : l.teacher || findTeacherForSubject(l.subject, lessons) || '',
+        lesson_time: lessonTimes[l.lesson_number] || l.lesson_time || ''
+      }));
+      const { data: insData, error: insErr } = await supabase.from('base_lessons').insert(rows).select('id');
+      if (insErr) {
+        onShowToast('Ошибка: ' + insErr.message);
+        return;
+      }
+      const insertedIds = (insData || []).map(r => r.id).filter(Boolean);
+      if (oldIds.length) {
+        const { error: delErr } = await supabase.from('base_lessons').delete().in('id', oldIds);
+        if (delErr) {
+          if (insertedIds.length) await supabase.from('base_lessons').delete().in('id', insertedIds);
+          onShowToast('Ошибка: ' + delErr.message);
+          return;
+        }
+      }
+      setBaseSheetOpen(false);
+      onShowToast('Основное расписание сохранено');
+    } finally {
+      setBaseActionLoading(false);
     }
-    const rows = baseDayLessons.map(l => ({
-      day_of_week: selectedDay,
-      lesson_number: l.lesson_number,
-      subject: l.subject,
-      teacher: isWindowLesson(l) ? '' : l.teacher || findTeacherForSubject(l.subject, lessons) || '',
-      lesson_time: lessonTimes[l.lesson_number] || l.lesson_time || ''
-    }));
-    const { error: insErr } = await supabase.from('base_lessons').insert(rows);
-    if (insErr) {
-      onShowToast('Ошибка: ' + insErr.message);
-      return;
-    }
-    setBaseSheetOpen(false);
-    onShowToast('Основное расписание сохранено');
   };
 
   const loadBaseIntoDay = async () => {
-    const { error: delErr } = await supabase.from('lessons').delete().eq('day_of_week', selectedDay);
-    if (delErr) {
-      onShowToast('Ошибка: ' + delErr.message);
-      return;
-    }
-    if (baseRows.length) {
+    if (baseActionLoading || !baseRows.length) return;
+    setBaseActionLoading(true);
+    try {
+      const oldDayLessons = baseDayLessons;
+      const oldIds = oldDayLessons.map(l => l.id).filter(Boolean);
+      const oldPhotos = oldDayLessons.flatMap(l => (Array.isArray(l.photo_urls) ? l.photo_urls : []));
+      const oldFilePaths = oldDayLessons.flatMap(l => getLessonFiles(l).map(a => a.path).filter(Boolean));
+
       const payload = baseRows.map(r => ({
         day_of_week: selectedDay,
         lesson_number: r.lesson_number,
@@ -746,15 +921,32 @@ export default function SchedulePage({
         photo_urls: [],
         attachments: []
       }));
-      const { error: insErr } = await supabase.from('lessons').insert(payload);
+      const { data: insData, error: insErr } = await supabase.from('lessons').insert(payload).select('id');
       if (insErr) {
         onShowToast('Ошибка: ' + insErr.message);
         return;
       }
+      const insertedIds = (insData || []).map(r => r.id).filter(Boolean);
+
+      if (oldIds.length) {
+        const { error: delErr } = await supabase.from('lessons').delete().in('id', oldIds);
+        if (delErr) {
+          if (insertedIds.length) await supabase.from('lessons').delete().in('id', insertedIds);
+          onShowToast('Ошибка: ' + delErr.message);
+          return;
+        }
+      }
+
+      if (oldPhotos.length) removeStorageUrls('diary-photos', oldPhotos);
+      if (oldFilePaths.length) removeStoragePaths(LESSON_FILES_BUCKET, oldFilePaths);
+
+      setConfirmLoadBaseOpen(false);
+      setBaseSheetOpen(false);
+      onShowToast(`Основное расписание загружено (${dayInfo.short})`);
+      await onReloadAll();
+    } finally {
+      setBaseActionLoading(false);
     }
-    setBaseSheetOpen(false);
-    onShowToast(`Основное расписание загружено (${dayInfo.short})`);
-    await onReloadAll();
   };
 
   const openAnnEditor = (ann = null) => {
@@ -814,9 +1006,10 @@ export default function SchedulePage({
   const shareLessonTelegram = async lesson => {
     if (!lesson) return;
     const shareDay = DAYS.find(d => d.id === Number(lesson.day_of_week))?.full || dayInfo.full;
-    const shareDate = formatDayDateRu(getDateForWeekday(lesson.day_of_week));
+    const shareDate = formatDayDateRu(getDateForWeekday(lesson.day_of_week, new Date(), { afterFriSchool }));
     const dateLine = [shareDay, shareDate].filter(Boolean).join(', ');
     const photoUrls = Array.isArray(lesson.photo_urls) ? lesson.photo_urls.filter(Boolean) : [];
+    const shareKey = `${lesson.id}:${photoUrls.join('|')}`;
     const exam = getLessonExam(lesson);
     const attach = getLessonFiles(lesson);
 
@@ -842,17 +1035,20 @@ export default function SchedulePage({
       try {
         const probe = new File([new Uint8Array([1])], 'probe.jpg', { type: 'image/jpeg' });
         if (navigator.canShare({ files: [probe], text: baseText })) {
-          const settled = await Promise.allSettled(
-            photoUrls.map(async (url, idx) => {
-              const res = await fetch(url);
-              if (!res.ok) throw new Error('HTTP ' + res.status);
-              const blob = await res.blob();
-              const mime = blob.type && blob.type.startsWith('image/') ? blob.type : 'image/jpeg';
-              const ext = mime === 'image/png' ? 'png' : (mime === 'image/webp' ? 'webp' : 'jpg');
-              return new File([blob], `hw-photo-${idx + 1}.${ext}`, { type: mime });
-            })
-          );
-          const files = settled.filter(r => r.status === 'fulfilled' && r.value).map(r => r.value);
+          let files = prefetchedShareRef.current.key === shareKey ? prefetchedShareRef.current.files : null;
+          if (!files || !files.length) {
+            const settled = await Promise.allSettled(
+              photoUrls.map(async (url, idx) => {
+                const res = await fetch(url);
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const blob = await res.blob();
+                const mime = blob.type && blob.type.startsWith('image/') ? blob.type : 'image/jpeg';
+                const ext = mime === 'image/png' ? 'png' : (mime === 'image/webp' ? 'webp' : 'jpg');
+                return new File([blob], `hw-photo-${idx + 1}.${ext}`, { type: mime });
+              })
+            );
+            files = settled.filter(r => r.status === 'fulfilled' && r.value).map(r => r.value);
+          }
           if (files.length && navigator.canShare({ files, text: baseText })) {
             await navigator.share({ files, text: baseText });
             return;
@@ -866,7 +1062,8 @@ export default function SchedulePage({
     const tgUrl = photoUrls.length
       ? `https://t.me/share/url?url=${encodeURIComponent(photoUrls[0])}&text=${encodeURIComponent(buildText(true))}`
       : `https://t.me/share/url?url=%20&text=${encodeURIComponent(baseText)}`;
-    window.open(tgUrl, '_blank', 'noopener,noreferrer');
+    const win = window.open(tgUrl, '_blank', 'noopener,noreferrer');
+    if (!win) window.location.href = tgUrl;
   };
 
   const myActiveDayReq = useMemo(
@@ -952,6 +1149,7 @@ export default function SchedulePage({
       const activeDx = swipeRef.current.active && swipeRef.current.axis === 'x' ? swipeRef.current.lastDx : 0;
       if (!activeDx) {
         viewportRef.current?.classList.remove('is-swiping');
+        viewportRef.current?.style.removeProperty('--swipe-h');
       }
       trackRef.current.style.transition = 'none';
       trackRef.current.style.transform = activeDx
@@ -980,7 +1178,11 @@ export default function SchedulePage({
       }
       if (st.axis === 'x') {
         if (e.cancelable) e.preventDefault();
-        viewportRef.current?.classList.add('is-swiping');
+        const vp = viewportRef.current;
+        if (vp && !vp.classList.contains('is-swiping')) {
+          vp.style.setProperty('--swipe-h', `${vp.offsetHeight}px`);
+          vp.classList.add('is-swiping');
+        }
         const clampedDx = Math.max(-st.width, Math.min(st.width, dx));
         st.lastDx = clampedDx;
         if (trackRef.current) {
@@ -996,6 +1198,7 @@ export default function SchedulePage({
 
   const handleSwipeStart = e => {
     if (editMode || draggingId) return;
+    if (e.touches.length > 1 || swipeRef.current.active) return;
     if (e.target.closest('input, textarea, select, .sheet-backdrop, .lightbox, .crop-overlay')) return;
     const t = e.touches?.[0];
     if (!t) return;
@@ -1045,6 +1248,7 @@ export default function SchedulePage({
     const track = trackRef.current;
     if (axis !== 'x' || !track) {
       viewportRef.current?.classList.remove('is-swiping');
+      viewportRef.current?.style.removeProperty('--swipe-h');
       return;
     }
 
@@ -1058,6 +1262,7 @@ export default function SchedulePage({
       clearTimeout(swipeTimerRef.current);
       swipeTimerRef.current = setTimeout(() => {
         viewportRef.current?.classList.remove('is-swiping');
+        viewportRef.current?.style.removeProperty('--swipe-h');
       }, 325);
       return;
     }
@@ -1198,7 +1403,7 @@ export default function SchedulePage({
                       openEditor(l);
                     } else if (!win) {
                       logAppActivity(currentUser?.id, 'view_lesson', l.subject || 'Урок');
-                      setDetailLesson(l);
+                      setDetailLessonId(l.id);
                     }
                   }}
                 >
@@ -1271,19 +1476,26 @@ export default function SchedulePage({
 
                     {!win && attach.length > 0 && (
                       <div className="lesson-files-row">
-                        {attach.map((att, aIdx) => (
-                          <a
-                            key={aIdx}
-                            href={att.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="file-chip"
-                            onClick={e => e.stopPropagation()}
-                          >
-                            <Paperclip size={13} />
-                            <span>{att.name}</span>
-                          </a>
-                        ))}
+                        {attach.map((att, aIdx) =>
+                          isSafeHttpUrl(att.url) ? (
+                            <a
+                              key={aIdx}
+                              href={att.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="file-chip"
+                              onClick={e => e.stopPropagation()}
+                            >
+                              <Paperclip size={13} />
+                              <span>{att.name}</span>
+                            </a>
+                          ) : (
+                            <div key={aIdx} className="file-chip">
+                              <Paperclip size={13} />
+                              <span>{att.name}</span>
+                            </div>
+                          )
+                        )}
                       </div>
                     )}
                   </div>
@@ -1376,7 +1588,13 @@ export default function SchedulePage({
             aria-selected={d.id === barSelectedDay}
             className={`days-bar-btn ${d.id === barSelectedDay ? 'active' : ''}`}
             onClick={() => {
-              if (d.id !== selectedDay) {
+              if (d.id !== barSelectedDay || swipeLockRef.current) {
+                clearTimeout(swipeTimerRef.current);
+                swipeLockRef.current = false;
+                pendingSwipeTargetRef.current = null;
+                setVisualBarDay(null);
+                viewportRef.current?.classList.remove('is-swiping');
+                viewportRef.current?.style.removeProperty('--swipe-h');
                 onSelectDay(d.id);
                 triggerEnterAnim();
               }
@@ -1486,7 +1704,7 @@ export default function SchedulePage({
       {/* Lesson Detail Sheet */}
       <BottomSheet
         open={Boolean(detailLesson)}
-        onClose={() => setDetailLesson(null)}
+        onClose={() => setDetailLessonId(null)}
         title={detailLesson ? `${detailLesson.lesson_number}. ${detailLesson.subject}` : ''}
         rightExtra={
           isAdmin && detailLesson ? (
@@ -1550,15 +1768,8 @@ export default function SchedulePage({
 
             {detailFiles.length > 0 && (
               <div className="attach-list">
-                {detailFiles.map((att, idx) => (
-                  <a
-                    key={idx}
-                    href={att.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="attach-row"
-                    style={{ textDecoration: 'none', color: 'var(--text)' }}
-                  >
+                {detailFiles.map((att, idx) => {
+                  const rowBody = (
                     <div className="row" style={{ minWidth: 0 }}>
                       <FileText size={18} color="var(--accent)" />
                       <div style={{ minWidth: 0 }}>
@@ -1570,8 +1781,24 @@ export default function SchedulePage({
                         </div>
                       </div>
                     </div>
-                  </a>
-                ))}
+                  );
+                  return isSafeHttpUrl(att.url) ? (
+                    <a
+                      key={idx}
+                      href={att.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="attach-row"
+                      style={{ textDecoration: 'none', color: 'var(--text)' }}
+                    >
+                      {rowBody}
+                    </a>
+                  ) : (
+                    <div key={idx} className="attach-row" style={{ color: 'var(--text)' }}>
+                      {rowBody}
+                    </div>
+                  );
+                })}
               </div>
             )}
 
@@ -1589,7 +1816,9 @@ export default function SchedulePage({
       {/* Lesson Editor Sheet */}
       <BottomSheet
         open={editorOpen}
-        onClose={closeEditor}
+        onClose={() => {
+          if (!edSavingRef.current) closeEditor(false);
+        }}
         title={editingLesson ? (edType === 'window' ? 'Окно' : 'Урок и ДЗ') : 'Новый урок'}
         leftExtra={
           editingLesson ? (
@@ -1727,51 +1956,34 @@ export default function SchedulePage({
               <div className="field">
                 <label>Фотографии к ДЗ</label>
                 <div className="photo-grid">
-                  {edPhotos.map((url, idx) => (
-                    <div key={`saved-${url}`} className="photo-item">
-                      <img src={url} alt="" onClick={() => onOpenLightbox(edPhotos, idx)} />
-                      <button
-                        type="button"
-                        className="photo-crop-btn"
-                        onClick={() => setCropTarget({ kind: 'saved', index: idx, src: url })}
-                      >
-                        <Crop size={13} />
-                        <span>Обрезать</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="photo-del-btn"
-                        onClick={() => setEdPhotos(prev => prev.filter((_, i) => i !== idx))}
-                        aria-label="Удалить фото"
-                      >
-                        <X size={15} />
-                      </button>
-                    </div>
-                  ))}
-                  {pendingPhotos.map((item, idx) => (
-                    <div key={`pending-${item.preview}`} className="photo-item">
-                      <img src={item.preview} alt="" onClick={() => onOpenLightbox([item.preview], 0)} />
-                      <button
-                        type="button"
-                        className="photo-crop-btn"
-                        onClick={() => setCropTarget({ kind: 'pending', index: idx, src: item.preview })}
-                      >
-                        <Crop size={13} />
-                        <span>Обрезать</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="photo-del-btn"
-                        onClick={() => {
-                          URL.revokeObjectURL(item.preview);
-                          setPendingPhotos(prev => prev.filter((_, i) => i !== idx));
-                        }}
-                        aria-label="Убрать фото"
-                      >
-                        <X size={15} />
-                      </button>
-                    </div>
-                  ))}
+                  {edPhotoItems.map((item, idx) => {
+                    const src = item.kind === 'saved' ? item.url : item.preview;
+                    const allSrcs = edPhotoItems.map(p => (p.kind === 'saved' ? p.url : p.preview));
+                    return (
+                      <div key={item.kind === 'saved' ? `saved-${item.url}-${idx}` : `pending-${item.preview}`} className="photo-item">
+                        <img src={src} alt="" onClick={() => onOpenLightbox(allSrcs, idx)} />
+                        <button
+                          type="button"
+                          className="photo-crop-btn"
+                          onClick={() => setCropTarget({ index: idx, src })}
+                        >
+                          <Crop size={13} />
+                          <span>Обрезать</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="photo-del-btn"
+                          onClick={() => {
+                            if (item.kind === 'pending' && item.preview) URL.revokeObjectURL(item.preview);
+                            setEdPhotoItems(prev => prev.filter((_, i) => i !== idx));
+                          }}
+                          aria-label="Удалить фото"
+                        >
+                          <X size={15} />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
                 <label className="upload-zone">
                   <ImagePlus size={16} />
@@ -1874,10 +2086,10 @@ export default function SchedulePage({
       {/* Base Schedule Sheet */}
       <BottomSheet
         open={baseSheetOpen}
-        onClose={() => setBaseSheetOpen(false)}
+        onClose={() => !baseActionLoading && setBaseSheetOpen(false)}
         title={`Основное · ${dayInfo.short}`}
         rightExtra={
-          <button type="button" className="sheet-save-btn" onClick={loadBaseIntoDay} disabled={baseLoading || !baseRows.length}>
+          <button type="button" className="sheet-save-btn" onClick={() => setConfirmLoadBaseOpen(true)} disabled={baseLoading || baseActionLoading || !baseRows.length}>
             Загрузить
           </button>
         }
@@ -1903,9 +2115,42 @@ export default function SchedulePage({
               ))}
             </div>
           )}
-          <button type="button" className="btn accent-soft" onClick={saveCurrentDayAsBase}>
-            Сохранить текущие уроки как основное
+          <button type="button" className="btn accent-soft" disabled={baseActionLoading} onClick={saveCurrentDayAsBase}>
+            {baseActionLoading ? 'Сохранение...' : 'Сохранить текущие уроки как основное'}
           </button>
+        </div>
+      </BottomSheet>
+
+      {/* Confirm Load Base Schedule Sheet */}
+      <BottomSheet
+        open={confirmLoadBaseOpen}
+        onClose={() => !baseActionLoading && setConfirmLoadBaseOpen(false)}
+        title="Загрузить основное расписание?"
+      >
+        <div className="stack">
+          <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+            Все текущие уроки, ДЗ, фото и файлы за {dayInfo.full.toLowerCase()} будут заменены шаблоном.
+          </p>
+          <div className="row" style={{ gap: 10 }}>
+            <button
+              type="button"
+              className="btn soft"
+              style={{ flex: 1 }}
+              disabled={baseActionLoading}
+              onClick={() => setConfirmLoadBaseOpen(false)}
+            >
+              Отмена
+            </button>
+            <button
+              type="button"
+              className="btn danger-soft"
+              style={{ flex: 1 }}
+              disabled={baseActionLoading}
+              onClick={loadBaseIntoDay}
+            >
+              {baseActionLoading ? 'Загрузка...' : 'Заменить'}
+            </button>
+          </div>
         </div>
       </BottomSheet>
 

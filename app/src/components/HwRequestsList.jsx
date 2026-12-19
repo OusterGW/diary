@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Trash2 } from 'lucide-react';
+import BottomSheet from './BottomSheet';
 import { DAYS, safeFullName, supabase } from '../lib/supabase';
 import { triggerHwPushNotification } from '../services/push';
 
@@ -12,6 +13,7 @@ export default function HwRequestsList({
   onShowToast
 }) {
   const [updatingId, setUpdatingId] = useState(null);
+  const [confirmDeleteReq, setConfirmDeleteReq] = useState(null);
   const membersMap = useMemo(() => new Map(members.map(m => [m.id, m])), [members]);
 
   const { activeRequests, doneRequests } = useMemo(() => {
@@ -37,12 +39,17 @@ export default function HwRequestsList({
     if (updatingId) return;
     setUpdatingId(reqId);
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('homework_requests')
         .update({ status, handled_by: currentUser?.id || null })
-        .eq('id', reqId);
+        .eq('id', reqId)
+        .select('id');
       if (error) {
         onShowToast?.('Ошибка: ' + error.message);
+        return;
+      }
+      if (!Array.isArray(data) || !data.length) {
+        onShowToast?.('Нет прав для этого действия');
         return;
       }
       triggerHwPushNotification(reqId);
@@ -56,11 +63,20 @@ export default function HwRequestsList({
     if (updatingId) return;
     setUpdatingId(reqId);
     try {
-      const { error } = await supabase.from('homework_requests').delete().eq('id', reqId);
+      const { data, error } = await supabase
+        .from('homework_requests')
+        .delete()
+        .eq('id', reqId)
+        .select('id');
       if (error) {
         onShowToast?.('Ошибка: ' + error.message);
         return;
       }
+      if (!Array.isArray(data) || !data.length) {
+        onShowToast?.('Нет прав для этого действия');
+        return;
+      }
+      setConfirmDeleteReq(null);
       onShowToast?.(isCancel ? 'Запрос отменён' : 'Запрос удалён');
       await onReloadAll?.();
     } finally {
@@ -110,7 +126,7 @@ export default function HwRequestsList({
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => deleteRequest(req.id, false)}
+                    onClick={() => setConfirmDeleteReq(req)}
                     aria-label="Удалить запрос"
                     style={{
                       width: 28,
@@ -224,7 +240,7 @@ export default function HwRequestsList({
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() => deleteRequest(req.id, false)}
+                        onClick={() => setConfirmDeleteReq(req)}
                         aria-label="Удалить запрос"
                         style={{
                           width: 26,
@@ -247,6 +263,38 @@ export default function HwRequestsList({
           </div>
         </div>
       )}
+
+      <BottomSheet
+        open={Boolean(confirmDeleteReq)}
+        onClose={() => !updatingId && setConfirmDeleteReq(null)}
+        title="Удаление запроса"
+      >
+        <div className="stack">
+          <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+            Удалить запрос ДЗ «{confirmDeleteReq?.subject}»?
+          </p>
+          <div className="row" style={{ gap: 10 }}>
+            <button
+              type="button"
+              className="btn soft"
+              style={{ flex: 1 }}
+              disabled={Boolean(updatingId)}
+              onClick={() => setConfirmDeleteReq(null)}
+            >
+              Отмена
+            </button>
+            <button
+              type="button"
+              className="btn danger-soft"
+              style={{ flex: 1 }}
+              disabled={Boolean(updatingId)}
+              onClick={() => deleteRequest(confirmDeleteReq.id, false)}
+            >
+              {updatingId === confirmDeleteReq?.id ? 'Удаление...' : 'Удалить'}
+            </button>
+          </div>
+        </div>
+      </BottomSheet>
     </div>
   );
 }

@@ -242,6 +242,29 @@ export function parseLessonTimeRange(str) {
   return { startMin, endMin };
 }
 
+export function getDayMaxEndMin(dayLessons = [], lessonTimes = computeLessonTimes(getBellScheduleConfig())) {
+  let maxEndMin = null;
+  for (const l of dayLessons) {
+    if (!l || l.is_cancelled || isWindowLesson(l)) continue;
+    const range = parseLessonTimeRange(l.lesson_time || lessonTimes[l.lesson_number] || '');
+    if (range && (maxEndMin === null || range.endMin > maxEndMin)) {
+      maxEndMin = range.endMin;
+    }
+  }
+  return maxEndMin;
+}
+
+export function isFridayAfterSchool(lessonsList = [], lessonTimes = computeLessonTimes(getBellScheduleConfig()), nowDate = new Date()) {
+  if (nowDate.getDay() !== 5) return false;
+  const source = lessonsList.length
+    ? lessonsList.filter(l => Number(l.day_of_week) === 5)
+    : (DEFAULT_BASE_SCHEDULE[5] || []);
+  const maxEndMin = getDayMaxEndMin(source, lessonTimes);
+  const nowMin = nowDate.getHours() * 60 + nowDate.getMinutes();
+  const switchAt = maxEndMin !== null ? maxEndMin + SMART_DAY_SWITCH_OFFSET_MIN : FALLBACK_AFTER_SCHOOL_MIN;
+  return nowMin >= switchAt;
+}
+
 export function getSmartDefaultDay(lessonsList = [], lessonTimes = computeLessonTimes(getBellScheduleConfig()), nowDate = new Date()) {
   const dow = nowDate.getDay();
   if (dow === 0 || dow === 6) return 1;
@@ -250,15 +273,7 @@ export function getSmartDefaultDay(lessonsList = [], lessonTimes = computeLesson
     ? lessonsList.filter(l => Number(l.day_of_week) === dow)
     : (DEFAULT_BASE_SCHEDULE[dow] || []);
 
-  let maxEndMin = null;
-  for (const l of source) {
-    if (!l || l.is_cancelled || isWindowLesson(l)) continue;
-    const range = parseLessonTimeRange(l.lesson_time || lessonTimes[l.lesson_number] || '');
-    if (range && (maxEndMin === null || range.endMin > maxEndMin)) {
-      maxEndMin = range.endMin;
-    }
-  }
-
+  const maxEndMin = getDayMaxEndMin(source, lessonTimes);
   const nowMin = nowDate.getHours() * 60 + nowDate.getMinutes();
   const switchAt = maxEndMin !== null ? maxEndMin + SMART_DAY_SWITCH_OFFSET_MIN : FALLBACK_AFTER_SCHOOL_MIN;
   if (nowMin >= switchAt) {
@@ -267,18 +282,19 @@ export function getSmartDefaultDay(lessonsList = [], lessonTimes = computeLesson
   return dow;
 }
 
-export function getDateForWeekday(dayOfWeek, now = new Date()) {
+export function getDateForWeekday(dayOfWeek, now = new Date(), options = {}) {
   const ref = now instanceof Date && !Number.isNaN(now.getTime()) ? new Date(now.getTime()) : new Date();
   const hour = ref.getHours();
   ref.setHours(12, 0, 0, 0);
   const dow = ref.getDay();
+  const targetDow = Math.min(6, Math.max(1, Number(dayOfWeek) || (dow === 0 ? 1 : dow)));
   const isFriEvening = dow === 5 && hour >= 18;
+  const isFriAfterSchoolNext = dow === 5 && hour < 18 && Boolean(options?.afterFriSchool) && targetDow < 5;
   const monday = new Date(ref);
   if (dow === 6) monday.setDate(ref.getDate() + 2);
   else if (dow === 0) monday.setDate(ref.getDate() + 1);
-  else if (isFriEvening) monday.setDate(ref.getDate() + 3);
+  else if (isFriEvening || isFriAfterSchoolNext) monday.setDate(ref.getDate() + 3);
   else monday.setDate(ref.getDate() - (dow - 1));
-  const targetDow = Math.min(6, Math.max(1, Number(dayOfWeek) || (dow === 0 ? 1 : dow)));
   monday.setDate(monday.getDate() + (targetDow - 1));
   return monday;
 }
@@ -436,16 +452,18 @@ export function pickAvatarColor(userId, explicitColor) {
   return AVATAR_COLORS[hash % AVATAR_COLORS.length];
 }
 
-export async function compressImage(file, maxWidth = 1280, quality = 0.82) {
+export async function compressImage(file, maxSize = 1280, quality = 0.82) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     const url = URL.createObjectURL(file);
     img.onload = () => {
       URL.revokeObjectURL(url);
       let { width, height } = img;
-      if (width > maxWidth) {
-        height = Math.round((height * maxWidth) / width);
-        width = maxWidth;
+      const maxDim = Math.max(width, height);
+      if (maxDim > maxSize) {
+        const ratio = maxSize / maxDim;
+        width = Math.max(1, Math.round(width * ratio));
+        height = Math.max(1, Math.round(height * ratio));
       }
       const canvas = document.createElement('canvas');
       canvas.width = width;
@@ -464,6 +482,40 @@ export async function compressImage(file, maxWidth = 1280, quality = 0.82) {
     };
     img.src = url;
   });
+}
+
+export function isSafeHttpUrl(url) {
+  return typeof url === 'string' && /^https?:\/\//i.test(url.trim());
+}
+
+export function extractStoragePath(publicUrl, bucket) {
+  if (typeof publicUrl !== 'string' || !bucket) return null;
+  const marker = `/storage/v1/object/public/${bucket}/`;
+  const idx = publicUrl.indexOf(marker);
+  if (idx === -1) return null;
+  const raw = publicUrl.slice(idx + marker.length).split(/[?#]/)[0];
+  if (!raw) return null;
+  try {
+    return decodeURIComponent(raw);
+  } catch (e) {
+    return raw;
+  }
+}
+
+export async function removeStoragePaths(bucket, paths = []) {
+  if (!bucket || !Array.isArray(paths) || !paths.length) return;
+  const unique = [...new Set(paths.map(p => (typeof p === 'string' ? p.trim() : '')).filter(Boolean))];
+  if (!unique.length) return;
+  try {
+    await supabase.storage.from(bucket).remove(unique);
+  } catch (e) {}
+}
+
+export async function removeStorageUrls(bucket, urls = []) {
+  if (!bucket || !Array.isArray(urls) || !urls.length) return;
+  const paths = urls.map(u => extractStoragePath(u, bucket)).filter(Boolean);
+  if (!paths.length) return;
+  await removeStoragePaths(bucket, paths);
 }
 
 export function formatFileSize(bytes) {

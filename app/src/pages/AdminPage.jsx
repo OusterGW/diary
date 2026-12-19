@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BarChart3, Bug, ChevronRight, Clock, EyeOff, Inbox, RefreshCw, Send, Trash2 } from 'lucide-react';
 import Avatar from '../components/Avatar';
 import BottomSheet from '../components/BottomSheet';
@@ -7,6 +7,7 @@ import {
   computeLessonTimes,
   getBellScheduleConfig,
   normalizeBellSchedule,
+  removeStorageUrls,
   safeFullName,
   saveBellScheduleConfigLocal,
   supabase
@@ -14,8 +15,11 @@ import {
 import { triggerBugStatusPush } from '../services/push';
 
 let statsCache = {
+  userId: null,
   visits: [],
   activityLogs: [],
+  exactVisitsCount: null,
+  exactLogsCount: null,
   loaded: false
 };
 
@@ -42,7 +46,8 @@ const ACTIVITY_LABELS = {
 const BUG_STATUS_OPTIONS = [
   { value: 'pending', label: 'Новое', badge: 'orange' },
   { value: 'in_progress', label: 'В работе', badge: 'blue' },
-  { value: 'resolved', label: 'Исправлено', badge: 'green' }
+  { value: 'resolved', label: 'Исправлено', badge: 'green' },
+  { value: 'cancelled', label: 'Отменено', badge: 'gray' }
 ];
 
 export default function AdminPage({
@@ -54,6 +59,7 @@ export default function AdminPage({
   bugs,
   bugComments,
   bellConfig,
+  navRequest = null,
   onBellConfigSaved,
   onUpdateBugStatusLocal,
   onReloadBugs,
@@ -70,12 +76,18 @@ export default function AdminPage({
 
   const [activeTab, setActiveTab] = useState(isSuperAdmin ? 'stats' : 'bugs');
 
+  const cacheMatchesUser = statsCache.loaded && statsCache.userId === currentUser?.id;
+
   // Stats state
   const [period, setPeriod] = useState('today'); // 'today' | 'week' | 'all'
   const [statsView, setStatsView] = useState('visits'); // 'visits' | 'logs'
-  const [visits, setVisits] = useState(() => statsCache.visits);
-  const [activityLogs, setActivityLogs] = useState(() => statsCache.activityLogs);
-  const [statsLoading, setStatsLoading] = useState(() => isSuperAdmin && !statsCache.loaded);
+  const [visits, setVisits] = useState(() => (cacheMatchesUser ? statsCache.visits : []));
+  const [activityLogs, setActivityLogs] = useState(() => (cacheMatchesUser ? statsCache.activityLogs : []));
+  const [exactCounts, setExactCounts] = useState(() => ({
+    visits: cacheMatchesUser ? statsCache.exactVisitsCount : null,
+    logs: cacheMatchesUser ? statsCache.exactLogsCount : null
+  }));
+  const [statsLoading, setStatsLoading] = useState(() => isSuperAdmin && !cacheMatchesUser);
   const [statsRefreshing, setStatsRefreshing] = useState(false);
   const [selectedLogUserId, setSelectedLogUserId] = useState('all');
   const [showAllLogs, setShowAllLogs] = useState(false);
@@ -84,36 +96,77 @@ export default function AdminPage({
   const [clearingLogs, setClearingLogs] = useState(false);
 
   // Bell editor state
-  const [bellDraft, setBellDraft] = useState(() => bellConfig || getBellScheduleConfig());
+  const initialBells = normalizeBellSchedule(bellConfig || getBellScheduleConfig());
+  const [bellDraft, setBellDraft] = useState(initialBells);
+  const [lessonDurInput, setLessonDurInput] = useState(() => String(initialBells.lessonDuration));
+  const [lessonCountInput, setLessonCountInput] = useState(() => String(initialBells.lessonCount));
+  const bellDirtyRef = useRef(false);
   const [savingBells, setSavingBells] = useState(false);
 
   // Bugs detail & comment inputs
   const [bugFilter, setBugFilter] = useState('open'); // 'open' | 'resolved' | 'all'
   const [selectedBugId, setSelectedBugId] = useState(null);
   const [commentInputs, setCommentInputs] = useState({});
+  const [sendingComment, setSendingComment] = useState(false);
   const [updatingBugId, setUpdatingBugId] = useState(null);
+  const [confirmDeleteBug, setConfirmDeleteBug] = useState(null);
+  const [deletingBug, setDeletingBug] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
-    if (bellConfig) setBellDraft(normalizeBellSchedule(bellConfig));
+    if (navRequest?.tab && ['stats', 'requests', 'bugs', 'bells'].includes(navRequest.tab)) {
+      if (isSuperAdmin || navRequest.tab === 'bugs') {
+        setActiveTab(navRequest.tab);
+      }
+    }
+  }, [navRequest, isSuperAdmin]);
+
+  useEffect(() => {
+    if (currentUser?.id && statsCache.userId && statsCache.userId !== currentUser.id) {
+      statsCache = { userId: null, visits: [], activityLogs: [], exactVisitsCount: null, exactLogsCount: null, loaded: false };
+      setVisits([]);
+      setActivityLogs([]);
+      setExactCounts({ visits: null, logs: null });
+    }
+  }, [currentUser?.id]);
+
+  useEffect(() => {
+    if (!bellConfig || bellDirtyRef.current) return;
+    const norm = normalizeBellSchedule(bellConfig);
+    setBellDraft(prev => (JSON.stringify(prev) === JSON.stringify(norm) ? prev : norm));
+    setLessonDurInput(String(norm.lessonDuration));
+    setLessonCountInput(String(norm.lessonCount));
   }, [bellConfig]);
 
   const loadStats = async () => {
-    if (!isSuperAdmin) return;
-    if (!statsCache.loaded) setStatsLoading(true);
+    if (!isSuperAdmin || !currentUser?.id) return;
+    const hasCache = statsCache.loaded && statsCache.userId === currentUser.id;
+    if (!hasCache) setStatsLoading(true);
     else setStatsRefreshing(true);
     try {
-      const [visitsRes, logsRes] = await Promise.all([
+      const [visitsRes, logsRes, vCountRes, lCountRes] = await Promise.all([
         supabase.from('app_visits').select('id, user_id, visited_at, platform').order('visited_at', { ascending: false }).limit(2000),
-        supabase.from('app_activity_logs').select('id, user_id, action, details, created_at').order('created_at', { ascending: false }).limit(400)
+        supabase.from('app_activity_logs').select('id, user_id, action, details, created_at').order('created_at', { ascending: false }).limit(400),
+        supabase.from('app_visits').select('id', { count: 'exact', head: true }),
+        supabase.from('app_activity_logs').select('id', { count: 'exact', head: true })
       ]);
-      const nextVisits = !visitsRes.error && Array.isArray(visitsRes.data) ? visitsRes.data : statsCache.visits;
-      const nextLogs = !logsRes.error && Array.isArray(logsRes.data) ? logsRes.data : statsCache.activityLogs;
+      const nextVisits = !visitsRes.error && Array.isArray(visitsRes.data) ? visitsRes.data : (hasCache ? statsCache.visits : []);
+      const nextLogs = !logsRes.error && Array.isArray(logsRes.data) ? logsRes.data : (hasCache ? statsCache.activityLogs : []);
+      const nextExactV = !vCountRes.error && typeof vCountRes.count === 'number' ? vCountRes.count : (hasCache ? statsCache.exactVisitsCount : null);
+      const nextExactL = !lCountRes.error && typeof lCountRes.count === 'number' ? lCountRes.count : (hasCache ? statsCache.exactLogsCount : null);
       if (!visitsRes.error && Array.isArray(visitsRes.data)) setVisits(nextVisits);
       if (!logsRes.error && Array.isArray(logsRes.data)) setActivityLogs(nextLogs);
+      setExactCounts({ visits: nextExactV, logs: nextExactL });
       if (!visitsRes.error || !logsRes.error) {
-        statsCache = { visits: nextVisits, activityLogs: nextLogs, loaded: true };
+        statsCache = {
+          userId: currentUser.id,
+          visits: nextVisits,
+          activityLogs: nextLogs,
+          exactVisitsCount: nextExactV,
+          exactLogsCount: nextExactL,
+          loaded: true
+        };
       }
     } finally {
       setStatsLoading(false);
@@ -141,17 +194,54 @@ export default function AdminPage({
     if (!isSuperAdmin || clearingLogs) return;
     setClearingLogs(true);
     try {
+      const hadVisits = visits.length > 0 || (exactCounts.visits ?? 0) > 0;
+      const hadLogs = activityLogs.length > 0 || (exactCounts.logs ?? 0) > 0;
       const [visitsRes, logsRes] = await Promise.all([
-        supabase.from('app_visits').delete().gte('id', 0),
-        supabase.from('app_activity_logs').delete().gte('id', 0)
+        supabase.from('app_visits').delete().gte('id', 0).select('id'),
+        supabase.from('app_activity_logs').delete().gte('id', 0).select('id')
       ]);
+      let partialBlocked = false;
+      let nextVisits = visits;
+      let nextLogs = activityLogs;
+      let nextExactV = exactCounts.visits;
+      let nextExactL = exactCounts.logs;
+
+      if (!visitsRes.error) {
+        if (hadVisits && (!Array.isArray(visitsRes.data) || !visitsRes.data.length)) {
+          partialBlocked = true;
+        } else {
+          nextVisits = [];
+          nextExactV = 0;
+          setVisits([]);
+        }
+      }
+      if (!logsRes.error) {
+        if (hadLogs && (!Array.isArray(logsRes.data) || !logsRes.data.length)) {
+          partialBlocked = true;
+        } else {
+          nextLogs = [];
+          nextExactL = 0;
+          setActivityLogs([]);
+        }
+      }
+      setExactCounts({ visits: nextExactV, logs: nextExactL });
+      statsCache = {
+        userId: currentUser?.id || null,
+        visits: nextVisits,
+        activityLogs: nextLogs,
+        exactVisitsCount: nextExactV,
+        exactLogsCount: nextExactL,
+        loaded: true
+      };
+
       if (visitsRes.error || logsRes.error) {
         onShowToast('Ошибка: ' + (visitsRes.error?.message || logsRes.error?.message));
         return;
       }
-      setVisits([]);
-      setActivityLogs([]);
-      statsCache = { visits: [], activityLogs: [], loaded: true };
+      if (partialBlocked) {
+        onShowToast('Нет прав на очистку статистики');
+        return;
+      }
       setShowAllLogs(false);
       setConfirmClearLogsOpen(false);
       onShowToast('Вся статистика очищена');
@@ -213,23 +303,32 @@ export default function AdminPage({
       }))
       .sort((a, b) => b.count - a.count || new Date(b.lastAt) - new Date(a.lastAt));
 
+    const totalVisitsDisplay = period === 'all' && !hideSelf
+      ? Math.max(filteredVisits.length, exactCounts.visits ?? 0)
+      : filteredVisits.length;
+    const totalActionsDisplay = period === 'all' && !hideSelf
+      ? Math.max(filteredLogs.length, exactCounts.logs ?? 0)
+      : filteredLogs.length;
+
     return {
-      totalVisits: filteredVisits.length,
+      totalVisits: totalVisitsDisplay,
       activeUsers: userRows.length,
-      totalActions: filteredLogs.length,
+      totalActions: totalActionsDisplay,
       filteredActionsCount: filteredUserLogs.length,
       userRows,
       recentLogs: filteredUserLogs.slice(0, 80),
       membersMap
     };
-  }, [visits, activityLogs, members, period, selectedLogUserId, hideSelf, currentUser?.id]);
+  }, [visits, activityLogs, exactCounts, members, period, selectedLogUserId, hideSelf, currentUser?.id]);
 
   const previewBellTimes = useMemo(() => computeLessonTimes(bellDraft), [bellDraft]);
 
   const handleSaveBells = async () => {
     if (!isSuperAdmin || savingBells) return;
     setSavingBells(true);
-    const normalized = normalizeBellSchedule(bellDraft);
+    const rawDur = lessonDurInput !== '' && Number.isFinite(Number(lessonDurInput)) ? Number(lessonDurInput) : bellDraft.lessonDuration;
+    const rawCnt = lessonCountInput !== '' && Number.isFinite(Number(lessonCountInput)) ? Number(lessonCountInput) : bellDraft.lessonCount;
+    const normalized = normalizeBellSchedule({ ...bellDraft, lessonDuration: rawDur, lessonCount: rawCnt });
     const nextTimes = computeLessonTimes(normalized);
     try {
       const { error } = await supabase.from('app_settings').upsert({
@@ -248,11 +347,16 @@ export default function AdminPage({
       const baseUpdates = Object.entries(nextTimes).map(([num, time]) =>
         supabase.from('base_lessons').update({ lesson_time: time }).eq('lesson_number', Number(num))
       );
-      await Promise.allSettled([...lessonUpdates, ...baseUpdates]);
+      const updateResults = await Promise.allSettled([...lessonUpdates, ...baseUpdates]);
+      const hadPartialFail = updateResults.some(r => r.status === 'rejected' || r.value?.error);
 
+      bellDirtyRef.current = false;
+      setBellDraft(normalized);
+      setLessonDurInput(String(normalized.lessonDuration));
+      setLessonCountInput(String(normalized.lessonCount));
       onBellConfigSaved(normalized);
       await onReloadAll();
-      onShowToast('Расписание звонков обновлено');
+      onShowToast(hadPartialFail ? 'Звонки сохранены, но часть уроков не обновилась' : 'Расписание звонков обновлено');
     } catch (err) {
       onShowToast('Ошибка: ' + err.message);
     } finally {
@@ -290,27 +394,49 @@ export default function AdminPage({
     }
   };
 
-  const handleDeleteBug = async bugId => {
-    const { error } = await supabase.from('bug_reports').delete().eq('id', bugId);
-    if (error) {
-      onShowToast('Ошибка: ' + error.message);
-      return;
+  const handleDeleteBug = async bug => {
+    if (!bug?.id || deletingBug) return;
+    setDeletingBug(true);
+    try {
+      const { data, error } = await supabase.from('bug_reports').delete().eq('id', bug.id).select('id');
+      if (error) {
+        onShowToast('Ошибка: ' + error.message);
+        return;
+      }
+      if (!Array.isArray(data) || !data.length) {
+        onShowToast('Нет прав на удаление отчёта');
+        return;
+      }
+      const mediaUrls = (Array.isArray(bug.media_urls) ? bug.media_urls : [])
+        .map(m => (typeof m === 'string' ? m : m?.url))
+        .filter(Boolean);
+      if (mediaUrls.length) removeStorageUrls('bug-media', mediaUrls);
+      setConfirmDeleteBug(null);
+      if (selectedBugId === bug.id) setSelectedBugId(null);
+      onShowToast('Отчёт удалён');
+      await onReloadBugs();
+    } finally {
+      setDeletingBug(false);
     }
-    if (selectedBugId === bugId) setSelectedBugId(null);
-    onShowToast('Отчёт удалён');
-    await onReloadBugs();
   };
 
   const handleSendComment = async bugId => {
     const body = (commentInputs[bugId] || '').trim();
-    if (!body) return;
-    const { error } = await supabase.from('bug_comments').insert([{ bug_id: bugId, user_id: currentUser.id, body }]);
-    if (error) {
-      onShowToast('Ошибка: ' + error.message);
-      return;
+    if (!body || sendingComment || !currentUser?.id) return;
+    setSendingComment(true);
+    try {
+      const { error } = await supabase.from('bug_comments').insert([{ bug_id: bugId, user_id: currentUser.id, body }]);
+      if (error) {
+        onShowToast('Ошибка: ' + error.message);
+        return;
+      }
+      setCommentInputs(prev => ({ ...prev, [bugId]: '' }));
+      await onReloadBugs();
+    } catch (err) {
+      onShowToast('Ошибка: ' + (err?.message || 'не удалось отправить'));
+    } finally {
+      setSendingComment(false);
     }
-    setCommentInputs(prev => ({ ...prev, [bugId]: '' }));
-    await onReloadBugs();
   };
 
   const handleRefresh = async () => {
@@ -649,7 +775,10 @@ export default function AdminPage({
                   className="input"
                   type="time"
                   value={bellDraft.firstStart}
-                  onChange={e => setBellDraft(prev => ({ ...prev, firstStart: e.target.value }))}
+                  onChange={e => {
+                    bellDirtyRef.current = true;
+                    setBellDraft(prev => ({ ...prev, firstStart: e.target.value }));
+                  }}
                 />
               </div>
               <div className="row">
@@ -660,8 +789,24 @@ export default function AdminPage({
                     type="number"
                     min={15}
                     max={90}
-                    value={bellDraft.lessonDuration}
-                    onChange={e => setBellDraft(prev => ({ ...prev, lessonDuration: Number(e.target.value) || 40 }))}
+                    value={lessonDurInput}
+                    onChange={e => {
+                      bellDirtyRef.current = true;
+                      const raw = e.target.value;
+                      setLessonDurInput(raw);
+                      const n = Number(raw);
+                      if (raw !== '' && Number.isFinite(n) && n >= 15 && n <= 90) {
+                        setBellDraft(prev => ({ ...prev, lessonDuration: Math.round(n) }));
+                      }
+                    }}
+                    onBlur={() => {
+                      const n = Number(lessonDurInput);
+                      const clamped = lessonDurInput !== '' && Number.isFinite(n)
+                        ? Math.min(90, Math.max(15, Math.round(n)))
+                        : bellDraft.lessonDuration;
+                      setLessonDurInput(String(clamped));
+                      setBellDraft(prev => ({ ...prev, lessonDuration: clamped }));
+                    }}
                   />
                 </div>
                 <div className="field" style={{ flex: 1 }}>
@@ -671,10 +816,23 @@ export default function AdminPage({
                     type="number"
                     min={4}
                     max={12}
-                    value={bellDraft.lessonCount}
+                    value={lessonCountInput}
                     onChange={e => {
-                      const nextCnt = Math.min(12, Math.max(4, Number(e.target.value) || 8));
-                      setBellDraft(prev => normalizeBellSchedule({ ...prev, lessonCount: nextCnt }));
+                      bellDirtyRef.current = true;
+                      const raw = e.target.value;
+                      setLessonCountInput(raw);
+                      const n = Number(raw);
+                      if (raw !== '' && Number.isFinite(n) && n >= 4 && n <= 12) {
+                        setBellDraft(prev => normalizeBellSchedule({ ...prev, lessonCount: Math.round(n) }));
+                      }
+                    }}
+                    onBlur={() => {
+                      const n = Number(lessonCountInput);
+                      const clamped = lessonCountInput !== '' && Number.isFinite(n)
+                        ? Math.min(12, Math.max(4, Math.round(n)))
+                        : bellDraft.lessonCount;
+                      setLessonCountInput(String(clamped));
+                      setBellDraft(prev => normalizeBellSchedule({ ...prev, lessonCount: clamped }));
                     }}
                   />
                 </div>
@@ -714,6 +872,7 @@ export default function AdminPage({
                         style={{ width: 56, padding: '6px 8px', textAlign: 'center', fontSize: 14 }}
                         value={bellDraft.breaks[idx] ?? 10}
                         onChange={e => {
+                          bellDirtyRef.current = true;
                           const val = Math.max(0, Math.min(60, Number(e.target.value) || 0));
                           setBellDraft(prev => {
                             const breaks = [...prev.breaks];
@@ -822,7 +981,7 @@ export default function AdminPage({
             <button
               type="button"
               className="sheet-circle-btn danger"
-              onClick={() => handleDeleteBug(selectedBug.id)}
+              onClick={() => setConfirmDeleteBug(selectedBug)}
               aria-label="Удалить отчёт"
             >
               <Trash2 size={16} />
@@ -937,6 +1096,7 @@ export default function AdminPage({
                   <button
                     type="button"
                     className="btn sm"
+                    disabled={sendingComment}
                     onClick={() => handleSendComment(selectedBug.id)}
                     aria-label="Отправить ответ"
                   >
@@ -947,6 +1107,39 @@ export default function AdminPage({
             </div>
           );
         })()}
+      </BottomSheet>
+
+      {/* Confirm Delete Bug Report Sheet */}
+      <BottomSheet
+        open={Boolean(confirmDeleteBug)}
+        onClose={() => !deletingBug && setConfirmDeleteBug(null)}
+        title="Удалить обращение?"
+      >
+        <div className="stack">
+          <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+            Удалить «{confirmDeleteBug?.title}» и все прикреплённые медиафайлы?
+          </p>
+          <div className="row" style={{ gap: 10 }}>
+            <button
+              type="button"
+              className="btn soft"
+              style={{ flex: 1 }}
+              disabled={deletingBug}
+              onClick={() => setConfirmDeleteBug(null)}
+            >
+              Отмена
+            </button>
+            <button
+              type="button"
+              className="btn danger-soft"
+              style={{ flex: 1 }}
+              disabled={deletingBug}
+              onClick={() => handleDeleteBug(confirmDeleteBug)}
+            >
+              {deletingBug ? 'Удаление...' : 'Удалить'}
+            </button>
+          </div>
+        </div>
       </BottomSheet>
 
       {/* Confirm Clear All Stats Sheet */}

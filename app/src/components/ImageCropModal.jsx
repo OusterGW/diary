@@ -24,11 +24,13 @@ export default function ImageCropModal({
   const [stageRect, setStageRect] = useState({ w: 0, h: 0 });
   const [crop, setCrop] = useState({ x: 0.05, y: 0.05, w: 0.9, h: 0.9 });
   const [saving, setSaving] = useState(false);
+  const [cropError, setCropError] = useState('');
 
   const dragRef = useRef({ active: false, handle: 'move', startX: 0, startY: 0, origCrop: null });
 
   // Resolve remote images via fetch -> blob URL so canvas export stays CORS-clean
   useEffect(() => {
+    setCropError('');
     if (!open || !src) {
       setResolvedSrc('');
       setImgSize({ w: 0, h: 0 });
@@ -222,6 +224,7 @@ export default function ImageCropModal({
     const img = imgRef.current;
     if (!img || !imgSize.w || !imgSize.h || saving) return;
     setSaving(true);
+    setCropError('');
     try {
       const sx = Math.round(crop.x * imgSize.w);
       const sy = Math.round(crop.y * imgSize.h);
@@ -239,8 +242,16 @@ export default function ImageCropModal({
       const ctx = canvas.getContext('2d');
       ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
 
-      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.88));
-      if (blob) onConfirm?.(blob);
+      const blob = await new Promise((resolve, reject) => {
+        try {
+          canvas.toBlob(b => (b ? resolve(b) : reject(new Error('EMPTY_BLOB'))), 'image/jpeg', 0.88);
+        } catch (err) {
+          reject(err);
+        }
+      });
+      onConfirm?.(blob);
+    } catch (err) {
+      setCropError('Не удалось обработать изображение (ошибка CORS). Выберите файл с устройства.');
     } finally {
       setSaving(false);
     }
@@ -298,6 +309,12 @@ export default function ImageCropModal({
           </div>
         )}
       </div>
+
+      {cropError && (
+        <div style={{ color: '#ff453a', fontSize: 13.5, fontWeight: 500, textAlign: 'center', padding: '0 16px 8px' }}>
+          {cropError}
+        </div>
+      )}
 
       <div className="crop-actions">
         <button type="button" className="btn soft" style={{ flex: 1, color: '#fff', background: 'rgba(255,255,255,0.14)' }} onClick={onCancel}>

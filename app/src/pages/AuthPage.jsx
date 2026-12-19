@@ -26,6 +26,7 @@ export default function AuthPage({ onShowToast }) {
   const [notice, setNotice] = useState(null); // { email, title, body, showOtp, showResend }
   const [otpCode, setOtpCode] = useState('');
   const [otpLoading, setOtpLoading] = useState(false);
+  const [resending, setResending] = useState(false);
   const [cooldownLeft, setCooldownLeft] = useState(0);
   const [a2hsOpen, setA2hsOpen] = useState(false);
 
@@ -90,16 +91,6 @@ export default function AuthPage({ onShowToast }) {
       const redirectTo = getRedirectUrl();
 
       if (mode === 'reset') {
-        try {
-          const { data: exists, error: rpcErr } = await withTimeout(
-            supabase.rpc('check_email_registered', { target_email: cleanEmail })
-          );
-          if (!rpcErr && exists === false) {
-            setErrorMsg('Аккаунт с этим email не найден');
-            return;
-          }
-        } catch (e) {}
-
         const { error } = await withTimeout(
           supabase.auth.resetPasswordForEmail(cleanEmail, redirectTo ? { redirectTo } : undefined)
         );
@@ -108,8 +99,8 @@ export default function AuthPage({ onShowToast }) {
         } else {
           setNotice({
             email: cleanEmail,
-            title: 'Письмо отправлено',
-            body: `Мы отправили ссылку для сброса пароля на ${cleanEmail}.`,
+            title: 'Проверьте почту',
+            body: `Если аккаунт с адресом ${cleanEmail} существует, мы отправили ссылку для сброса пароля.`,
             showOtp: false,
             showResend: false
           });
@@ -187,6 +178,7 @@ export default function AuthPage({ onShowToast }) {
     } catch (err) {
       setErrorMsg(translateAuthError(err?.message || String(err)));
       if (mode === 'signup' && cleanEmail) {
+        startCooldown(cleanEmail, checkCooldown(cleanEmail) || 15);
         setNotice({
           email: cleanEmail,
           title: 'Не удалось получить ответ от сервера',
@@ -203,8 +195,8 @@ export default function AuthPage({ onShowToast }) {
   const handleVerifyOtp = async () => {
     if (!notice?.email || otpLoading) return;
     const digits = otpCode.replace(/\D/g, '').slice(0, 8);
-    if (digits.length < 6) {
-      setErrorMsg('Введите код из письма');
+    if (digits.length !== 8) {
+      setErrorMsg('Введите 8-значный код из письма');
       return;
     }
     setErrorMsg('');
@@ -230,8 +222,10 @@ export default function AuthPage({ onShowToast }) {
   };
 
   const handleResend = async () => {
-    if (!notice?.email || cooldownLeft > 0) return;
+    if (!notice?.email || cooldownLeft > 0 || resending) return;
     setErrorMsg('');
+    setResending(true);
+    startCooldown(notice.email, COOLDOWN_SEC);
     try {
       const redirectTo = getRedirectUrl();
       const payload = { type: 'signup', email: notice.email };
@@ -239,14 +233,15 @@ export default function AuthPage({ onShowToast }) {
       const { error } = await withTimeout(supabase.auth.resend(payload));
       if (error) {
         const waitMatch = String(error.message || '').match(/after\s+(\d+)\s+seconds?/i);
-        startCooldown(notice.email, waitMatch ? Number(waitMatch[1]) : COOLDOWN_SEC);
+        if (waitMatch) startCooldown(notice.email, Number(waitMatch[1]));
         setErrorMsg(translateAuthError(error.message));
       } else {
-        startCooldown(notice.email, COOLDOWN_SEC);
         onShowToast?.('Код отправлен повторно');
       }
     } catch (err) {
       setErrorMsg(translateAuthError(err?.message || String(err)));
+    } finally {
+      setResending(false);
     }
   };
 
@@ -375,10 +370,10 @@ export default function AuthPage({ onShowToast }) {
                   type="text"
                   inputMode="numeric"
                   autoComplete="one-time-code"
-                  maxLength={8}
+                  maxLength={12}
                   placeholder="00000000"
                   value={otpCode}
-                  onChange={e => setOtpCode(e.target.value)}
+                  onChange={e => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 8))}
                 />
                 <button type="button" className="btn sm" onClick={handleVerifyOtp} disabled={otpLoading}>
                   {otpLoading ? '...' : 'Ок'}
@@ -389,10 +384,10 @@ export default function AuthPage({ onShowToast }) {
               <button
                 type="button"
                 className="btn sm soft"
-                disabled={cooldownLeft > 0}
+                disabled={cooldownLeft > 0 || resending}
                 onClick={handleResend}
               >
-                {cooldownLeft > 0 ? `Отправить код через ${cooldownLeft} с` : 'Отправить код повторно'}
+                {resending ? 'Отправка...' : cooldownLeft > 0 ? `Отправить код через ${cooldownLeft} с` : 'Отправить код повторно'}
               </button>
             )}
           </div>

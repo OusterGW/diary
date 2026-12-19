@@ -1,9 +1,17 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Camera, Crop, MoreHorizontal, RefreshCw, Search, ShieldCheck, ShieldOff, Trash2, UserCog, X } from 'lucide-react';
 import Avatar from '../components/Avatar';
 import BottomSheet from '../components/BottomSheet';
 import ImageCropModal from '../components/ImageCropModal';
-import { AVATAR_COLORS, pickAvatarColor, safeFullName, saveLocalAvatarColor, supabase } from '../lib/supabase';
+import {
+  AVATAR_COLORS,
+  pickAvatarColor,
+  removeStoragePaths,
+  removeStorageUrls,
+  safeFullName,
+  saveLocalAvatarColor,
+  supabase
+} from '../lib/supabase';
 import { triggerRoleChangedPush } from '../services/push';
 
 const AVATAR_TINT_CACHE_KEY = 'diary_avatar_tint_cache_v1';
@@ -109,10 +117,26 @@ export default function MembersPage({
   const [draftAvatarRemoved, setDraftAvatarRemoved] = useState(false);
   const [cropFileSrc, setCropFileSrc] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [confirmRoleMember, setConfirmRoleMember] = useState(null);
+  const [roleUpdating, setRoleUpdating] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [query, setQuery] = useState('');
   const [photoTints, setPhotoTints] = useState(() => Object.fromEntries(avatarColorCache));
+
+  const cropFileSrcRef = useRef(cropFileSrc);
+  cropFileSrcRef.current = cropFileSrc;
+  const draftAvatarRef = useRef(draftAvatar);
+  draftAvatarRef.current = draftAvatar;
+
+  useEffect(() => () => {
+    if (cropFileSrcRef.current && cropFileSrcRef.current.startsWith('blob:') && cropFileSrcRef.current !== draftAvatarRef.current?.preview) {
+      URL.revokeObjectURL(cropFileSrcRef.current);
+    }
+    if (draftAvatarRef.current?.preview) {
+      URL.revokeObjectURL(draftAvatarRef.current.preview);
+    }
+  }, []);
 
   const isSuperAdmin = currentProfile?.role === 'super_admin';
   const isAdmin = currentProfile?.role === 'admin' || isSuperAdmin;
@@ -163,17 +187,31 @@ export default function MembersPage({
   const studentMembers = filtered.filter(u => u.role !== 'super_admin' && u.role !== 'admin');
 
   const handleToggleAdmin = async member => {
-    setOpenMenuId(null);
+    if (!member || roleUpdating) return;
     if (!isSuperAdmin || member.id === currentUser.id || member.role === 'super_admin') return;
+    setRoleUpdating(true);
     const nextRole = member.role === 'admin' ? 'user' : 'admin';
-    const { error } = await supabase.from('profiles').update({ role: nextRole }).eq('id', member.id);
-    if (error) {
-      onShowToast('Ошибка: ' + error.message);
-      return;
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .update({ role: nextRole })
+        .eq('id', member.id)
+        .select('id');
+      if (error) {
+        onShowToast('Ошибка: ' + error.message);
+        return;
+      }
+      if (!Array.isArray(data) || !data.length) {
+        onShowToast('Нет прав на изменение роли');
+        return;
+      }
+      setConfirmRoleMember(null);
+      onShowToast(nextRole === 'admin' ? `${safeFullName(member)} теперь админ` : 'Права админа сняты');
+      triggerRoleChangedPush(member.id, nextRole);
+      await onReloadMembers();
+    } finally {
+      setRoleUpdating(false);
     }
-    onShowToast(nextRole === 'admin' ? `${safeFullName(member)} теперь админ` : 'Права админа сняты');
-    triggerRoleChangedPush(member.id, nextRole);
-    await onReloadMembers();
   };
 
   const safeRevokeCropSrc = (url, previewUrl) => {
@@ -232,6 +270,8 @@ export default function MembersPage({
       return;
     }
     setSaving(true);
+    const oldAvatarUrl = editingMember.avatar_url;
+    let uploadedAvatarPath = null;
     try {
       const updatePayload = { full_name: cleanName, avatar_color: draftColor };
 
@@ -253,30 +293,43 @@ export default function MembersPage({
           upErr = retry.error;
         }
         if (upErr) throw upErr;
+        uploadedAvatarPath = path;
         const { data: pub } = supabase.storage.from('avatars').getPublicUrl(path);
         updatePayload.avatar_url = pub.publicUrl;
       } else if (draftAvatarRemoved) {
         updatePayload.avatar_url = null;
       }
 
-      let { error } = await supabase
+      let { data, error } = await supabase
         .from('profiles')
         .update(updatePayload)
-        .eq('id', editingMember.id);
+        .eq('id', editingMember.id)
+        .select('id');
       if (error && /avatar_color|column/i.test(error.message || '')) {
         const { avatar_color: _ignored, ...fallbackPayload } = updatePayload;
-        const res = await supabase.from('profiles').update(fallbackPayload).eq('id', editingMember.id);
+        const res = await supabase.from('profiles').update(fallbackPayload).eq('id', editingMember.id).select('id');
+        data = res.data;
         error = res.error;
       }
       if (error) {
+        if (uploadedAvatarPath) removeStoragePaths('avatars', [uploadedAvatarPath]);
         onShowToast('Нет прав или ошибка: ' + error.message);
         return;
+      }
+      if (!Array.isArray(data) || !data.length) {
+        if (uploadedAvatarPath) removeStoragePaths('avatars', [uploadedAvatarPath]);
+        onShowToast('Нет прав на изменение профиля');
+        return;
+      }
+      if ((uploadedAvatarPath || draftAvatarRemoved) && oldAvatarUrl) {
+        removeStorageUrls('avatars', [oldAvatarUrl]);
       }
       saveLocalAvatarColor(editingMember.id, draftColor);
       closeEditSheet();
       onShowToast('Профиль обновлён');
       await onReloadMembers();
     } catch (err) {
+      if (uploadedAvatarPath) removeStoragePaths('avatars', [uploadedAvatarPath]);
       onShowToast('Ошибка загрузки: ' + (err?.message || 'проверьте права'));
     } finally {
       setSaving(false);
@@ -361,7 +414,10 @@ export default function MembersPage({
                   <button
                     type="button"
                     className={`context-menu-item ${u.role === 'admin' ? 'danger' : ''}`}
-                    onClick={() => handleToggleAdmin(u)}
+                    onClick={() => {
+                      setOpenMenuId(null);
+                      setConfirmRoleMember(u);
+                    }}
                   >
                     {u.role === 'admin' ? <ShieldOff size={16} /> : <ShieldCheck size={16} />}
                     <span>{u.role === 'admin' ? 'Снять админа' : 'Сделать админом'}</span>
@@ -550,6 +606,42 @@ export default function MembersPage({
           </div>
         )}
       </BottomSheet>
+      <BottomSheet
+        open={Boolean(confirmRoleMember)}
+        onClose={() => !roleUpdating && setConfirmRoleMember(null)}
+        title={confirmRoleMember?.role === 'admin' ? 'Снять права админа?' : 'Сделать админом?'}
+      >
+        {confirmRoleMember && (
+          <div className="stack">
+            <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+              {confirmRoleMember.role === 'admin'
+                ? `Убрать права администратора у «${safeFullName(confirmRoleMember)}»?`
+                : `Выдать права администратора «${safeFullName(confirmRoleMember)}»? Он сможет редактировать расписание и ДЗ.`}
+            </p>
+            <div className="row" style={{ gap: 10 }}>
+              <button
+                type="button"
+                className="btn soft"
+                style={{ flex: 1 }}
+                disabled={roleUpdating}
+                onClick={() => setConfirmRoleMember(null)}
+              >
+                Отмена
+              </button>
+              <button
+                type="button"
+                className={`btn ${confirmRoleMember.role === 'admin' ? 'danger-soft' : ''}`}
+                style={{ flex: 1 }}
+                disabled={roleUpdating}
+                onClick={() => handleToggleAdmin(confirmRoleMember)}
+              >
+                {roleUpdating ? 'Сохранение...' : (confirmRoleMember.role === 'admin' ? 'Снять' : 'Назначить')}
+              </button>
+            </div>
+          </div>
+        )}
+      </BottomSheet>
+
       <ImageCropModal
         open={Boolean(cropFileSrc)}
         src={cropFileSrc || ''}

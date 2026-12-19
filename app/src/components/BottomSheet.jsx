@@ -2,6 +2,22 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
+const activeSheetLocks = new Set();
+
+export function acquireSheetLock(token) {
+  if (!token) return;
+  activeSheetLocks.add(token);
+  document.body.classList.add('sheet-open');
+}
+
+export function releaseSheetLock(token) {
+  if (!token) return;
+  activeSheetLocks.delete(token);
+  if (activeSheetLocks.size === 0) {
+    document.body.classList.remove('sheet-open');
+  }
+}
+
 export default function BottomSheet({
   open,
   onClose,
@@ -16,6 +32,7 @@ export default function BottomSheet({
   const [dragging, setDragging] = useState(false);
 
   const cardRef = useRef(null);
+  const lockTokenRef = useRef(Symbol('sheet'));
   const dragRef = useRef({ active: false, startY: 0, startTime: 0, mode: null, fromHead: false });
 
   useEffect(() => {
@@ -40,20 +57,47 @@ export default function BottomSheet({
   }, [open]);
 
   useEffect(() => {
+    const token = lockTokenRef.current;
     if (!visible) {
-      document.body.classList.remove('sheet-open');
+      releaseSheetLock(token);
       return;
     }
-    document.body.classList.add('sheet-open');
+    acquireSheetLock(token);
     const onKeyDown = e => {
       if (e.key === 'Escape') onClose?.();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.classList.remove('sheet-open');
+      releaseSheetLock(token);
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [visible, onClose]);
+
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!rendered || !el) return;
+    const onTouchMove = e => {
+      const st = dragRef.current;
+      if (st.mode !== 'touch') return;
+      const t = e.touches[0];
+      if (!t) return;
+      const dy = t.clientY - st.startY;
+      if (!st.active) {
+        if (dy > 8 && el.scrollTop <= 2) {
+          st.active = true;
+          setDragging(true);
+        } else {
+          return;
+        }
+      }
+      if (dy > 0) {
+        if (e.cancelable) e.preventDefault();
+        setDragY(dy);
+      }
+    };
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => el.removeEventListener('touchmove', onTouchMove);
+  }, [rendered]);
 
   useEffect(() => {
     const onMouseMove = e => {
@@ -102,26 +146,6 @@ export default function BottomSheet({
     if (fromHead) setDragging(true);
   };
 
-  const handleTouchMove = e => {
-    const st = dragRef.current;
-    if (st.mode !== 'touch') return;
-    const t = e.touches[0];
-    if (!t) return;
-    const dy = t.clientY - st.startY;
-    if (!st.active) {
-      if (dy > 8 && (cardRef.current?.scrollTop || 0) <= 2) {
-        st.active = true;
-        setDragging(true);
-      } else {
-        return;
-      }
-    }
-    if (dy > 0) {
-      if (e.cancelable) e.preventDefault();
-      setDragY(dy);
-    }
-  };
-
   const handleTouchEnd = e => {
     const st = dragRef.current;
     if (st.mode !== 'touch' || !st.active) {
@@ -165,7 +189,6 @@ export default function BottomSheet({
         className={`sheet-card ${dragging ? 'is-dragging' : ''}`}
         style={visible && dragging ? { transform: `translate3d(0, ${dragY}px, 0)` } : undefined}
         onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
         onTouchCancel={handleTouchEnd}
         role="dialog"

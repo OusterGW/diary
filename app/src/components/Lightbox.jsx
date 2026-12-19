@@ -299,22 +299,25 @@ export default function Lightbox({ images = [], index = 0, onClose, onChangeInde
     el.addEventListener('touchmove', onTouchMove, { passive: false });
     el.addEventListener('touchend', onTouchEnd, { passive: true });
     el.addEventListener('touchcancel', onTouchEnd, { passive: true });
+
+    const onWheel = e => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.16 : 0.86;
+      const nextScale = clamp(viewRef.current.scale * factor, 1, 4);
+      const pan = nextScale <= 1.02 ? { x: 0, y: 0 } : clampPan(viewRef.current.x, viewRef.current.y, nextScale);
+      viewRef.current = { scale: nextScale <= 1.02 ? 1 : nextScale, ...pan };
+      applyView(false);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+
     return () => {
       el.removeEventListener('touchstart', onTouchStart);
       el.removeEventListener('touchmove', onTouchMove);
       el.removeEventListener('touchend', onTouchEnd);
       el.removeEventListener('touchcancel', onTouchEnd);
+      el.removeEventListener('wheel', onWheel);
     };
   }, [isOpen, applyView, clampPan]);
-
-  const handleWheel = e => {
-    e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.16 : 0.86;
-    const nextScale = clamp(viewRef.current.scale * factor, 1, 4);
-    const pan = nextScale <= 1.02 ? { x: 0, y: 0 } : clampPan(viewRef.current.x, viewRef.current.y, nextScale);
-    viewRef.current = { scale: nextScale <= 1.02 ? 1 : nextScale, ...pan };
-    applyView(false);
-  };
 
   const handleMouseDown = e => {
     if (e.button !== 0 || viewRef.current.scale <= 1.02 || e.target.closest('button')) return;
@@ -348,7 +351,6 @@ export default function Lightbox({ images = [], index = 0, onClose, onChangeInde
     <div
       ref={overlayRef}
       className="lightbox"
-      onWheel={handleWheel}
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}

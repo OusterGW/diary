@@ -61,16 +61,22 @@ function uint8ArraysEqual(a, b) {
   return true;
 }
 
-export async function ensureServiceWorker(onNavigate) {
-  if (!('serviceWorker' in navigator)) return null;
-  if (typeof onNavigate === 'function') {
-    navigator.serviceWorker.addEventListener('message', event => {
-      const data = event.data;
-      if (data?.type === 'DIARY_NAVIGATE') {
-        onNavigate(data);
-      }
-    });
+export function subscribeSwNavigate(onNavigate) {
+  if (!('serviceWorker' in navigator) || typeof onNavigate !== 'function') {
+    return () => {};
   }
+  const handler = event => {
+    const data = event.data;
+    if (data?.type === 'DIARY_NAVIGATE') {
+      onNavigate(data);
+    }
+  };
+  navigator.serviceWorker.addEventListener('message', handler);
+  return () => navigator.serviceWorker.removeEventListener('message', handler);
+}
+
+export async function ensureServiceWorker() {
+  if (!('serviceWorker' in navigator)) return null;
   if (!swRegPromise) {
     swRegPromise = navigator.serviceWorker
       .register('./sw.js', { scope: './', updateViaCache: 'none' })

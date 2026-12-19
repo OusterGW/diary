@@ -1,13 +1,15 @@
-// Diary Service Worker v8 (React/Vite Assets + Push + Offline Cache)
-const SHELL_CACHE = 'diary-shell-v8';
+// Diary Service Worker v9 (React/Vite Assets + Push + Offline Cache)
+const SHELL_CACHE = 'diary-shell-v9';
+const ASSETS_CACHE = 'diary-assets-v1';
 const MEDIA_CACHE = 'diary-media-v3';
+const MAX_ASSET_CACHE_ENTRIES = 60;
 const MAX_MEDIA_CACHE_ENTRIES = 80;
 
-async function trimMediaCache(cache) {
+async function trimCache(cache, maxEntries) {
   try {
     const keys = await cache.keys();
-    if (keys.length <= MAX_MEDIA_CACHE_ENTRIES) return;
-    const excess = keys.length - MAX_MEDIA_CACHE_ENTRIES;
+    if (keys.length <= maxEntries) return;
+    const excess = keys.length - maxEntries;
     await Promise.all(keys.slice(0, excess).map(k => cache.delete(k)));
   } catch (e) {}
 }
@@ -36,7 +38,7 @@ self.addEventListener('activate', event => {
     try {
       const keys = await caches.keys();
       await Promise.all(
-        keys.filter(k => k !== SHELL_CACHE && k !== MEDIA_CACHE).map(k => caches.delete(k))
+        keys.filter(k => k !== SHELL_CACHE && k !== ASSETS_CACHE && k !== MEDIA_CACHE).map(k => caches.delete(k))
       );
     } catch (e) {}
     await self.clients.claim();
@@ -60,13 +62,16 @@ self.addEventListener('fetch', event => {
       event.respondWith((async () => {
         const cache = await caches.open(MEDIA_CACHE);
         const cached = await cache.match(req);
-        const netPromise = fetch(req).then(res => {
+        if (cached) return cached;
+        try {
+          const res = await fetch(req);
           if (res && res.ok) {
-            cache.put(req, res.clone()).then(() => trimMediaCache(cache)).catch(() => {});
+            cache.put(req, res.clone()).then(() => trimCache(cache, MAX_MEDIA_CACHE_ENTRIES)).catch(() => {});
           }
           return res;
-        }).catch(() => null);
-        return cached || (await netPromise) || new Response('', { status: 504 });
+        } catch (e) {
+          return new Response('', { status: 504 });
+        }
       })());
     }
     return;
@@ -74,15 +79,17 @@ self.addEventListener('fetch', event => {
 
   if (url.origin !== self.location.origin) return;
 
-  // Хэшированные ассеты сборки Vite (/assets/...) неизменны — Cache-First
+  // Хэшированные ассеты сборки Vite (/assets/...) неизменны — Cache-First с ограничением размера
   if (url.pathname.includes('/assets/') && /\.(?:js|css|woff2?|svg|png)$/i.test(url.pathname)) {
     event.respondWith((async () => {
-      const cache = await caches.open(SHELL_CACHE);
+      const cache = await caches.open(ASSETS_CACHE);
       const cached = await cache.match(req);
       if (cached) return cached;
       try {
         const res = await fetch(req);
-        if (res && res.ok) cache.put(req, res.clone()).catch(() => {});
+        if (res && res.ok) {
+          cache.put(req, res.clone()).then(() => trimCache(cache, MAX_ASSET_CACHE_ENTRIES)).catch(() => {});
+        }
         return res;
       } catch (e) {
         return new Response('', { status: 504 });

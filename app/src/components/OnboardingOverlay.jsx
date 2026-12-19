@@ -1,10 +1,20 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Bell, CalendarDays, CheckCircle2, Sparkles } from 'lucide-react';
+import { acquireSheetLock, releaseSheetLock } from './BottomSheet';
 import { isIosDevice, isStandalonePwa, subscribeDeviceToPush } from '../services/push';
 
 export default function OnboardingOverlay({ open, userId, onClose, onShowToast }) {
   const [step, setStep] = useState(0);
   const [pushBusy, setPushBusy] = useState(false);
+  const lockTokenRef = useRef(Symbol('onboarding'));
+
+  useEffect(() => {
+    const token = lockTokenRef.current;
+    if (open) acquireSheetLock(token);
+    else releaseSheetLock(token);
+    return () => releaseSheetLock(token);
+  }, [open]);
 
   if (!open) return null;
 
@@ -47,7 +57,7 @@ export default function OnboardingOverlay({ open, userId, onClose, onShowToast }
     finish();
   };
 
-  return (
+  return createPortal(
     <div
       className="sheet-backdrop open"
       style={{ alignItems: 'center', padding: '20px 16px' }}
@@ -161,6 +171,7 @@ export default function OnboardingOverlay({ open, userId, onClose, onShowToast }
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
