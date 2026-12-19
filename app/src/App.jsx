@@ -209,12 +209,11 @@ export default function App() {
 
     const updateDock = () => {
       rafId = 0;
-      const curY = window.scrollY || 0;
       const maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      const curY = Math.max(0, Math.min(window.scrollY || 0, maxY));
       const nearTop = curY <= 44;
-      const nearBottom = maxY > 120 && maxY - curY < 48;
 
-      if (nearTop || nearBottom) {
+      if (nearTop) {
         setDockHidden(false);
         lastY = curY;
         return;
