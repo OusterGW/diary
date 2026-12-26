@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Camera, Crop, MoreHorizontal, RefreshCw, Search, ShieldCheck, ShieldOff, Trash2, UserCog, X } from 'lucide-react';
+import { Camera, Crop, MoreHorizontal, Search, ShieldCheck, ShieldOff, Trash2, UserCog, X } from 'lucide-react';
 import Avatar from '../components/Avatar';
 import BottomSheet from '../components/BottomSheet';
 import ImageCropModal from '../components/ImageCropModal';
+import StickyPageHeader from '../components/StickyPageHeader';
 import {
   AVATAR_COLORS,
   pickAvatarColor,
@@ -107,7 +108,10 @@ export default function MembersPage({
   unconfirmedIds,
   onReloadMembers,
   onShowToast,
-  onOpenLightbox
+  onOpenLightbox,
+  isOffline = false,
+  isSyncing = false,
+  onRetrySync = null
 }) {
   const [openMenuId, setOpenMenuId] = useState(null);
   const [editingMember, setEditingMember] = useState(null);
@@ -119,8 +123,6 @@ export default function MembersPage({
   const [saving, setSaving] = useState(false);
   const [confirmRoleMember, setConfirmRoleMember] = useState(null);
   const [roleUpdating, setRoleUpdating] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const [refreshKey, setRefreshKey] = useState(0);
   const [query, setQuery] = useState('');
   const [photoTints, setPhotoTints] = useState(() => Object.fromEntries(avatarColorCache));
 
@@ -336,19 +338,8 @@ export default function MembersPage({
     }
   };
 
-  const handleRefresh = async () => {
-    if (refreshing) return;
-    setRefreshing(true);
-    try {
-      await Promise.all([onReloadMembers?.(), new Promise(r => setTimeout(r, 450))]);
-      setRefreshKey(k => k + 1);
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
-  const renderMemberGrid = (list, offsetIdx = 0) => (
-    <div key={`${refreshKey}-${offsetIdx}`} className="members-grid">
+  const renderMemberGrid = list => (
+    <div className="members-grid">
       {list.map((u, idx) => {
         const isMe = u.id === currentUser?.id;
         const canToggleRole = isSuperAdmin && !isMe && u.role !== 'super_admin';
@@ -363,10 +354,9 @@ export default function MembersPage({
         return (
           <div
             key={u.id}
-            className={`member-card ${refreshKey > 0 ? 'is-entering' : ''}`}
+            className="member-card"
             style={{
               '--member-tint': cardTint,
-              ...(refreshKey > 0 ? { '--enter-delay': `${Math.min(idx + offsetIdx, 10) * 28}ms` } : {}),
               ...(openMenuId === u.id ? { zIndex: 85 } : {})
             }}
           >
@@ -447,20 +437,13 @@ export default function MembersPage({
 
   return (
     <div className="page-wrap">
-      <div className="page-header">
-        <div className="page-title-block">
-          <div className="page-eyebrow">
-            Класс · {sorted.length}
-            {adminCount > 0 ? ` · ${adminCount} адм.` : ''}
-          </div>
-          <h1 className="page-title">Участники</h1>
-        </div>
-        <div className="header-actions">
-          <button type="button" className="icon-pill-btn" onClick={handleRefresh} aria-label="Обновить">
-            <RefreshCw size={16} className={refreshing ? 'spin-icon' : ''} />
-          </button>
-        </div>
-      </div>
+      <StickyPageHeader
+        eyebrow={`Класс · ${sorted.length}${adminCount > 0 ? ` · ${adminCount} адм.` : ''}`}
+        title="Участники"
+        isOffline={isOffline}
+        isSyncing={isSyncing}
+        onRetrySync={onRetrySync}
+      />
 
       {members.length > 0 && (
         <div className="members-search">
@@ -495,18 +478,18 @@ export default function MembersPage({
               <span>Администрация</span>
               <span>{adminMembers.length}</span>
             </div>
-            {renderMemberGrid(adminMembers, 0)}
+            {renderMemberGrid(adminMembers)}
           </div>
           <div className="members-section">
             <div className="ios-section-label">
               <span>Ученики</span>
               <span>{studentMembers.length}</span>
             </div>
-            {renderMemberGrid(studentMembers, adminMembers.length)}
+            {renderMemberGrid(studentMembers)}
           </div>
         </>
       ) : (
-        renderMemberGrid(filtered, 0)
+        renderMemberGrid(filtered)
       )}
 
       <BottomSheet

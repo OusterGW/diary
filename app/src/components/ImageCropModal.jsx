@@ -27,6 +27,23 @@ export default function ImageCropModal({
   const [cropError, setCropError] = useState('');
 
   const dragRef = useRef({ active: false, handle: 'move', startX: 0, startY: 0, origCrop: null });
+  const prevFocusRef = useRef(null);
+  const overlayRef = useRef(null);
+
+  useEffect(() => {
+    if (open) {
+      prevFocusRef.current = document.activeElement;
+      overlayRef.current?.focus?.({ preventScroll: true });
+      return;
+    }
+    const prev = prevFocusRef.current;
+    prevFocusRef.current = null;
+    if (prev && prev.isConnected && typeof prev.focus === 'function') {
+      try {
+        prev.focus({ preventScroll: true });
+      } catch (e) {}
+    }
+  }, [open]);
 
   // Resolve remote images via fetch -> blob URL so canvas export stays CORS-clean
   useEffect(() => {
@@ -260,7 +277,7 @@ export default function ImageCropModal({
   if (!open) return null;
 
   return createPortal(
-    <div className="crop-overlay" role="dialog" aria-modal="true">
+    <div ref={overlayRef} tabIndex={-1} className="crop-overlay" role="dialog" aria-modal="true" aria-label={title}>
       <div className="crop-topbar">
         <button type="button" className="sheet-circle-btn" onClick={onCancel} aria-label="Отмена">
           <X size={18} />

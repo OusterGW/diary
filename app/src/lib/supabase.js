@@ -138,6 +138,20 @@ export const LESSON_FILES_BUCKET = 'lesson-files';
 export const MAX_LESSON_FILE_MB = 25;
 export const SMART_DAY_SWITCH_OFFSET_MIN = 10;
 export const FALLBACK_AFTER_SCHOOL_MIN = 15 * 60 + 30;
+export const PUBLIC_PROFILE_COLS = 'id, full_name, role, avatar_url, avatar_color, created_at';
+export const PUBLIC_PROFILE_FALLBACK_COLS = 'id, full_name, role, avatar_url, created_at';
+
+export function isNetworkFetchError(err) {
+  const m = String(err?.message || err || '').toLowerCase();
+  return (
+    m.includes('failed to fetch') ||
+    m.includes('networkerror') ||
+    m.includes('load failed') ||
+    m.includes('network request failed') ||
+    m.includes('auth_timeout') ||
+    m.includes('aborted')
+  );
+}
 
 export function normSubj(str) {
   return String(str || '')

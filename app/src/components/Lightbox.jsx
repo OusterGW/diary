@@ -21,6 +21,7 @@ export default function Lightbox({ images = [], index = 0, onClose, onChangeInde
   const activeImgRef = useRef(null);
   const closeTimerRef = useRef(null);
   const wasOpenRef = useRef(false);
+  const prevFocusRef = useRef(null);
   const swipedToRef = useRef(null);
 
   const viewRef = useRef({ scale: 1, x: 0, y: 0 });
@@ -101,6 +102,21 @@ export default function Lightbox({ images = [], index = 0, onClose, onChangeInde
       }
     }
   }, [isOpen, safeIndex]);
+
+  useEffect(() => {
+    if (isOpen) {
+      prevFocusRef.current = document.activeElement;
+      overlayRef.current?.focus?.({ preventScroll: true });
+      return;
+    }
+    const prev = prevFocusRef.current;
+    prevFocusRef.current = null;
+    if (prev && prev.isConnected && typeof prev.focus === 'function') {
+      try {
+        prev.focus({ preventScroll: true });
+      } catch (e) {}
+    }
+  }, [isOpen]);
 
   useEffect(() => () => {
     clearTimeout(closeTimerRef.current);
@@ -350,6 +366,10 @@ export default function Lightbox({ images = [], index = 0, onClose, onChangeInde
   return createPortal(
     <div
       ref={overlayRef}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Просмотр фотографии"
       className="lightbox"
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}

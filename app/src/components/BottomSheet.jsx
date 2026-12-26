@@ -1,8 +1,17 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X } from 'lucide-react';
+import { ChevronLeft, X } from 'lucide-react';
+import { triggerHaptic } from '../lib/haptics';
 
 const activeSheetLocks = new Set();
+const openSheetOrder = [];
+const stackListeners = new Set();
+
+function notifyStackListeners() {
+  for (const listener of stackListeners) {
+    listener();
+  }
+}
 
 export function acquireSheetLock(token) {
   if (!token) return;
@@ -18,25 +27,72 @@ export function releaseSheetLock(token) {
   }
 }
 
+function registerSheetInStack(token) {
+  if (!token || openSheetOrder.includes(token)) return;
+  openSheetOrder.push(token);
+  notifyStackListeners();
+}
+
+function unregisterSheetFromStack(token) {
+  const idx = openSheetOrder.indexOf(token);
+  if (idx !== -1) {
+    openSheetOrder.splice(idx, 1);
+    notifyStackListeners();
+  }
+}
+
 export default function BottomSheet({
   open,
   onClose,
   title,
   leftExtra = null,
   rightExtra = null,
+  onBack = null,
+  backLabel = 'Назад',
+  viewKey = null,
+  viewDir = 'push',
   children
 }) {
   const [rendered, setRendered] = useState(open);
   const [visible, setVisible] = useState(false);
   const [dragY, setDragY] = useState(0);
   const [dragging, setDragging] = useState(false);
+  const [stackPos, setStackPos] = useState({ isTop: true, isUnder: false });
 
+  const titleId = useId();
   const cardRef = useRef(null);
   const lockTokenRef = useRef(Symbol('sheet'));
-  const dragRef = useRef({ active: false, startY: 0, startTime: 0, mode: null, fromHead: false });
+  const prevFocusRef = useRef(null);
+  const dragRef = useRef({ active: false, startX: 0, startY: 0, startTime: 0, mode: null, fromHead: false });
+  const latestOnBackRef = useRef(onBack);
+  latestOnBackRef.current = onBack;
 
   useEffect(() => {
+    const syncStack = () => {
+      const token = lockTokenRef.current;
+      const idx = openSheetOrder.indexOf(token);
+      if (idx === -1) {
+        setStackPos(prev => (prev.isTop && !prev.isUnder ? prev : { isTop: true, isUnder: false }));
+        return;
+      }
+      const isTop = idx === openSheetOrder.length - 1;
+      const isUnder = !isTop;
+      setStackPos(prev => (prev.isTop === isTop && prev.isUnder === isUnder ? prev : { isTop, isUnder }));
+    };
+    stackListeners.add(syncStack);
+    syncStack();
+    return () => {
+      stackListeners.delete(syncStack);
+    };
+  }, []);
+
+  useEffect(() => {
+    const token = lockTokenRef.current;
     if (open) {
+      if (!rendered && typeof document !== 'undefined') {
+        prevFocusRef.current = document.activeElement;
+      }
+      registerSheetInStack(token);
       setRendered(true);
       setDragY(0);
       setDragging(false);
@@ -50,8 +106,18 @@ export default function BottomSheet({
         cancelAnimationFrame(raf2);
       };
     } else {
+      unregisterSheetFromStack(token);
       setVisible(false);
-      const timer = setTimeout(() => setRendered(false), 460);
+      const timer = setTimeout(() => {
+        setRendered(false);
+        const prev = prevFocusRef.current;
+        prevFocusRef.current = null;
+        if (prev && prev.isConnected && typeof prev.focus === 'function') {
+          try {
+            prev.focus({ preventScroll: true });
+          } catch (e) {}
+        }
+      }, 460);
       return () => clearTimeout(timer);
     }
   }, [open]);
@@ -63,8 +129,37 @@ export default function BottomSheet({
       return;
     }
     acquireSheetLock(token);
+    if (cardRef.current && !cardRef.current.contains(document.activeElement)) {
+      try {
+        cardRef.current.focus({ preventScroll: true });
+      } catch (e) {}
+    }
     const onKeyDown = e => {
-      if (e.key === 'Escape') onClose?.();
+      const idx = openSheetOrder.indexOf(token);
+      const isTop = idx === -1 || idx === openSheetOrder.length - 1;
+      if (!isTop) return;
+      if (e.key === 'Escape') {
+        if (latestOnBackRef.current) latestOnBackRef.current();
+        else onClose?.();
+        return;
+      }
+      if (e.key === 'Tab' && cardRef.current) {
+        const focusables = Array.from(
+          cardRef.current.querySelectorAll(
+            'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+          )
+        ).filter(el => el.offsetParent !== null);
+        if (!focusables.length) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && (document.activeElement === first || document.activeElement === cardRef.current)) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
@@ -74,6 +169,14 @@ export default function BottomSheet({
   }, [visible, onClose]);
 
   useEffect(() => {
+    const token = lockTokenRef.current;
+    return () => {
+      releaseSheetLock(token);
+      unregisterSheetFromStack(token);
+    };
+  }, []);
+
+  useEffect(() => {
     const el = cardRef.current;
     if (!rendered || !el) return;
     const onTouchMove = e => {
@@ -81,18 +184,32 @@ export default function BottomSheet({
       if (st.mode !== 'touch') return;
       const t = e.touches[0];
       if (!t) return;
+      const dx = t.clientX - st.startX;
       const dy = t.clientY - st.startY;
+
+      if (st.mode === 'touch' && st.edgeBack) {
+        if (dx > 8 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+          if (e.cancelable) e.preventDefault();
+        }
+        return;
+      }
+
       if (!st.active) {
-        if (dy > 8 && el.scrollTop <= 2) {
+        if (dy > 8 && Math.abs(dy) >= Math.abs(dx) && el.scrollTop <= 2) {
           st.active = true;
           setDragging(true);
         } else {
           return;
         }
       }
-      if (dy > 0) {
+
+      if (dy >= 0) {
         if (e.cancelable) e.preventDefault();
         setDragY(dy);
+      } else if (st.fromHead || el.scrollTop <= 0) {
+        if (e.cancelable) e.preventDefault();
+        // Upward elastic rubber-band resistance
+        setDragY(-Math.round(Math.pow(Math.abs(dy), 0.65) * 1.6));
       }
     };
     el.addEventListener('touchmove', onTouchMove, { passive: false });
@@ -102,7 +219,8 @@ export default function BottomSheet({
   useEffect(() => {
     const onMouseMove = e => {
       if (!dragRef.current.active || dragRef.current.mode !== 'mouse') return;
-      const dy = Math.max(0, e.clientY - dragRef.current.startY);
+      const rawDy = e.clientY - dragRef.current.startY;
+      const dy = rawDy >= 0 ? rawDy : -Math.round(Math.pow(Math.abs(rawDy), 0.65) * 1.6);
       setDragY(dy);
     };
     const onMouseUp = e => {
@@ -131,13 +249,28 @@ export default function BottomSheet({
   const isHeaderInteractive = target => Boolean(target?.closest('button, a, input, select, textarea'));
 
   const handleTouchStart = e => {
+    const t = e.touches[0];
+    if (!t) return;
+    if (onBack && t.clientX <= 28) {
+      dragRef.current = {
+        active: false,
+        edgeBack: true,
+        startX: t.clientX,
+        startY: t.clientY,
+        startTime: Date.now(),
+        mode: 'touch',
+        fromHead: false
+      };
+      return;
+    }
+
     const fromHead = Boolean(e.target.closest('.sheet-head'));
     if (fromHead && isHeaderInteractive(e.target)) return;
     if (!fromHead && (cardRef.current?.scrollTop || 0) > 2) return;
-    const t = e.touches[0];
-    if (!t) return;
     dragRef.current = {
       active: fromHead,
+      edgeBack: false,
+      startX: t.clientX,
       startY: t.clientY,
       startTime: Date.now(),
       mode: 'touch',
@@ -148,6 +281,19 @@ export default function BottomSheet({
 
   const handleTouchEnd = e => {
     const st = dragRef.current;
+    if (st.mode === 'touch' && st.edgeBack) {
+      const endX = e.changedTouches?.[0]?.clientX ?? st.startX;
+      const endY = e.changedTouches?.[0]?.clientY ?? st.startY;
+      const dx = endX - st.startX;
+      const dy = endY - st.startY;
+      st.edgeBack = false;
+      st.mode = null;
+      if (dx > 64 && Math.abs(dx) > Math.abs(dy) * 1.25 && latestOnBackRef.current) {
+        triggerHaptic('light');
+        latestOnBackRef.current();
+      }
+      return;
+    }
     if (st.mode !== 'touch' || !st.active) {
       st.active = false;
       st.mode = null;
@@ -169,6 +315,8 @@ export default function BottomSheet({
     if (e.button !== 0 || isHeaderInteractive(e.target)) return;
     dragRef.current = {
       active: true,
+      edgeBack: false,
+      startX: e.clientX,
       startY: e.clientY,
       startTime: Date.now(),
       mode: 'mouse',
@@ -176,6 +324,14 @@ export default function BottomSheet({
     };
     setDragging(true);
   };
+
+  const renderedRightExtra =
+    rightExtra ||
+    (onBack ? (
+      <button type="button" className="sheet-circle-btn" onClick={onClose} aria-label="Закрыть">
+        <X size={17} strokeWidth={2.3} />
+      </button>
+    ) : null);
 
   return createPortal(
     <div
@@ -186,25 +342,48 @@ export default function BottomSheet({
     >
       <div
         ref={cardRef}
-        className={`sheet-card ${dragging ? 'is-dragging' : ''}`}
+        tabIndex={-1}
+        className={`sheet-card ${dragging ? 'is-dragging' : ''} ${visible && stackPos.isUnder ? 'is-stacked-under' : ''}`}
         style={visible && dragging ? { transform: `translate3d(0, ${dragY}px, 0)` } : undefined}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
         onTouchCancel={handleTouchEnd}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={titleId}
       >
         <div className="sheet-head" onMouseDown={handleHeadMouseDown}>
           <div className="sheet-head-left">
-            <button type="button" className="sheet-circle-btn" onClick={onClose} aria-label="Закрыть">
-              <X size={17} strokeWidth={2.3} />
-            </button>
+            {onBack ? (
+              <button
+                type="button"
+                className="sheet-back-btn"
+                onClick={() => {
+                  triggerHaptic('light');
+                  onBack();
+                }}
+                aria-label={backLabel}
+              >
+                <ChevronLeft size={19} strokeWidth={2.4} />
+                <span>{backLabel}</span>
+              </button>
+            ) : (
+              <button type="button" className="sheet-circle-btn" onClick={onClose} aria-label="Закрыть">
+                <X size={17} strokeWidth={2.3} />
+              </button>
+            )}
             {leftExtra}
           </div>
-          <h3 className="sheet-head-title">{title}</h3>
-          <div className="sheet-head-right">{rightExtra}</div>
+          <h3 id={titleId} className="sheet-head-title">{title}</h3>
+          <div className="sheet-head-right">{renderedRightExtra}</div>
         </div>
-        {children}
+        {viewKey ? (
+          <div key={viewKey} className={`sheet-view-anim ${viewDir === 'back' ? 'is-pop' : 'is-push'}`}>
+            {children}
+          </div>
+        ) : (
+          children
+        )}
       </div>
     </div>,
     document.body

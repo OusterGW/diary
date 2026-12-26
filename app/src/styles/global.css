@@ -962,7 +962,7 @@ button.ios-row:active {
   border: none;
   background: transparent;
   color: var(--text);
-  font-size: 14.5px;
+  font-size: 16px;
   outline: none;
 }
 
@@ -1518,7 +1518,7 @@ body.sheet-open .dock-wrap.dock-hidden {
   background: var(--bg);
   border: 0.5px solid var(--hairline);
   color: var(--text);
-  font-size: 15.5px;
+  font-size: 16px;
   outline: none;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
@@ -2160,4 +2160,330 @@ input[type="time"].input {
 
 .hidden {
   display: none !important;
+}
+
+/* Pull-to-Refresh Indicator */
+.ptr-wrap {
+  min-height: 100dvh;
+}
+
+.ptr-indicator {
+  position: fixed;
+  top: calc(8px + var(--safe-top));
+  left: 50%;
+  z-index: 65;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--glass-bg-strong);
+  backdrop-filter: saturate(190%) blur(20px);
+  -webkit-backdrop-filter: saturate(190%) blur(20px);
+  border: 0.5px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease, transform 0.22s var(--ease-ios);
+}
+
+.ptr-indicator.is-visible {
+  transition: opacity 0.12s ease;
+}
+
+.ptr-indicator.is-refreshing {
+  transition: opacity 0.2s ease, transform 0.26s var(--ease-ios);
+}
+
+/* Apple Large Title -> Sticky Glass Compact Header */
+.ios-compact-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 46;
+  padding-top: var(--safe-top);
+  background: var(--glass-bg-strong);
+  backdrop-filter: saturate(190%) blur(22px);
+  -webkit-backdrop-filter: saturate(190%) blur(22px);
+  border-bottom: 0.5px solid var(--hairline);
+  opacity: 0;
+  transform: translate3d(0, -10px, 0);
+  pointer-events: none;
+  transition: opacity 0.2s var(--ease-ios), transform 0.24s var(--ease-ios), border-color 0.2s ease;
+}
+
+.ios-compact-bar.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  pointer-events: auto;
+}
+
+.ios-compact-bar.has-subbar {
+  border-bottom-color: transparent;
+}
+
+.ios-compact-bar-inner {
+  width: 100%;
+  max-width: var(--app-width);
+  height: 44px;
+  margin: 0 auto;
+  padding: 0 calc(16px + var(--safe-right)) 0 calc(16px + var(--safe-left));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+@media (min-width: 1100px) {
+  .ios-compact-bar-inner {
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+}
+
+.ios-compact-bar-left {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  min-width: 0;
+}
+
+.ios-compact-bar-title {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+}
+
+.ios-compact-bar-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ios-compact-bar-right .icon-pill-btn {
+  height: 32px;
+  min-width: 32px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+.ios-compact-offline {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--orange-soft);
+  color: var(--orange);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Sticky Subbar (Days Bar in SchedulePage) */
+.sticky-subbar-sentinel {
+  height: 1px;
+  margin-top: -1px;
+  pointer-events: none;
+}
+
+.sticky-subbar-wrap {
+  position: sticky;
+  top: calc(44px + var(--safe-top));
+  z-index: 44;
+  margin: 0 -16px 14px;
+  padding: 0 16px;
+  border-bottom: 0.5px solid transparent;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.sticky-subbar-wrap .days-bar {
+  margin-bottom: 0;
+}
+
+.sticky-subbar-wrap.is-stuck {
+  padding-top: 4px;
+  padding-bottom: 8px;
+  background: var(--glass-bg-strong);
+  backdrop-filter: saturate(190%) blur(22px);
+  -webkit-backdrop-filter: saturate(190%) blur(22px);
+  border-bottom-color: var(--hairline);
+}
+
+@media (min-width: 1100px) {
+  .sticky-subbar-wrap {
+    margin-left: -24px;
+    margin-right: -24px;
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+}
+
+/* Offline Banner */
+.offline-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 16px;
+  background: var(--orange-soft);
+  color: var(--orange);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.offline-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.offline-banner-left span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.offline-retry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 149, 0, 0.18);
+  color: var(--orange);
+  font-size: 12px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.offline-retry-btn:disabled {
+  opacity: 0.6;
+}
+
+/* Stacked BottomSheet Depth & In-Sheet Push Navigation */
+.sheet-card:focus,
+.lightbox:focus,
+.crop-overlay:focus {
+  outline: none;
+}
+
+.sheet-backdrop.open .sheet-card.is-stacked-under {
+  transform: translate3d(0, -14px, 0) scale(0.955);
+  filter: brightness(0.92);
+  pointer-events: none;
+}
+
+.sheet-back-btn {
+  height: 34px;
+  padding: 0 8px 0 4px;
+  border-radius: var(--radius-pill);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--accent);
+  transition: opacity 0.15s ease, transform 0.15s var(--ease-ios);
+}
+
+.sheet-back-btn:active {
+  opacity: 0.65;
+  transform: scale(0.96);
+}
+
+@keyframes sheetPushIn {
+  from {
+    opacity: 0;
+    transform: translate3d(24px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sheetPopIn {
+  from {
+    opacity: 0;
+    transform: translate3d(-24px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.sheet-view-anim.is-push {
+  animation: sheetPushIn 0.28s var(--ease-ios) both;
+}
+
+.sheet-view-anim.is-pop {
+  animation: sheetPopIn 0.28s var(--ease-ios) both;
+}
+
+/* Apple Long-Press Context Popover on Lesson Cards */
+.lesson-card.is-context-target {
+  transform: scale(0.985);
+  box-shadow: 0 0 0 1.5px var(--accent), var(--card-shadow);
+}
+
+.ios-context-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 160;
+  background: rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  animation: fadeIn 0.16s ease;
+}
+
+.ios-context-popover {
+  position: fixed;
+  background: var(--glass-bg-strong);
+  backdrop-filter: saturate(200%) blur(26px);
+  -webkit-backdrop-filter: saturate(200%) blur(26px);
+  border: 0.5px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  border-radius: 18px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: popMenu 0.22s var(--ease-spring);
+}
+
+.ios-context-header {
+  padding: 6px 12px 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  border-bottom: 0.5px solid var(--hairline);
+  margin-bottom: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Accessibility: Reduced Motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

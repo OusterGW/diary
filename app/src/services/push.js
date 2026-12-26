@@ -220,10 +220,26 @@ async function invokePushFunction(body) {
   } catch (e) {}
 }
 
+export async function clearPrivateMediaCache() {
+  try {
+    if ('caches' in window) {
+      await window.caches.delete('diary-media-v3');
+    }
+  } catch (e) {}
+  try {
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.controller?.postMessage({ type: 'DIARY_CLEAR_MEDIA_CACHE' });
+      const reg = await navigator.serviceWorker.getRegistration?.('./');
+      reg?.active?.postMessage({ type: 'DIARY_CLEAR_MEDIA_CACHE' });
+    }
+  } catch (e) {}
+}
+
 export const triggerHwPushNotification = requestId => requestId && invokePushFunction({ requestId });
 export const triggerLessonHwPush = (lessonId, isUpdate = false) => lessonId && invokePushFunction({ type: 'lesson_hw', lessonId, isUpdate });
-export const triggerAnnouncementPush = announcementId => announcementId && invokePushFunction({ type: 'announcement', announcementId });
+export const triggerAnnouncementPush = (announcementId, isUpdate = false) => announcementId && invokePushFunction({ type: 'announcement', announcementId, isUpdate });
 export const triggerLessonCancelPush = lessonId => lessonId && invokePushFunction({ type: 'lesson_cancelled', lessonId });
 export const triggerBugReportPush = bugId => bugId && invokePushFunction({ type: 'bug_report', bugId });
 export const triggerBugStatusPush = bugId => bugId && invokePushFunction({ type: 'bug_status', bugId });
+export const triggerBugCommentPush = (bugId, commentId) => bugId && invokePushFunction({ type: 'bug_comment', bugId, commentId });
 export const triggerRoleChangedPush = (targetUserId, newRole) => targetUserId && invokePushFunction({ type: 'role_changed', targetUserId, newRole });

@@ -18,6 +18,8 @@ import Avatar from '../components/Avatar';
 import BottomSheet from '../components/BottomSheet';
 import ImageCropModal from '../components/ImageCropModal';
 import IosSwitch from '../components/IosSwitch';
+import StickyPageHeader from '../components/StickyPageHeader';
+import { triggerHaptic } from '../lib/haptics';
 import {
   AVATAR_COLORS,
   compressImage,
@@ -31,11 +33,13 @@ import {
 } from '../lib/supabase';
 import { logAppActivity } from '../services/analytics';
 import {
+  clearPrivateMediaCache,
   getPushStatus,
   isIosDevice,
   isStandalonePwa,
   sendLocalTestNotification,
   subscribeDeviceToPush,
+  triggerBugCommentPush,
   triggerBugReportPush,
   unsubscribeDeviceFromPush
 } from '../services/push';
@@ -59,12 +63,15 @@ export default function SettingsPage({
   onChangeTheme,
   myBugs,
   bugComments = {},
-  openMyBugsSignal = 0,
+  openMyBugsReq = null,
   onReloadProfile,
   onReloadBugs,
   onOpenOnboarding,
   onShowToast,
-  onOpenLightbox
+  onOpenLightbox,
+  isOffline = false,
+  isSyncing = false,
+  onRetrySync = null
 }) {
   const [profileSheetOpen, setProfileSheetOpen] = useState(false);
   const [draftName, setDraftName] = useState('');
@@ -85,12 +92,13 @@ export default function SettingsPage({
 
   const [myBugsOpen, setMyBugsOpen] = useState(false);
   const [selectedMyBugId, setSelectedMyBugId] = useState(null);
+  const [bugNavDir, setBugNavDir] = useState('push');
   const [myCommentInputs, setMyCommentInputs] = useState({});
   const [sendingMyComment, setSendingMyComment] = useState(false);
   const [cancellingBug, setCancellingBug] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
-  const openedBugFromListRef = useRef(false);
+  const handledBugSeqRef = useRef(0);
 
   const cropFileSrcRef = useRef(cropFileSrc);
   cropFileSrcRef.current = cropFileSrc;
@@ -112,10 +120,17 @@ export default function SettingsPage({
   }, []);
 
   useEffect(() => {
-    if (openMyBugsSignal > 0 && myBugs.length > 0) {
-      setMyBugsOpen(true);
-    }
-  }, [openMyBugsSignal]);
+    if (!openMyBugsReq?.seq || openMyBugsReq.seq <= handledBugSeqRef.current) return;
+    if (!myBugs.length) return;
+    handledBugSeqRef.current = openMyBugsReq.seq;
+    const targetBugId =
+      openMyBugsReq.bugId && myBugs.some(b => b.id === openMyBugsReq.bugId)
+        ? openMyBugsReq.bugId
+        : null;
+    setBugNavDir('push');
+    setSelectedMyBugId(targetBugId);
+    setMyBugsOpen(true);
+  }, [openMyBugsReq, myBugs]);
 
   useEffect(() => {
     getPushStatus().then(next => onUpdatePushState?.(next));
@@ -339,13 +354,17 @@ export default function SettingsPage({
     if (!body || sendingMyComment || !currentUser?.id) return;
     setSendingMyComment(true);
     try {
-      const { error } = await supabase.from('bug_comments').insert([
-        { bug_id: bugId, user_id: currentUser.id, body }
-      ]);
+      const { data: inserted, error } = await supabase
+        .from('bug_comments')
+        .insert([{ bug_id: bugId, user_id: currentUser.id, body }])
+        .select('id')
+        .single();
       if (error) {
         onShowToast('Ошибка: ' + error.message);
         return;
       }
+      triggerHaptic('light');
+      if (inserted?.id) triggerBugCommentPush(bugId, inserted.id);
       setMyCommentInputs(prev => ({ ...prev, [bugId]: '' }));
       await onReloadBugs();
     } finally {
@@ -385,6 +404,7 @@ export default function SettingsPage({
       try {
         await withTimeout(unsubscribeDeviceFromPush(currentUser?.id), 3000);
       } catch (e) {}
+      await clearPrivateMediaCache();
       const { error } = await withTimeout(supabase.auth.signOut(), 10000);
       if (error) {
         onShowToast('Ошибка выхода: ' + error.message);
@@ -408,11 +428,12 @@ export default function SettingsPage({
 
   return (
     <div className="page-wrap">
-      <div className="page-header">
-        <div className="page-title-block">
-          <h1 className="page-title">Настройки</h1>
-        </div>
-      </div>
+      <StickyPageHeader
+        title="Настройки"
+        isOffline={isOffline}
+        isSyncing={isSyncing}
+        onRetrySync={onRetrySync}
+      />
 
       {/* Profile Group */}
       <div className="ios-group">
@@ -540,7 +561,15 @@ export default function SettingsPage({
         </button>
 
         {myBugs.length > 0 && (
-          <button type="button" className="ios-row" onClick={() => setMyBugsOpen(true)}>
+          <button
+            type="button"
+            className="ios-row"
+            onClick={() => {
+              setBugNavDir('push');
+              setSelectedMyBugId(null);
+              setMyBugsOpen(true);
+            }}
+          >
             <div className="ios-row-left">
               <div className="ios-row-text">
                 <div className="ios-row-title">Мои обращения ({myBugs.length})</div>
@@ -750,62 +779,67 @@ export default function SettingsPage({
         </div>
       </BottomSheet>
 
-      {/* My Bug Reports Sheet */}
-      <BottomSheet open={myBugsOpen} onClose={() => setMyBugsOpen(false)} title="Мои обращения">
-        <div className="stack">
-          {myBugs.map(b => {
-            const st = BUG_STATUS_META[b.status] || BUG_STATUS_META.pending;
-            const commentsCount = (bugComments[b.id] || []).length;
-            return (
-              <button
-                key={b.id}
-                type="button"
-                className="ios-group"
-                style={{ marginBottom: 0, padding: 14, width: '100%', textAlign: 'left' }}
-                onClick={() => {
-                  openedBugFromListRef.current = true;
-                  setMyBugsOpen(false);
-                  setSelectedMyBugId(b.id);
-                }}
-              >
-                <div className="row" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
-                  <strong style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {b.title}
-                  </strong>
-                  <div className="row" style={{ gap: 6, flexShrink: 0 }}>
-                    <span className={`badge ${st.badge}`}>{st.label}</span>
-                    <ChevronRight size={16} color="var(--muted)" />
-                  </div>
-                </div>
-                {b.description && (
-                  <div style={{ fontSize: 14, color: 'var(--text-secondary)', marginBottom: commentsCount > 0 ? 6 : 0 }}>
-                    {b.description}
-                  </div>
-                )}
-                {commentsCount > 0 && (
-                  <div style={{ fontSize: 12.5, color: 'var(--accent)', fontWeight: 500 }}>
-                    Комментариев: {commentsCount}
-                  </div>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </BottomSheet>
-
-      {/* My Bug Detail & Comments Sheet */}
+      {/* Nested My Bug Reports & Detail Sheet */}
       <BottomSheet
-        open={Boolean(selectedMyBug)}
+        open={myBugsOpen}
         onClose={() => {
+          setMyBugsOpen(false);
           setSelectedMyBugId(null);
-          if (openedBugFromListRef.current) {
-            openedBugFromListRef.current = false;
-            setMyBugsOpen(true);
-          }
         }}
-        title={selectedMyBug?.title || 'Обращение'}
+        title={selectedMyBug ? selectedMyBug.title : 'Мои обращения'}
+        onBack={
+          selectedMyBug
+            ? () => {
+                setBugNavDir('back');
+                setSelectedMyBugId(null);
+              }
+            : null
+        }
+        backLabel="Назад"
+        viewKey={selectedMyBug ? `detail-${selectedMyBug.id}` : 'list'}
+        viewDir={bugNavDir}
       >
-        {selectedMyBug && (() => {
+        {!selectedMyBug ? (
+          <div className="stack">
+            {myBugs.map(b => {
+              const st = BUG_STATUS_META[b.status] || BUG_STATUS_META.pending;
+              const commentsCount = (bugComments[b.id] || []).length;
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  className="ios-group"
+                  style={{ marginBottom: 0, padding: 14, width: '100%', textAlign: 'left' }}
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setBugNavDir('push');
+                    setSelectedMyBugId(b.id);
+                  }}
+                >
+                  <div className="row" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
+                    <strong style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {b.title}
+                    </strong>
+                    <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+                      <span className={`badge ${st.badge}`}>{st.label}</span>
+                      <ChevronRight size={16} color="var(--muted)" />
+                    </div>
+                  </div>
+                  {b.description && (
+                    <div style={{ fontSize: 14, color: 'var(--text-secondary)', marginBottom: commentsCount > 0 ? 6 : 0 }}>
+                      {b.description}
+                    </div>
+                  )}
+                  {commentsCount > 0 && (
+                    <div style={{ fontSize: 12.5, color: 'var(--accent)', fontWeight: 500 }}>
+                      Комментариев: {commentsCount}
+                    </div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ) : (() => {
           const st = BUG_STATUS_META[selectedMyBug.status] || BUG_STATUS_META.pending;
           const media = Array.isArray(selectedMyBug.media_urls) ? selectedMyBug.media_urls : [];
           const comments = bugComments[selectedMyBug.id] || [];
@@ -884,7 +918,7 @@ export default function SettingsPage({
                   <div className="row">
                     <input
                       className="input"
-                      style={{ padding: '10px 12px', fontSize: 14 }}
+                      style={{ padding: '10px 12px', fontSize: 16 }}
                       placeholder="Написать комментарий..."
                       value={myCommentInputs[selectedMyBug.id] || ''}
                       onChange={e => setMyCommentInputs(prev => ({ ...prev, [selectedMyBug.id]: e.target.value }))}

@@ -1,13 +1,18 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, Inbox, Shield, Settings, Users } from 'lucide-react';
 import BottomSheet from './components/BottomSheet';
+import PullToRefresh from './components/PullToRefresh';
 import Toast from './components/Toast';
+import { triggerHaptic } from './lib/haptics';
 import {
   computeLessonTimes,
   getBellScheduleConfig,
   getSchoolWeekInfo,
   getSmartDefaultDay,
+  isNetworkFetchError,
   normalizeBellSchedule,
+  PUBLIC_PROFILE_COLS,
+  PUBLIC_PROFILE_FALLBACK_COLS,
   saveBellScheduleConfigLocal,
   supabase,
   translateAuthError,
@@ -26,19 +31,25 @@ const Lightbox = lazy(() => import('./components/Lightbox'));
 const OnboardingOverlay = lazy(() => import('./components/OnboardingOverlay'));
 
 const VALID_TABS = new Set(['schedule', 'members', 'requests', 'admin', 'settings']);
+const LAST_UID_KEY = 'diary_last_uid_v2';
 
 function getBootstrapCacheKey(userId) {
-  return `diary_bootstrap_cache_v1_${userId}`;
+  return `diary_bootstrap_cache_v2_${userId}`;
 }
 
-function readBootstrapCache(userId) {
-  if (!userId) return null;
+function readJsonStorage(key) {
+  if (!key) return null;
   try {
-    const raw = localStorage.getItem(getBootstrapCacheKey(userId));
+    const raw = localStorage.getItem(key);
     return raw ? JSON.parse(raw) : null;
   } catch (e) {
     return null;
   }
+}
+
+function readBootstrapCache(userId) {
+  if (!userId) return null;
+  return readJsonStorage(getBootstrapCacheKey(userId)) || readJsonStorage(`diary_bootstrap_cache_v1_${userId}`);
 }
 
 function writeBootstrapCache(userId, patch) {
@@ -49,17 +60,67 @@ function writeBootstrapCache(userId, patch) {
   } catch (e) {}
 }
 
+function removeBootstrapCache(userId) {
+  if (!userId) return;
+  try {
+    localStorage.removeItem(getBootstrapCacheKey(userId));
+    localStorage.removeItem(`diary_bootstrap_cache_v1_${userId}`);
+  } catch (e) {}
+}
+
+function readStoredAuthUser() {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && /^sb-.*-auth-token$/.test(k)) {
+        const raw = localStorage.getItem(k);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw);
+        const u = parsed?.user || parsed?.currentSession?.user || null;
+        if (u?.id) return u;
+      }
+    }
+  } catch (e) {}
+  return null;
+}
+
+function readInitialSessionBootstrap() {
+  try {
+    const authUser = readStoredAuthUser();
+    const uid = authUser?.id || '';
+    if (!uid) return null;
+    localStorage.setItem(LAST_UID_KEY, uid);
+    const cached = readBootstrapCache(uid);
+    return {
+      user: cached?.user?.id === uid ? cached.user : { id: authUser.id, email: authUser.email || '' },
+      cached: cached || null
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
 function readInitialUrlParams() {
   try {
     const params = new URLSearchParams(window.location.search);
     const d = Number(params.get('day'));
+    const b = Number(params.get('bug'));
     return {
       day: d >= 1 && d <= 5 ? d : null,
-      page: params.get('page') || ''
+      page: params.get('page') || '',
+      bugId: Number.isFinite(b) && b > 0 ? b : null
     };
   } catch (e) {
-    return { day: null, page: '' };
+    return { day: null, page: '', bugId: null };
   }
+}
+
+function clearUrlQueryParams() {
+  try {
+    if (window.location.search) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+    }
+  } catch (e) {}
 }
 
 function readInitialTab() {
@@ -79,16 +140,45 @@ export default function App() {
     initialUrlRef.current = readInitialUrlParams();
   }
 
-  const [authReady, setAuthReady] = useState(false);
-  const [user, setUser] = useState(null);
-  const [profile, setProfile] = useState(null);
+  const initialBootRef = useRef(undefined);
+  if (initialBootRef.current === undefined) {
+    initialBootRef.current = readInitialSessionBootstrap();
+  }
+  const boot = initialBootRef.current;
+
+  const [authReady, setAuthReady] = useState(() => Boolean(boot?.user?.id));
+  const [user, setUser] = useState(() => boot?.user || null);
+  const [profile, setProfile] = useState(() => boot?.cached?.profile || null);
+
+  const [isOffline, setIsOffline] = useState(
+    () => typeof navigator !== 'undefined' && navigator.onLine === false
+  );
+  const [bgSyncing, setBgSyncing] = useState(false);
 
   const [tab, setTab] = useState(readInitialTab);
-  const [selectedDay, setSelectedDay] = useState(() => initialUrlRef.current.day || getSmartDefaultDay());
+  const [bellConfig, setBellConfig] = useState(() =>
+    boot?.cached?.bellConfig ? normalizeBellSchedule(boot.cached.bellConfig) : getBellScheduleConfig()
+  );
+  const [selectedDay, setSelectedDay] = useState(() => {
+    if (initialUrlRef.current.day) return initialUrlRef.current.day;
+    if (Array.isArray(boot?.cached?.lessons) && boot.cached.lessons.length > 0) {
+      const bells = boot?.cached?.bellConfig
+        ? normalizeBellSchedule(boot.cached.bellConfig)
+        : getBellScheduleConfig();
+      return getSmartDefaultDay(boot.cached.lessons, computeLessonTimes(bells));
+    }
+    return getSmartDefaultDay();
+  });
+
   const dayPickedExplicitRef = useRef(Boolean(initialUrlRef.current.day));
-  const pendingPushRouteRef = useRef(initialUrlRef.current.page || null);
+  const pendingPushRouteRef = useRef(
+    initialUrlRef.current.page || initialUrlRef.current.day || initialUrlRef.current.bugId
+      ? { ...initialUrlRef.current }
+      : null
+  );
   const [adminNavReq, setAdminNavReq] = useState(null);
-  const [settingsMyBugsReq, setSettingsMyBugsReq] = useState(0);
+  const [settingsMyBugsReq, setSettingsMyBugsReq] = useState(null);
+  const [pullRefreshSeq, setPullRefreshSeq] = useState(0);
 
   const [themeMode, setThemeMode] = useState(() => {
     try {
@@ -99,22 +189,40 @@ export default function App() {
     }
   });
 
-  // App Data
-  const [lessons, setLessons] = useState([]);
-  const [scheduleLoaded, setScheduleLoaded] = useState(false);
-  const [announcements, setAnnouncements] = useState([]);
-  const [completedIds, setCompletedIds] = useState(new Set());
-  const [bellConfig, setBellConfig] = useState(() => getBellScheduleConfig());
-  const [members, setMembers] = useState([]);
+  // App Data (Local-First hydrated from cache)
+  const [lessons, setLessons] = useState(() =>
+    Array.isArray(boot?.cached?.lessons) ? boot.cached.lessons : []
+  );
+  const [scheduleLoaded, setScheduleLoaded] = useState(() =>
+    Boolean(Array.isArray(boot?.cached?.lessons) && boot.cached.lessons.length > 0)
+  );
+  const [announcements, setAnnouncements] = useState(() =>
+    Array.isArray(boot?.cached?.announcements) ? boot.cached.announcements : []
+  );
+  const [completedIds, setCompletedIds] = useState(() =>
+    new Set(Array.isArray(boot?.cached?.completedIds) ? boot.cached.completedIds : [])
+  );
+  const [members, setMembers] = useState(() =>
+    Array.isArray(boot?.cached?.members) ? boot.cached.members : []
+  );
   const [unconfirmedIds, setUnconfirmedIds] = useState(new Set());
-  const [bugs, setBugs] = useState([]);
-  const [bugComments, setBugComments] = useState({});
-  const [hwRequests, setHwRequests] = useState([]);
+  const [bugs, setBugs] = useState(() =>
+    Array.isArray(boot?.cached?.bugs) ? boot.cached.bugs : []
+  );
+  const [bugComments, setBugComments] = useState(() =>
+    boot?.cached?.bugComments && typeof boot.cached.bugComments === 'object' ? boot.cached.bugComments : {}
+  );
+  const [hwRequests, setHwRequests] = useState(() =>
+    Array.isArray(boot?.cached?.hwRequests) ? boot.cached.hwRequests : []
+  );
   const [requestsSheetOpen, setRequestsSheetOpen] = useState(false);
+
   const bellConfigRef = useRef(bellConfig);
   bellConfigRef.current = bellConfig;
-  const activeUserIdRef = useRef(null);
-  const bootstrappedUserIdRef = useRef(null);
+  const profileRef = useRef(profile);
+  profileRef.current = profile;
+  const activeUserIdRef = useRef(boot?.user?.id || null);
+  const bootstrappedUserIdRef = useRef(boot?.user?.id || null);
 
   // Global UI overlays
   const [toastMsg, setToastMsg] = useState('');
@@ -189,6 +297,7 @@ export default function App() {
   const navigateTab = useCallback(
     nextTab => {
       if (!VALID_TABS.has(nextTab)) return;
+      if (nextTab !== tab) triggerHaptic('light');
       setDockHidden(false);
       setTab(nextTab);
       try {
@@ -198,10 +307,10 @@ export default function App() {
         logAppActivity(user.id, 'switch_page', nextTab);
       }
     },
-    [user?.id]
+    [user?.id, tab]
   );
 
-  // Auto-hide bottom dock on scroll down, show on scroll up
+  // Auto-hide / compact bottom dock on scroll down, expand on scroll up
   useEffect(() => {
     if (!user) return;
     let lastY = window.scrollY || 0;
@@ -249,7 +358,7 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
-  // Register Service Worker once & manage push navigation listener cleanly
+  // Register Service Worker once
   useEffect(() => {
     ensureServiceWorker();
   }, []);
@@ -269,8 +378,12 @@ export default function App() {
         dayPickedExplicitRef.current = true;
         setSelectedDay(dNum);
       }
+      const bugId = Number(data.bugId) || null;
       const page = data.page;
-      if (!page) return;
+      if (!page) {
+        clearUrlQueryParams();
+        return;
+      }
       const role = roleOverride || effectiveProfile?.role || 'user';
       if (page === 'requests') {
         if (role === 'super_admin') {
@@ -285,10 +398,10 @@ export default function App() {
       } else if (page === 'bugs') {
         if (role === 'super_admin') {
           navigateTab('admin');
-          setAdminNavReq({ tab: 'bugs', seq: Date.now() });
+          setAdminNavReq({ tab: 'bugs', bugId, seq: Date.now() });
         } else {
           navigateTab('settings');
-          setSettingsMyBugsReq(Date.now());
+          setSettingsMyBugsReq({ seq: Date.now(), bugId });
         }
       } else if (page === 'members') {
         navigateTab('members');
@@ -297,6 +410,7 @@ export default function App() {
       } else if (page === 'hw') {
         navigateTab('schedule');
       }
+      clearUrlQueryParams();
     },
     [navigateTab, effectiveProfile?.role]
   );
@@ -305,204 +419,340 @@ export default function App() {
 
   useEffect(() => {
     if (!user?.id || !effectiveProfile || !pendingPushRouteRef.current) return;
-    const pendingPage = pendingPushRouteRef.current;
+    const pendingRoute = pendingPushRouteRef.current;
     pendingPushRouteRef.current = null;
-    applyPushRoute({ page: pendingPage }, effectiveProfile.role);
+    applyPushRoute(pendingRoute, effectiveProfile.role);
   }, [user?.id, effectiveProfile, applyPushRoute]);
 
   const loadMyProfile = useCallback(async authUser => {
     if (!authUser?.id) return null;
-    const { data, error } = await supabase.from('profiles').select('*').eq('id', authUser.id).maybeSingle();
-    if (!error && data) {
-      setProfile(data);
-      writeBootstrapCache(authUser.id, { profile: data });
-      return data;
+    try {
+      let { data, error } = await withTimeout(
+        supabase.from('profiles').select(PUBLIC_PROFILE_COLS).eq('id', authUser.id).maybeSingle(),
+        8000
+      );
+      if (error && /avatar_color|column/i.test(error.message || '')) {
+        const fb = await withTimeout(
+          supabase.from('profiles').select(PUBLIC_PROFILE_FALLBACK_COLS).eq('id', authUser.id).maybeSingle(),
+          8000
+        );
+        data = fb.data;
+        error = fb.error;
+      }
+      if (!error && data) {
+        const merged = { ...data, email: authUser.email || '' };
+        setProfile(merged);
+        writeBootstrapCache(authUser.id, {
+          user: { id: authUser.id, email: authUser.email || '' },
+          profile: merged
+        });
+        return merged;
+      }
+      if (error && isNetworkFetchError(error)) {
+        setIsOffline(true);
+        return null;
+      }
+      const fallbackName = authUser.user_metadata?.full_name || authUser.email?.split('@')[0] || 'Ученик';
+      const { data: created } = await withTimeout(
+        supabase
+          .from('profiles')
+          .upsert({ id: authUser.id, email: authUser.email, full_name: fallbackName })
+          .select(PUBLIC_PROFILE_COLS)
+          .maybeSingle(),
+        8000
+      );
+      if (created) {
+        const merged = { ...created, email: authUser.email || '' };
+        setProfile(merged);
+        writeBootstrapCache(authUser.id, {
+          user: { id: authUser.id, email: authUser.email || '' },
+          profile: merged
+        });
+        return merged;
+      }
+      return null;
+    } catch (err) {
+      if (navigator.onLine === false || isNetworkFetchError(err)) {
+        setIsOffline(true);
+      }
+      return null;
     }
-    const fallbackName = authUser.user_metadata?.full_name || authUser.email?.split('@')[0] || 'Ученик';
-    const { data: created } = await supabase
-      .from('profiles')
-      .upsert({ id: authUser.id, email: authUser.email, full_name: fallbackName })
-      .select('*')
-      .maybeSingle();
-    if (created) {
-      setProfile(created);
-      writeBootstrapCache(authUser.id, { profile: created });
-    }
-    return created || null;
   }, []);
 
-  const loadScheduleData = useCallback(
-    async userId => {
-      if (!userId) return;
-      try {
-        const [lessRes, compRes, annRes, bellRes, reqRes] = await Promise.all([
+  const loadScheduleData = useCallback(async userId => {
+    if (!userId) return false;
+    setBgSyncing(true);
+    try {
+      const [lessRes, compRes, annRes, bellRes, reqRes] = await withTimeout(
+        Promise.all([
           supabase.from('lessons').select('*').order('lesson_number', { ascending: true }).order('id', { ascending: true }),
           supabase.from('user_completions').select('*').eq('user_id', userId).eq('completed', true),
           supabase.from('announcements').select('*').order('created_at', { ascending: false }),
           supabase.from('app_settings').select('value').eq('key', 'bell_schedule').maybeSingle(),
           supabase.from('homework_requests').select('*').order('created_at', { ascending: false }).limit(60)
-        ]);
+        ]),
+        8000
+      );
 
-        let nextBell = bellConfigRef.current;
-        if (!bellRes.error && bellRes.data?.value) {
-          nextBell = normalizeBellSchedule(bellRes.data.value);
-          saveBellScheduleConfigLocal(nextBell);
-          setBellConfig(nextBell);
-        }
-        const cachePatch = {};
-        const nextLessons = Array.isArray(lessRes.data) ? lessRes.data : [];
-        if (!lessRes.error) {
-          setLessons(nextLessons);
-          cachePatch.lessons = nextLessons;
-          if (!dayPickedExplicitRef.current) {
-            setSelectedDay(getSmartDefaultDay(nextLessons, computeLessonTimes(nextBell)));
-          }
-        }
-        if (!compRes.error && Array.isArray(compRes.data)) {
-          const { weekKey, cycleStartMs } = getSchoolWeekInfo();
-          const storageKey = `diary_completions_week_${userId}`;
-          let savedWeekKey = '';
-          try {
-            savedWeekKey = localStorage.getItem(storageKey) || '';
-          } catch (e) {}
-
-          let activeRows = compRes.data;
-          let synced = true;
-
-          if (savedWeekKey && savedWeekKey !== weekKey) {
-            if (activeRows.length > 0) {
-              const { error: delErr } = await supabase.from('user_completions').delete().eq('user_id', userId);
-              if (!delErr) activeRows = [];
-              else synced = false;
-            }
-          } else {
-            const staleIds = activeRows
-              .filter(r => {
-                const ts = r.updated_at || r.created_at;
-                if (!ts) return false;
-                const ms = new Date(ts).getTime();
-                return Number.isFinite(ms) && ms < cycleStartMs;
-              })
-              .map(r => r.lesson_id);
-
-            if (staleIds.length > 0) {
-              const { error: delErr } = await supabase
-                .from('user_completions')
-                .delete()
-                .eq('user_id', userId)
-                .in('lesson_id', staleIds);
-              if (!delErr) {
-                const staleSet = new Set(staleIds);
-                activeRows = activeRows.filter(r => !staleSet.has(r.lesson_id));
-              } else {
-                synced = false;
-              }
-            }
-          }
-
-          if (synced) {
-            try {
-              localStorage.setItem(storageKey, weekKey);
-            } catch (e) {}
-          }
-          const nextCompleted = activeRows.map(r => r.lesson_id);
-          setCompletedIds(new Set(nextCompleted));
-          cachePatch.completedIds = nextCompleted;
-        }
-        if (!annRes.error && Array.isArray(annRes.data)) {
-          setAnnouncements(annRes.data);
-          cachePatch.announcements = annRes.data;
-        }
-        if (!reqRes.error && Array.isArray(reqRes.data)) {
-          setHwRequests(reqRes.data);
-          cachePatch.hwRequests = reqRes.data;
-        }
-        if (Object.keys(cachePatch).length > 0) {
-          writeBootstrapCache(userId, cachePatch);
-        }
-      } finally {
-        setScheduleLoaded(true);
+      const primaryErr = lessRes.error || compRes.error || annRes.error;
+      if (lessRes.error && isNetworkFetchError(lessRes.error)) {
+        setIsOffline(true);
+        return false;
       }
-    },
-    []
-  );
+      if (!lessRes.error) {
+        setIsOffline(false);
+      }
 
-  const loadMembersData = useCallback(async currentProf => {
-    const { data, error } = await supabase.from('profiles').select('*').order('created_at', { ascending: true });
-    if (!error && Array.isArray(data)) {
-      setMembers(data);
-    }
-    const admin = currentProf?.role === 'admin' || currentProf?.role === 'super_admin';
-    if (admin) {
-      try {
-        const { data: unconf } = await supabase.rpc('get_unconfirmed_user_ids');
-        if (Array.isArray(unconf)) {
-          setUnconfirmedIds(new Set(unconf.map(r => r.user_id || r)));
+      let nextBell = bellConfigRef.current;
+      const cachePatch = {};
+      if (!bellRes.error && bellRes.data?.value) {
+        nextBell = normalizeBellSchedule(bellRes.data.value);
+        saveBellScheduleConfigLocal(nextBell);
+        setBellConfig(nextBell);
+        cachePatch.bellConfig = nextBell;
+      }
+
+      const nextLessons = Array.isArray(lessRes.data) ? lessRes.data : [];
+      if (!lessRes.error) {
+        setLessons(nextLessons);
+        cachePatch.lessons = nextLessons;
+        if (!dayPickedExplicitRef.current) {
+          setSelectedDay(getSmartDefaultDay(nextLessons, computeLessonTimes(nextBell)));
         }
-      } catch (e) {}
-    } else {
-      setUnconfirmedIds(new Set());
+      }
+
+      if (!compRes.error && Array.isArray(compRes.data)) {
+        const { weekKey, cycleStartMs } = getSchoolWeekInfo();
+        const storageKey = `diary_completions_week_${userId}`;
+        let savedWeekKey = '';
+        try {
+          savedWeekKey = localStorage.getItem(storageKey) || '';
+        } catch (e) {}
+
+        let activeRows = compRes.data;
+        let synced = true;
+        const hasTimestamps = activeRows.some(r => Boolean(r.updated_at || r.created_at));
+
+        if (hasTimestamps) {
+          const staleIds = activeRows
+            .filter(r => {
+              const ts = r.updated_at || r.created_at;
+              if (!ts) return false;
+              const ms = new Date(ts).getTime();
+              return Number.isFinite(ms) && ms < cycleStartMs;
+            })
+            .map(r => r.lesson_id);
+
+          if (staleIds.length > 0) {
+            const { error: delErr } = await supabase
+              .from('user_completions')
+              .delete()
+              .eq('user_id', userId)
+              .in('lesson_id', staleIds);
+            if (!delErr) {
+              const staleSet = new Set(staleIds);
+              activeRows = activeRows.filter(r => !staleSet.has(r.lesson_id));
+            } else {
+              synced = false;
+            }
+          }
+        } else if (savedWeekKey && savedWeekKey !== weekKey && activeRows.length > 0) {
+          const { error: delErr } = await supabase.from('user_completions').delete().eq('user_id', userId);
+          if (!delErr) activeRows = [];
+          else synced = false;
+        }
+
+        if (synced) {
+          try {
+            localStorage.setItem(storageKey, weekKey);
+          } catch (e) {}
+        }
+        const nextCompleted = activeRows.map(r => r.lesson_id);
+        setCompletedIds(new Set(nextCompleted));
+        cachePatch.completedIds = nextCompleted;
+      }
+
+      if (!annRes.error && Array.isArray(annRes.data)) {
+        setAnnouncements(annRes.data);
+        cachePatch.announcements = annRes.data;
+      }
+      if (!reqRes.error && Array.isArray(reqRes.data)) {
+        setHwRequests(reqRes.data);
+        cachePatch.hwRequests = reqRes.data;
+      }
+      if (Object.keys(cachePatch).length > 0) {
+        writeBootstrapCache(userId, cachePatch);
+      }
+      return !primaryErr;
+    } catch (err) {
+      if (navigator.onLine === false || isNetworkFetchError(err)) {
+        setIsOffline(true);
+      }
+      return false;
+    } finally {
+      setScheduleLoaded(true);
+      setBgSyncing(false);
     }
   }, []);
 
-  const loadBugsData = useCallback(async () => {
-    let { data, error } = await supabase
-      .from('bug_reports')
-      .select('*, profiles(*)')
-      .order('created_at', { ascending: false });
-    if (error) {
-      const fallback = await supabase
-        .from('bug_reports')
-        .select('*')
-        .order('created_at', { ascending: false });
-      data = fallback.data;
-      error = fallback.error;
-    }
-    if (error || !Array.isArray(data)) return;
-    setBugs(data);
-    if (data.length) {
-      const bugIds = data.map(b => b.id);
-      let { data: comments, error: cErr } = await supabase
-        .from('bug_comments')
-        .select('*, profiles(*)')
-        .in('bug_id', bugIds)
-        .order('created_at', { ascending: true });
-      if (cErr) {
-        const cFallback = await supabase
-          .from('bug_comments')
-          .select('*')
-          .in('bug_id', bugIds)
-          .order('created_at', { ascending: true });
-        comments = cFallback.data;
-        cErr = cFallback.error;
+  const loadMembersData = useCallback(async currentProf => {
+    try {
+      let { data, error } = await withTimeout(
+        supabase.from('profiles').select(PUBLIC_PROFILE_COLS).order('created_at', { ascending: true }),
+        8000
+      );
+      if (error && /avatar_color|column/i.test(error.message || '')) {
+        const fb = await withTimeout(
+          supabase.from('profiles').select(PUBLIC_PROFILE_FALLBACK_COLS).order('created_at', { ascending: true }),
+          8000
+        );
+        data = fb.data;
+        error = fb.error;
       }
-      if (!cErr && Array.isArray(comments)) {
-        const grouped = {};
-        for (const c of comments) {
-          if (!grouped[c.bug_id]) grouped[c.bug_id] = [];
-          grouped[c.bug_id].push(c);
+      if (!error && Array.isArray(data)) {
+        setMembers(data);
+        if (activeUserIdRef.current) {
+          writeBootstrapCache(activeUserIdRef.current, { members: data });
         }
-        setBugComments(grouped);
       }
-    } else {
-      setBugComments({});
-    }
+      const admin = currentProf?.role === 'admin' || currentProf?.role === 'super_admin';
+      if (admin) {
+        try {
+          const { data: unconf } = await supabase.rpc('get_unconfirmed_user_ids');
+          if (Array.isArray(unconf)) {
+            setUnconfirmedIds(new Set(unconf.map(r => r.user_id || r)));
+          }
+        } catch (e) {}
+      } else {
+        setUnconfirmedIds(new Set());
+      }
+    } catch (err) {}
+  }, []);
+
+  const loadBugsData = useCallback(async () => {
+    try {
+      let { data, error } = await withTimeout(
+        supabase
+          .from('bug_reports')
+          .select(`*, profiles(${PUBLIC_PROFILE_COLS})`)
+          .order('created_at', { ascending: false }),
+        8000
+      );
+      if (error) {
+        const fallback = await withTimeout(
+          supabase
+            .from('bug_reports')
+            .select(`*, profiles(${PUBLIC_PROFILE_FALLBACK_COLS})`)
+            .order('created_at', { ascending: false }),
+          8000
+        );
+        data = fallback.data;
+        error = fallback.error;
+      }
+      if (error) {
+        const bare = await withTimeout(
+          supabase.from('bug_reports').select('*').order('created_at', { ascending: false }),
+          8000
+        );
+        data = bare.data;
+        error = bare.error;
+      }
+      if (error || !Array.isArray(data)) return;
+      setBugs(data);
+
+      let grouped = {};
+      if (data.length) {
+        const bugIds = data.map(b => b.id);
+        let { data: comments, error: cErr } = await withTimeout(
+          supabase
+            .from('bug_comments')
+            .select(`*, profiles(${PUBLIC_PROFILE_COLS})`)
+            .in('bug_id', bugIds)
+            .order('created_at', { ascending: true }),
+          8000
+        );
+        if (cErr) {
+          const cFallback = await withTimeout(
+            supabase
+              .from('bug_comments')
+              .select(`*, profiles(${PUBLIC_PROFILE_FALLBACK_COLS})`)
+              .in('bug_id', bugIds)
+              .order('created_at', { ascending: true }),
+            8000
+          );
+          comments = cFallback.data;
+          cErr = cFallback.error;
+        }
+        if (cErr) {
+          const cBare = await withTimeout(
+            supabase
+              .from('bug_comments')
+              .select('*')
+              .in('bug_id', bugIds)
+              .order('created_at', { ascending: true }),
+            8000
+          );
+          comments = cBare.data;
+          cErr = cBare.error;
+        }
+        if (!cErr && Array.isArray(comments)) {
+          for (const c of comments) {
+            if (!grouped[c.bug_id]) grouped[c.bug_id] = [];
+            grouped[c.bug_id].push(c);
+          }
+          setBugComments(grouped);
+        }
+      } else {
+        setBugComments({});
+      }
+
+      if (activeUserIdRef.current) {
+        writeBootstrapCache(activeUserIdRef.current, { bugs: data, bugComments: grouped });
+      }
+    } catch (err) {}
   }, []);
 
   const reloadAll = useCallback(async () => {
     if (!user?.id) return;
-    const prof = (await loadMyProfile(user)) || profile;
+    const prof = (await loadMyProfile(user)) || profileRef.current;
     await Promise.all([loadScheduleData(user.id), loadMembersData(prof), loadBugsData()]);
-  }, [user, profile, loadMyProfile, loadScheduleData, loadMembersData, loadBugsData]);
+  }, [user, loadMyProfile, loadScheduleData, loadMembersData, loadBugsData]);
 
-  // Auth listener
+  const reloadAllRef = useRef(reloadAll);
+  reloadAllRef.current = reloadAll;
+
+  const handlePullRefresh = useCallback(async () => {
+    if (!user?.id) return;
+    await reloadAll();
+    setPullRefreshSeq(s => s + 1);
+  }, [user?.id, reloadAll]);
+
+  // Network online/offline listeners
+  useEffect(() => {
+    const onOffline = () => setIsOffline(true);
+    const onOnline = () => {
+      setIsOffline(false);
+      reloadAllRef.current?.();
+    };
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    };
+  }, []);
+
+  // Auth listener + background sync
   useEffect(() => {
     let active = true;
 
     const resetSessionState = (prevUid, clearCache = true) => {
       if (clearCache && prevUid) {
+        removeBootstrapCache(prevUid);
         try {
-          localStorage.removeItem(getBootstrapCacheKey(prevUid));
+          if (localStorage.getItem(LAST_UID_KEY) === prevUid) {
+            localStorage.removeItem(LAST_UID_KEY);
+          }
         } catch (e) {}
       }
       try {
@@ -525,13 +775,38 @@ export default function App() {
       setRecoveryOpen(false);
     };
 
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
-      if (!active) return;
-      const u = session?.user || null;
-      setUser(u);
-      if (u) {
+    withTimeout(supabase.auth.getSession(), 8000)
+      .then(async ({ data: { session }, error }) => {
+        if (!active) return;
+        if (error && isNetworkFetchError(error) && boot?.user?.id) {
+          setIsOffline(true);
+          setAuthReady(true);
+          return;
+        }
+        const u = session?.user || null;
+        if (!u) {
+          if ((navigator.onLine === false || error) && boot?.user?.id) {
+            setIsOffline(true);
+            setAuthReady(true);
+            return;
+          }
+          const prevUid = activeUserIdRef.current;
+          activeUserIdRef.current = null;
+          bootstrappedUserIdRef.current = null;
+          setUser(null);
+          if (prevUid) resetSessionState(prevUid, true);
+          setAuthReady(true);
+          return;
+        }
+
+        try {
+          localStorage.setItem(LAST_UID_KEY, u.id);
+        } catch (e) {}
+
         activeUserIdRef.current = u.id;
         bootstrappedUserIdRef.current = u.id;
+        setUser(u);
+
         const cached = readBootstrapCache(u.id);
         if (cached) {
           if (cached.profile) setProfile(cached.profile);
@@ -547,6 +822,9 @@ export default function App() {
           if (Array.isArray(cached.announcements)) setAnnouncements(cached.announcements);
           if (Array.isArray(cached.completedIds)) setCompletedIds(new Set(cached.completedIds));
           if (Array.isArray(cached.hwRequests)) setHwRequests(cached.hwRequests);
+          if (Array.isArray(cached.members)) setMembers(cached.members);
+          if (Array.isArray(cached.bugs)) setBugs(cached.bugs);
+          if (cached.bugComments && typeof cached.bugComments === 'object') setBugComments(cached.bugComments);
           setAuthReady(true);
         }
 
@@ -562,12 +840,14 @@ export default function App() {
             subscribeDeviceToPush(u.id).catch(() => {});
           }
         });
-      } else if (active) {
-        activeUserIdRef.current = null;
-        bootstrappedUserIdRef.current = null;
+      })
+      .catch(() => {
+        if (!active) return;
+        if (boot?.user?.id) {
+          setIsOffline(true);
+        }
         setAuthReady(true);
-      }
-    });
+      });
 
     const { data: sub } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (!active) return;
@@ -578,6 +858,11 @@ export default function App() {
       const prevUid = activeUserIdRef.current;
 
       if (!nextUser) {
+        if (event !== 'SIGNED_OUT' && navigator.onLine === false && prevUid) {
+          setIsOffline(true);
+          setAuthReady(true);
+          return;
+        }
         activeUserIdRef.current = null;
         bootstrappedUserIdRef.current = null;
         setUser(null);
@@ -589,6 +874,9 @@ export default function App() {
       if (prevUid && prevUid !== nextUser.id) {
         resetSessionState(prevUid, false);
       }
+      try {
+        localStorage.setItem(LAST_UID_KEY, nextUser.id);
+      } catch (e) {}
       activeUserIdRef.current = nextUser.id;
       setUser(nextUser);
 
@@ -614,6 +902,56 @@ export default function App() {
       sub.subscription.unsubscribe();
     };
   }, [loadMyProfile, loadScheduleData, loadMembersData, loadBugsData]);
+
+  // Supabase Realtime subscriptions (lessons, announcements, requests, bells, members, bugs)
+  useEffect(() => {
+    if (!user?.id) return;
+    let schedTimer = 0;
+    let membersTimer = 0;
+    let bugsTimer = 0;
+
+    const triggerSched = () => {
+      if (document.visibilityState === 'hidden') return;
+      clearTimeout(schedTimer);
+      schedTimer = setTimeout(() => {
+        loadScheduleData(user.id);
+      }, 280);
+    };
+
+    const triggerMembers = () => {
+      if (document.visibilityState === 'hidden') return;
+      clearTimeout(membersTimer);
+      membersTimer = setTimeout(() => {
+        loadMembersData(profileRef.current);
+      }, 350);
+    };
+
+    const triggerBugs = () => {
+      if (document.visibilityState === 'hidden') return;
+      clearTimeout(bugsTimer);
+      bugsTimer = setTimeout(() => {
+        loadBugsData();
+      }, 280);
+    };
+
+    const channel = supabase
+      .channel(`diary-live-${user.id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'lessons' }, triggerSched)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'announcements' }, triggerSched)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'homework_requests' }, triggerSched)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'app_settings' }, triggerSched)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, triggerMembers)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'bug_reports' }, triggerBugs)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'bug_comments' }, triggerBugs)
+      .subscribe();
+
+    return () => {
+      clearTimeout(schedTimer);
+      clearTimeout(membersTimer);
+      clearTimeout(bugsTimer);
+      supabase.removeChannel(channel);
+    };
+  }, [user?.id, loadScheduleData, loadMembersData, loadBugsData]);
 
   // Show welcome onboarding on first launch after sign-in
   useEffect(() => {
@@ -752,7 +1090,10 @@ export default function App() {
             <AuthPage onShowToast={showToast} />
           </Suspense>
         ) : (
-          <>
+          <PullToRefresh
+            onRefresh={handlePullRefresh}
+            disabled={Boolean(lightboxState.images.length || onboardingOpen || recoveryOpen || requestsSheetOpen)}
+          >
             {effectiveTab === 'schedule' && (
               <SchedulePage
                 currentUser={user}
@@ -783,6 +1124,8 @@ export default function App() {
                 onReloadAll={reloadAll}
                 onOpenLightbox={openLightbox}
                 onShowToast={showToast}
+                isOffline={isOffline}
+                isSyncing={bgSyncing}
               />
             )}
 
@@ -794,78 +1137,89 @@ export default function App() {
               }
             >
               {effectiveTab === 'members' && (
-              <MembersPage
-                currentUser={user}
-                currentProfile={effectiveProfile}
-                members={members}
-                unconfirmedIds={unconfirmedIds}
-                onReloadMembers={async () => {
-                  await Promise.all([loadMembersData(profile), loadMyProfile(user)]);
-                }}
-                onShowToast={showToast}
-                onOpenLightbox={openLightbox}
-              />
-            )}
+                <MembersPage
+                  currentUser={user}
+                  currentProfile={effectiveProfile}
+                  members={members}
+                  unconfirmedIds={unconfirmedIds}
+                  onReloadMembers={async () => {
+                    await Promise.all([loadMembersData(profile), loadMyProfile(user)]);
+                  }}
+                  onShowToast={showToast}
+                  onOpenLightbox={openLightbox}
+                  isOffline={isOffline}
+                  isSyncing={bgSyncing}
+                  onRetrySync={reloadAll}
+                />
+              )}
 
-            {effectiveTab === 'requests' && isRegularAdmin && (
-              <RequestsPage
-                hwRequests={hwRequests}
-                members={members}
-                currentUser={user}
-                currentProfile={effectiveProfile}
-                onReloadAll={reloadAll}
-                onShowToast={showToast}
-              />
-            )}
+              {effectiveTab === 'requests' && isRegularAdmin && (
+                <RequestsPage
+                  hwRequests={hwRequests}
+                  members={members}
+                  currentUser={user}
+                  currentProfile={effectiveProfile}
+                  onReloadAll={reloadAll}
+                  onShowToast={showToast}
+                  isOffline={isOffline}
+                  isSyncing={bgSyncing}
+                />
+              )}
 
-            {effectiveTab === 'admin' && isSuperAdmin && (
-              <AdminPage
-                currentUser={user}
-                currentProfile={effectiveProfile}
-                members={members}
-                lessons={lessons}
-                hwRequests={hwRequests}
-                bugs={bugs}
-                bugComments={bugComments}
-                bellConfig={bellConfig}
-                navRequest={adminNavReq}
-                onBellConfigSaved={cfg => setBellConfig(cfg)}
-                onUpdateBugStatusLocal={(bugId, status) =>
-                  setBugs(prev => prev.map(b => (b.id === bugId ? { ...b, status } : b)))
-                }
-                onReloadBugs={loadBugsData}
-                onReloadAll={reloadAll}
-                onOpenLightbox={openLightbox}
-                onShowToast={showToast}
-              />
-            )}
+              {effectiveTab === 'admin' && isSuperAdmin && (
+                <AdminPage
+                  currentUser={user}
+                  currentProfile={effectiveProfile}
+                  members={members}
+                  lessons={lessons}
+                  hwRequests={hwRequests}
+                  bugs={bugs}
+                  bugComments={bugComments}
+                  bellConfig={bellConfig}
+                  navRequest={adminNavReq}
+                  pullRefreshSeq={pullRefreshSeq}
+                  onBellConfigSaved={cfg => setBellConfig(cfg)}
+                  onUpdateBugStatusLocal={(bugId, status) =>
+                    setBugs(prev => prev.map(b => (b.id === bugId ? { ...b, status } : b)))
+                  }
+                  onReloadBugs={loadBugsData}
+                  onReloadAll={reloadAll}
+                  onOpenLightbox={openLightbox}
+                  onShowToast={showToast}
+                  isOffline={isOffline}
+                  isSyncing={bgSyncing}
+                />
+              )}
 
-            {effectiveTab === 'settings' && (
-              <SettingsPage
-                currentUser={user}
-                currentProfile={effectiveProfile}
-                canToggleAdminView={realIsAdmin}
-                viewAsUser={isViewingAsUser}
-                onToggleViewAsUser={handleToggleViewAsUser}
-                pushState={pushState}
-                onUpdatePushState={setPushState}
-                themeMode={themeMode}
-                onChangeTheme={setThemeMode}
-                myBugs={myBugs}
-                bugComments={bugComments}
-                openMyBugsSignal={settingsMyBugsReq}
-                onReloadProfile={async () => {
-                  const prof = await loadMyProfile(user);
-                  await loadMembersData(prof || profile);
-                }}
-                onReloadBugs={loadBugsData}
-                onOpenOnboarding={() => setOnboardingOpen(true)}
-                onShowToast={showToast}
-                onOpenLightbox={openLightbox}
-              />
-            )}
+              {effectiveTab === 'settings' && (
+                <SettingsPage
+                  currentUser={user}
+                  currentProfile={effectiveProfile}
+                  canToggleAdminView={realIsAdmin}
+                  viewAsUser={isViewingAsUser}
+                  onToggleViewAsUser={handleToggleViewAsUser}
+                  pushState={pushState}
+                  onUpdatePushState={setPushState}
+                  themeMode={themeMode}
+                  onChangeTheme={setThemeMode}
+                  myBugs={myBugs}
+                  bugComments={bugComments}
+                  openMyBugsReq={settingsMyBugsReq}
+                  onReloadProfile={async () => {
+                    const prof = await loadMyProfile(user);
+                    await loadMembersData(prof || profile);
+                  }}
+                  onReloadBugs={loadBugsData}
+                  onOpenOnboarding={() => setOnboardingOpen(true)}
+                  onShowToast={showToast}
+                  onOpenLightbox={openLightbox}
+                  isOffline={isOffline}
+                  isSyncing={bgSyncing}
+                  onRetrySync={reloadAll}
+                />
+              )}
             </Suspense>
-          </>
+          </PullToRefresh>
         )}
       </div>
 
@@ -905,16 +1259,18 @@ export default function App() {
           </button>
         }
       >
-        <div className="field">
-          <label>Введите новый пароль</label>
-          <input
-            className="input"
-            type="password"
-            autoComplete="new-password"
-            placeholder="Минимум 6 символов"
-            value={recoveryPass}
-            onChange={e => setRecoveryPass(e.target.value)}
-          />
+        <div className="stack">
+          <div className="field">
+            <label>Введите новый пароль</label>
+            <input
+              className="input"
+              type="password"
+              autoComplete="new-password"
+              placeholder="Минимум 6 символов"
+              value={recoveryPass}
+              onChange={e => setRecoveryPass(e.target.value)}
+            />
+          </div>
         </div>
       </BottomSheet>
 

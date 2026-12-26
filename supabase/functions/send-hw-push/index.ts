@@ -396,17 +396,21 @@ Deno.serve(async req => {
         .single();
 
       if (annErr || !ann) return jsonResponse({ error: 'Announcement not found' }, 404);
-      if (isDuplicateDispatch(`ann:${ann.id}:${ann.body}`, 5000)) {
+      const isUpdate = Boolean(body?.isUpdate);
+      if (isDuplicateDispatch(`ann:${ann.id}:${ann.day_of_week}:${ann.subject}:${ann.body}:${isUpdate ? 'u' : 'n'}`, 5000)) {
         return jsonResponse({ ok: true, sent: 0, deduplicated: true });
       }
 
       const dayName = ann.day_of_week ? (DAY_NAMES[ann.day_of_week] || '') : '';
       const subj = String(ann.subject || '').trim();
-      const title = subj || (dayName ? `Объявление · ${dayName}` : 'Важное объявление');
+      const title = subj || (isUpdate
+        ? (dayName ? `Обновлено · ${dayName}` : 'Объявление обновлено')
+        : (dayName ? `Объявление · ${dayName}` : 'Важное объявление'));
       let preview = String(ann.body || '').trim().replace(/\s+/g, ' ');
       if (preview.length > 100) preview = preview.slice(0, 97) + '...';
+      const annLabel = isUpdate ? 'Обновлено объявление' : 'Объявление';
       const bodyText = subj
-        ? `Объявление${dayName ? ` · ${dayName}` : ''}: ${preview}`
+        ? `${annLabel}${dayName ? ` · ${dayName}` : ''}: ${preview}`
         : preview;
 
       const { data: subs, error: subsErr } = await adminClient
@@ -527,6 +531,7 @@ Deno.serve(async req => {
           title: 'Новый баг-репорт',
           body: `${authorName}: ${bug.title}`,
           page: 'bugs',
+          bugId: bug.id,
           tag: `diary-bug-${bug.id}`
         });
         return jsonResponse({ ok: true, ...stats });
@@ -552,10 +557,98 @@ Deno.serve(async req => {
           title: `Статус бага: ${statusMap[bug.status] || bug.status}`,
           body: bug.title,
           page: 'bugs',
+          bugId: bug.id,
           tag: `diary-bug-status-${bug.id}`
         });
         return jsonResponse({ ok: true, ...stats });
       }
+    }
+
+    // Режим 6.5: комментарии в баг-репортах (ответ админа -> автору, ответ автора -> главному админу)
+    if (body?.type === 'bug_comment') {
+      const authHeader = req.headers.get('authorization') || '';
+      if (!authHeader) return jsonResponse({ error: 'Unauthorized' }, 401);
+
+      const userClient = createClient(supabaseUrl, supabaseAnonKey || serviceRoleKey, {
+        global: { headers: { Authorization: authHeader } }
+      });
+      const { data: userRes, error: authErr } = await userClient.auth.getUser();
+      const caller = userRes?.user;
+      if (authErr || !caller) return jsonResponse({ error: 'Invalid user token' }, 401);
+
+      const bugId = Number(body?.bugId);
+      if (!bugId) return jsonResponse({ error: 'bugId is required' }, 400);
+      const commentId = Number(body?.commentId || 0);
+
+      const [{ data: bug, error: bugErr }, { data: callerProfile }] = await Promise.all([
+        adminClient.from('bug_reports').select('id, user_id, title, status').eq('id', bugId).single(),
+        adminClient.from('profiles').select('role, full_name, email').eq('id', caller.id).single()
+      ]);
+
+      if (bugErr || !bug) return jsonResponse({ error: 'Bug report not found' }, 404);
+      const callerIsSuper = callerProfile?.role === 'super_admin';
+      if (!callerIsSuper && caller.id !== bug.user_id) {
+        return jsonResponse({ error: 'Forbidden' }, 403);
+      }
+
+      const commentQuery = adminClient
+        .from('bug_comments')
+        .select('id, user_id, body')
+        .eq('bug_id', bugId);
+      const { data: comment, error: cErr } = commentId > 0
+        ? await commentQuery.eq('id', commentId).single()
+        : await commentQuery.eq('user_id', caller.id).order('created_at', { ascending: false }).limit(1).maybeSingle();
+
+      if (cErr || !comment) return jsonResponse({ error: 'Comment not found' }, 404);
+      if (comment.user_id !== caller.id) return jsonResponse({ error: 'Forbidden' }, 403);
+
+      if (isDuplicateDispatch(`bug_comment:${bug.id}:${comment.id}`, 5000)) {
+        return jsonResponse({ ok: true, sent: 0, deduplicated: true });
+      }
+
+      let preview = String(comment.body || '').trim().replace(/\s+/g, ' ');
+      if (preview.length > 100) preview = preview.slice(0, 97) + '...';
+
+      if (callerIsSuper && bug.user_id !== caller.id) {
+        const { data: subs } = await adminClient
+          .from('push_subscriptions')
+          .select('id, user_id, endpoint, p256dh, auth, user_agent, updated_at')
+          .eq('user_id', bug.user_id)
+          .order('updated_at', { ascending: false });
+
+        const stats = await dispatchPushToSubscriptions(subs || [], {
+          title: `Ответ по обращению: ${bug.title}`,
+          body: preview,
+          page: 'bugs',
+          bugId: bug.id,
+          tag: `diary-bug-comment-${bug.id}`
+        });
+        return jsonResponse({ ok: true, ...stats });
+      }
+
+      if (caller.id === bug.user_id) {
+        const { data: supers } = await adminClient.from('profiles').select('id').eq('role', 'super_admin');
+        const targetIds = (supers || []).map(x => x.id).filter(id => id !== caller.id);
+        if (!targetIds.length) return jsonResponse({ ok: true, sent: 0 });
+
+        const authorName = (callerProfile?.full_name || callerProfile?.email || 'Пользователь').trim();
+        const { data: subs } = await adminClient
+          .from('push_subscriptions')
+          .select('id, user_id, endpoint, p256dh, auth, user_agent, updated_at')
+          .in('user_id', targetIds)
+          .order('updated_at', { ascending: false });
+
+        const stats = await dispatchPushToSubscriptions(subs || [], {
+          title: `Комментарий: ${bug.title}`,
+          body: `${authorName}: ${preview}`,
+          page: 'bugs',
+          bugId: bug.id,
+          tag: `diary-bug-comment-${bug.id}`
+        });
+        return jsonResponse({ ok: true, ...stats });
+      }
+
+      return jsonResponse({ ok: true, sent: 0 });
     }
 
     // Режим 7: выдача / снятие прав админа

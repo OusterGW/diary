@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BarChart3, Bug, ChevronRight, Clock, EyeOff, Inbox, RefreshCw, Send, Trash2 } from 'lucide-react';
+import { BarChart3, Bug, ChevronRight, Clock, EyeOff, Inbox, Send, Trash2 } from 'lucide-react';
 import Avatar from '../components/Avatar';
 import BottomSheet from '../components/BottomSheet';
 import HwRequestsList from '../components/HwRequestsList';
+import StickyPageHeader from '../components/StickyPageHeader';
+import { triggerHaptic } from '../lib/haptics';
 import {
   computeLessonTimes,
   getBellScheduleConfig,
@@ -12,7 +14,7 @@ import {
   saveBellScheduleConfigLocal,
   supabase
 } from '../lib/supabase';
-import { triggerBugStatusPush } from '../services/push';
+import { triggerBugCommentPush, triggerBugStatusPush } from '../services/push';
 
 let statsCache = {
   userId: null,
@@ -60,12 +62,15 @@ export default function AdminPage({
   bugComments,
   bellConfig,
   navRequest = null,
+  pullRefreshSeq = 0,
   onBellConfigSaved,
   onUpdateBugStatusLocal,
   onReloadBugs,
   onReloadAll,
   onOpenLightbox,
-  onShowToast
+  onShowToast,
+  isOffline = false,
+  isSyncing = false
 }) {
   const isSuperAdmin = currentProfile?.role === 'super_admin';
   const pendingReqCount = useMemo(() => hwRequests.filter(r => r.status === 'pending').length, [hwRequests]);
@@ -111,14 +116,15 @@ export default function AdminPage({
   const [updatingBugId, setUpdatingBugId] = useState(null);
   const [confirmDeleteBug, setConfirmDeleteBug] = useState(null);
   const [deletingBug, setDeletingBug] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     if (navRequest?.tab && ['stats', 'requests', 'bugs', 'bells'].includes(navRequest.tab)) {
       if (isSuperAdmin || navRequest.tab === 'bugs') {
         setActiveTab(navRequest.tab);
       }
+    }
+    if (navRequest?.bugId) {
+      setSelectedBugId(navRequest.bugId);
     }
   }, [navRequest, isSuperAdmin]);
 
@@ -179,6 +185,12 @@ export default function AdminPage({
       loadStats();
     }
   }, [isSuperAdmin, activeTab]);
+
+  useEffect(() => {
+    if (pullRefreshSeq > 0 && isSuperAdmin && activeTab === 'stats') {
+      loadStats();
+    }
+  }, [pullRefreshSeq]);
 
   const toggleHideSelf = () => {
     setHideSelf(prev => {
@@ -425,31 +437,23 @@ export default function AdminPage({
     if (!body || sendingComment || !currentUser?.id) return;
     setSendingComment(true);
     try {
-      const { error } = await supabase.from('bug_comments').insert([{ bug_id: bugId, user_id: currentUser.id, body }]);
+      const { data: inserted, error } = await supabase
+        .from('bug_comments')
+        .insert([{ bug_id: bugId, user_id: currentUser.id, body }])
+        .select('id')
+        .single();
       if (error) {
         onShowToast('Ошибка: ' + error.message);
         return;
       }
+      triggerHaptic('light');
+      if (inserted?.id) triggerBugCommentPush(bugId, inserted.id);
       setCommentInputs(prev => ({ ...prev, [bugId]: '' }));
       await onReloadBugs();
     } catch (err) {
       onShowToast('Ошибка: ' + (err?.message || 'не удалось отправить'));
     } finally {
       setSendingComment(false);
-    }
-  };
-
-  const handleRefresh = async () => {
-    if (refreshing) return;
-    setRefreshing(true);
-    try {
-      await Promise.all([
-        activeTab === 'stats' ? loadStats() : onReloadAll?.(),
-        new Promise(r => setTimeout(r, 450))
-      ]);
-      setRefreshKey(k => k + 1);
-    } finally {
-      setRefreshing(false);
     }
   };
 
@@ -465,22 +469,13 @@ export default function AdminPage({
 
   return (
     <div className="page-wrap">
-      <div className="page-header">
-        <div className="page-title-block">
-          <div className="page-eyebrow">Управление</div>
-          <h1 className="page-title">Админ-панель</h1>
-        </div>
-        <div className="header-actions">
-          <button
-            type="button"
-            className="icon-pill-btn"
-            onClick={handleRefresh}
-            aria-label="Обновить"
-          >
-            <RefreshCw size={16} className={refreshing || statsRefreshing ? 'spin-icon' : ''} />
-          </button>
-        </div>
-      </div>
+      <StickyPageHeader
+        eyebrow="Управление"
+        title="Админ-панель"
+        isOffline={isOffline}
+        isSyncing={isSyncing || statsRefreshing}
+        onRetrySync={activeTab === 'stats' ? loadStats : onReloadAll}
+      />
 
       {isSuperAdmin && (
         <div className="admin-nav-grid" role="tablist" aria-label="Разделы админ-панели">
@@ -573,7 +568,7 @@ export default function AdminPage({
 
       {/* STATS TAB */}
       {activeTab === 'stats' && isSuperAdmin && (
-        <div key={`stats-${refreshKey}`} className={`stack ${refreshKey > 0 ? 'page-refresh-anim' : 'fade-in-soft'}`}>
+        <div className="stack fade-in-soft">
           <div className="segmented" style={{ '--cols': 3 }}>
             <div className="seg-slider" style={{ '--idx': periodIdx }} />
             <button type="button" className={`seg-btn ${period === 'today' ? 'active' : ''}`} onClick={() => setPeriod('today')}>
@@ -687,7 +682,7 @@ export default function AdminPage({
                     </div>
                     <select
                       className="select"
-                      style={{ width: 'auto', maxWidth: 200, padding: '7px 12px', fontSize: 13 }}
+                      style={{ width: 'auto', maxWidth: 200, padding: '7px 12px', fontSize: 16 }}
                       value={selectedLogUserId}
                       onChange={e => setSelectedLogUserId(e.target.value)}
                       aria-label="Фильтр по участнику"
@@ -752,7 +747,7 @@ export default function AdminPage({
 
       {/* REQUESTS TAB */}
       {activeTab === 'requests' && isSuperAdmin && (
-        <div key={`requests-${refreshKey}`} className={`stack ${refreshKey > 0 ? 'page-refresh-anim' : 'fade-in-soft'}`}>
+        <div className="stack fade-in-soft">
           <HwRequestsList
             hwRequests={hwRequests}
             members={members}
@@ -766,7 +761,7 @@ export default function AdminPage({
 
       {/* BELL SCHEDULE TAB */}
       {activeTab === 'bells' && isSuperAdmin && (
-        <div key={`bells-${refreshKey}`} className={`stack ${refreshKey > 0 ? 'page-refresh-anim' : 'fade-in-soft'}`}>
+        <div className="stack fade-in-soft">
           <div className="ios-group" style={{ padding: 16 }}>
             <div className="stack">
               <div className="field">
@@ -869,7 +864,7 @@ export default function AdminPage({
                         min={0}
                         max={60}
                         aria-label={`Перемена после ${num} урока (мин)`}
-                        style={{ width: 56, padding: '6px 8px', textAlign: 'center', fontSize: 14 }}
+                        style={{ width: 60, padding: '6px 8px', textAlign: 'center', fontSize: 16 }}
                         value={bellDraft.breaks[idx] ?? 10}
                         onChange={e => {
                           bellDirtyRef.current = true;
@@ -893,7 +888,7 @@ export default function AdminPage({
 
       {/* BUGS & FEEDBACK TAB */}
       {activeTab === 'bugs' && (
-        <div key={`bugs-${refreshKey}`} className={`stack ${refreshKey > 0 ? 'page-refresh-anim' : 'fade-in-soft'}`}>
+        <div className="stack fade-in-soft">
           <div className="segmented" style={{ '--cols': 3 }}>
             <div className="seg-slider" style={{ '--idx': bugFilterIdx }} />
             <button type="button" className={`seg-btn ${bugFilter === 'open' ? 'active' : ''}`} onClick={() => setBugFilter('open')}>
@@ -1085,7 +1080,7 @@ export default function AdminPage({
                 <div className="row">
                   <input
                     className="input"
-                    style={{ padding: '10px 12px', fontSize: 14 }}
+                    style={{ padding: '10px 12px', fontSize: 16 }}
                     placeholder="Написать комментарий..."
                     value={commentInputs[selectedBug.id] || ''}
                     onChange={e => setCommentInputs(prev => ({ ...prev, [selectedBug.id]: e.target.value }))}

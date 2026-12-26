@@ -1,6 +1,10 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
+  CheckCircle2,
+  Circle,
+  Copy,
   Crop,
   Edit3,
   FileText,
@@ -9,8 +13,8 @@ import {
   Megaphone,
   Paperclip,
   Plus,
-  RefreshCw,
   Send,
+  Share2,
   Sparkles,
   Trash2,
   X
@@ -19,6 +23,8 @@ import BottomSheet from '../components/BottomSheet';
 import HwRequestsList from '../components/HwRequestsList';
 import ImageCropModal from '../components/ImageCropModal';
 import IosSwitch from '../components/IosSwitch';
+import StickyPageHeader from '../components/StickyPageHeader';
+import { triggerHaptic } from '../lib/haptics';
 import {
   compressImage,
   DAYS,
@@ -98,12 +104,14 @@ export default function SchedulePage({
   onCloseRequestsSheet,
   onReloadAll,
   onOpenLightbox,
-  onShowToast
+  onShowToast,
+  isOffline = false,
+  isSyncing = false
 }) {
   const isAdmin = currentProfile?.role === 'admin' || currentProfile?.role === 'super_admin';
 
   const [editMode, setEditMode] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
+  const [contextMenu, setContextMenu] = useState(null); // { lesson, x, y }
   const [detailLessonId, setDetailLessonId] = useState(null);
   const detailLesson = useMemo(() => lessons.find(l => l.id === detailLessonId) || null, [lessons, detailLessonId]);
   const [animateEnter, setAnimateEnter] = useState(!initialLessonsAnimated);
@@ -150,6 +158,9 @@ export default function SchedulePage({
   const reorderingRef = useRef(false);
   const dragRafRef = useRef(0);
   const prefetchedShareRef = useRef({ key: '', files: [] });
+  const longPressTimerRef = useRef(0);
+  const longPressStartRef = useRef({ x: 0, y: 0 });
+  const suppressNextClickRef = useRef(false);
 
   // Announcements state
   const [annEditorOpen, setAnnEditorOpen] = useState(false);
@@ -222,6 +233,7 @@ export default function SchedulePage({
   }, []);
 
   useEffect(() => () => {
+    clearTimeout(longPressTimerRef.current);
     if (dragRafRef.current) cancelAnimationFrame(dragRafRef.current);
     edPhotoItemsRef.current.forEach(item => {
       if (item.kind === 'pending' && item.preview) URL.revokeObjectURL(item.preview);
@@ -230,6 +242,26 @@ export default function SchedulePage({
       removeStoragePaths(LESSON_FILES_BUCKET, sessionUploadedFilesRef.current);
     }
   }, []);
+
+  useEffect(() => {
+    if (editMode || draggingId) setContextMenu(null);
+  }, [editMode, draggingId]);
+
+  useEffect(() => {
+    if (!contextMenu) return;
+    const onKey = e => {
+      if (e.key === 'Escape') setContextMenu(null);
+    };
+    const onScrollOrResize = () => setContextMenu(null);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', onScrollOrResize, { passive: true });
+    window.addEventListener('resize', onScrollOrResize);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', onScrollOrResize);
+      window.removeEventListener('resize', onScrollOrResize);
+    };
+  }, [contextMenu]);
 
   useEffect(() => {
     if (!detailLesson) {
@@ -325,17 +357,40 @@ export default function SchedulePage({
     if (!isAdmin && editMode) setEditMode(false);
   }, [isAdmin, editMode]);
 
-  // Snapshot-rect transform-based Drag-and-Drop reordering
+  // Snapshot-rect transform-based Drag-and-Drop reordering (handles variable card heights)
   useEffect(() => {
     const onPointerMove = e => {
       const s = dragSessionRef.current;
       if (!s.active) return;
       const deltaY = e.clientY - s.startY;
-      const draggedCenterY = s.draggedMidY + deltaY;
-      const others = s.items.filter((_, idx) => idx !== s.originIndex);
-      let overIndex = 0;
-      for (const item of others) {
-        if (draggedCenterY > item.midY) overIndex++;
+      let overIndex = s.originIndex;
+
+      if (deltaY > 0) {
+        let acc = 0;
+        for (let i = s.originIndex + 1; i < s.items.length; i++) {
+          const step = s.items[i].step;
+          if (deltaY > acc + step * 0.5) {
+            overIndex = i;
+            acc += step;
+          } else {
+            break;
+          }
+        }
+      } else if (deltaY < 0) {
+        let acc = 0;
+        for (let i = s.originIndex - 1; i >= 0; i--) {
+          const step = s.items[i].step;
+          if (-deltaY > acc + step * 0.5) {
+            overIndex = i;
+            acc += step;
+          } else {
+            break;
+          }
+        }
+      }
+
+      if (overIndex !== s.overIndex) {
+        triggerHaptic('light');
       }
       s.deltaY = deltaY;
       s.overIndex = overIndex;
@@ -450,6 +505,8 @@ export default function SchedulePage({
     const items = cards.map((c, idx) => ({
       id: Number(c.dataset.lessonId),
       rect: rects[idx],
+      height: rects[idx].height,
+      step: rects[idx].height + gap,
       midY: rects[idx].top + rects[idx].height / 2
     }));
 
@@ -459,6 +516,7 @@ export default function SchedulePage({
     const draggedRect = items[originIndex].rect;
     const stepSize = draggedRect.height + gap;
 
+    triggerHaptic('medium');
     dragSessionRef.current = {
       active: true,
       draggedId: lessonId,
@@ -481,18 +539,29 @@ export default function SchedulePage({
   };
 
   const toggleDone = async (e, lesson) => {
-    e.stopPropagation();
+    e?.stopPropagation?.();
     if (!currentUser?.id || isWindowLesson(lesson)) return;
     if (doneInFlightRef.current.has(lesson.id)) return;
     doneInFlightRef.current.add(lesson.id);
     const wasDone = completedIds.has(lesson.id);
+    triggerHaptic(wasDone ? 'light' : 'success');
     onSetCompletedLocal?.(lesson.id, !wasDone);
     logAppActivity(currentUser.id, 'toggle_done', `${wasDone ? 'Снял' : 'Выполнил'}: ${lesson.subject || 'Урок'}`);
 
     try {
-      const { error } = wasDone
-        ? await supabase.from('user_completions').delete().eq('user_id', currentUser.id).eq('lesson_id', lesson.id)
-        : await supabase.from('user_completions').upsert({ user_id: currentUser.id, lesson_id: lesson.id, completed: true });
+      let error = null;
+      if (wasDone) {
+        const res = await supabase.from('user_completions').delete().eq('user_id', currentUser.id).eq('lesson_id', lesson.id);
+        error = res.error;
+      } else {
+        let res = await supabase
+          .from('user_completions')
+          .upsert({ user_id: currentUser.id, lesson_id: lesson.id, completed: true, updated_at: new Date().toISOString() });
+        if (res.error && /updated_at|column/i.test(res.error.message || '')) {
+          res = await supabase.from('user_completions').upsert({ user_id: currentUser.id, lesson_id: lesson.id, completed: true });
+        }
+        error = res.error;
+      }
 
       if (error) {
         onSetCompletedLocal?.(lesson.id, wasDone);
@@ -750,6 +819,39 @@ export default function SchedulePage({
       }
       if (filesToDelete.length) removeStoragePaths(LESSON_FILES_BUCKET, filesToDelete);
 
+      // Auto-shift conflicting lesson numbers downwards and recalculate bell times
+      if (savedId) {
+        const otherDayLessons = lessons
+          .filter(l => Number(l.day_of_week) === Number(dayOfWeek) && l.id !== savedId)
+          .sort((a, b) => a.lesson_number - b.lesson_number || a.id - b.id);
+
+        const shiftUpdates = [];
+        let cursor = numVal;
+        for (const other of otherDayLessons) {
+          const otherNum = Number(other.lesson_number);
+          if (otherNum < cursor) continue;
+          if (otherNum === cursor) {
+            const nextNum = cursor + 1;
+            const nextTime = lessonTimes[nextNum] || other.lesson_time || '';
+            shiftUpdates.push({ id: other.id, lesson_number: nextNum, lesson_time: nextTime });
+            cursor = nextNum;
+          } else {
+            break;
+          }
+        }
+        if (shiftUpdates.length > 0) {
+          await Promise.all(
+            shiftUpdates.map(u =>
+              supabase
+                .from('lessons')
+                .update({ lesson_number: u.lesson_number, lesson_time: u.lesson_time })
+                .eq('id', u.id)
+            )
+          );
+        }
+      }
+
+      triggerHaptic('success');
       logAppActivity(currentUser?.id, 'save_lesson', `${editingLesson ? 'Изменил' : 'Добавил'}: ${payload.subject || 'Урок'}`);
       closeEditor(true);
       await onReloadAll();
@@ -968,8 +1070,14 @@ export default function SchedulePage({
         body: annBody.trim()
       };
       if (annId) {
+        const changed =
+          editingAnn.body !== payload.body ||
+          (editingAnn.subject || '') !== payload.subject ||
+          Number(editingAnn.day_of_week) !== payload.day_of_week;
         const { error } = await supabase.from('announcements').update(payload).eq('id', annId);
         if (error) throw error;
+        if (changed && !silentMode) triggerAnnouncementPush(annId, true);
+        onShowToast(changed && silentMode ? 'Объявление сохранено бесшумно' : 'Объявление сохранено');
       } else {
         const { data, error } = await supabase
           .from('announcements')
@@ -978,11 +1086,11 @@ export default function SchedulePage({
           .single();
         if (error) throw error;
         annId = data?.id || null;
-        if (annId && !silentMode) triggerAnnouncementPush(annId);
+        if (annId && !silentMode) triggerAnnouncementPush(annId, false);
+        onShowToast(silentMode ? 'Объявление сохранено бесшумно' : 'Объявление сохранено');
       }
       logAppActivity(currentUser?.id, 'save_announcement', payload.subject || payload.body.slice(0, 60));
       setAnnEditorOpen(false);
-      onShowToast(!editingAnn?.id && silentMode ? 'Объявление сохранено бесшумно' : 'Объявление сохранено');
       await onReloadAll();
     } catch (err) {
       onShowToast('Ошибка: ' + err.message);
@@ -1001,6 +1109,72 @@ export default function SchedulePage({
     setAnnEditorOpen(false);
     onShowToast('Объявление удалено');
     await onReloadAll();
+  };
+
+  const copyLessonHomework = async lesson => {
+    const text = String(lesson?.homework || '').trim();
+    if (!text) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      triggerHaptic('success');
+      onShowToast?.('ДЗ скопировано');
+    } catch (e) {
+      onShowToast?.('Не удалось скопировать');
+    }
+  };
+
+  const shareDayHomework = async () => {
+    const activeList = baseDayLessons.filter(l => !isWindowLesson(l));
+    if (!activeList.length) {
+      onShowToast?.('На этот день уроков нет');
+      return;
+    }
+    triggerHaptic('light');
+    const header = `📚 ДЗ · ${dayInfo.full}${dayDateStr ? `, ${dayDateStr}` : ''}`;
+    const lines = activeList.map(l => {
+      const exam = getLessonExam(l);
+      const tags = [];
+      if (l.is_cancelled) tags.push('отменён');
+      if (exam) tags.push(exam.label && exam.label !== 'Контрольная' ? `К/Р: ${exam.label}` : 'К/Р');
+      const tagStr = tags.length ? ` (${tags.join(', ')})` : '';
+      const hw = String(l.homework || '').trim();
+      const photos = Array.isArray(l.photo_urls) ? l.photo_urls.length : 0;
+      const files = getLessonFiles(l).length;
+      const extras = [photos ? `фото: ${photos}` : '', files ? `файлы: ${files}` : ''].filter(Boolean).join(', ');
+      const hwPart = hw || (extras ? `[${extras}]` : 'не задано');
+      return `${l.lesson_number}. ${l.subject}${tagStr} — ${hwPart}`;
+    });
+    const fullText = `${header}\n\n${lines.join('\n')}`;
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: header, text: fullText });
+        return;
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+
+    const tgUrl = `https://t.me/share/url?url=%20&text=${encodeURIComponent(fullText)}`;
+    const win = window.open(tgUrl, '_blank', 'noopener,noreferrer');
+    if (!win) {
+      try {
+        await navigator.clipboard?.writeText(fullText);
+        onShowToast?.('ДЗ за день скопировано');
+      } catch (e) {
+        window.location.href = tgUrl;
+      }
+    }
   };
 
   const shareLessonTelegram = async lesson => {
@@ -1284,8 +1458,39 @@ export default function SchedulePage({
     swipeTimerRef.current = setTimeout(() => {
       swipeLockRef.current = false;
       pendingSwipeTargetRef.current = null;
+      triggerHaptic('light');
       pickDay(targetDay);
     }, 325);
+  };
+
+  const startLongPress = (e, lesson) => {
+    if (editMode || draggingId) return;
+    if (e.target.closest('button, a')) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (isWindowLesson(lesson) && !isAdmin) return;
+    clearTimeout(longPressTimerRef.current);
+    const clientX = e.clientX;
+    const clientY = e.clientY;
+    longPressStartRef.current = { x: clientX, y: clientY };
+    longPressTimerRef.current = setTimeout(() => {
+      if (swipeRef.current.active && swipeRef.current.axis === 'x') return;
+      suppressNextClickRef.current = true;
+      triggerHaptic('medium');
+      setContextMenu({ lesson, x: clientX, y: clientY });
+    }, 420);
+  };
+
+  const moveLongPress = e => {
+    if (!longPressTimerRef.current) return;
+    if (Math.hypot(e.clientX - longPressStartRef.current.x, e.clientY - longPressStartRef.current.y) > 10) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = 0;
+    }
+  };
+
+  const cancelLongPress = () => {
+    clearTimeout(longPressTimerRef.current);
+    longPressTimerRef.current = 0;
   };
 
   const renderDayPane = (dayId, isActivePane) => {
@@ -1393,11 +1598,30 @@ export default function SchedulePage({
                     liveInfo ? 'is-live' : '',
                     l.is_cancelled ? 'is-cancelled' : '',
                     done ? 'is-done' : '',
-                    isActivePane && draggingId === l.id ? 'is-dragging' : ''
+                    isActivePane && draggingId === l.id ? 'is-dragging' : '',
+                    contextMenu?.lesson?.id === l.id ? 'is-context-target' : ''
                   ]
                     .filter(Boolean)
                     .join(' ')}
+                  onPointerDown={isActivePane ? e => startLongPress(e, l) : undefined}
+                  onPointerMove={isActivePane ? moveLongPress : undefined}
+                  onPointerUp={isActivePane ? cancelLongPress : undefined}
+                  onPointerCancel={isActivePane ? cancelLongPress : undefined}
+                  onContextMenu={
+                    isActivePane && (!win || isAdmin)
+                      ? e => {
+                          if (editMode || draggingId) return;
+                          e.preventDefault();
+                          triggerHaptic('medium');
+                          setContextMenu({ lesson: l, x: e.clientX, y: e.clientY });
+                        }
+                      : undefined
+                  }
                   onClick={() => {
+                    if (suppressNextClickRef.current) {
+                      suppressNextClickRef.current = false;
+                      return;
+                    }
                     if (!isActivePane || draggingId) return;
                     if (editMode && isAdmin) {
                       openEditor(l);
@@ -1528,16 +1752,64 @@ export default function SchedulePage({
     (editingLesson && editingLesson.subject === edSubject.trim() ? editingLesson.teacher : '');
   const autoPreviewTime = lessonTimes[Number(edNum)] || '';
 
-  const handleRefresh = async () => {
-    if (refreshing) return;
-    setRefreshing(true);
-    try {
-      await Promise.all([onReloadAll?.(), new Promise(r => setTimeout(r, 450))]);
-      triggerEnterAnim();
-    } finally {
-      setRefreshing(false);
-    }
-  };
+  const daysBarNode = (
+    <div className="days-bar" role="tablist" aria-label="Дни недели">
+      <div className="days-bar-slider" style={{ transform: `translateX(${activeDayIdx * 100}%)` }} />
+      {DAYS.map(d => (
+        <button
+          key={d.id}
+          type="button"
+          role="tab"
+          aria-selected={d.id === barSelectedDay}
+          className={`days-bar-btn ${d.id === barSelectedDay ? 'active' : ''}`}
+          onClick={() => {
+            if (d.id !== barSelectedDay || swipeLockRef.current) {
+              triggerHaptic('light');
+              clearTimeout(swipeTimerRef.current);
+              swipeLockRef.current = false;
+              pendingSwipeTargetRef.current = null;
+              setVisualBarDay(null);
+              viewportRef.current?.classList.remove('is-swiping');
+              viewportRef.current?.style.removeProperty('--swipe-h');
+              onSelectDay(d.id);
+              triggerEnterAnim();
+            }
+          }}
+        >
+          {d.short}
+        </button>
+      ))}
+    </div>
+  );
+
+  const headerActionsNode = (
+    <>
+      {!editMode && (
+        <button
+          type="button"
+          className="icon-pill-btn"
+          onClick={shareDayHomework}
+          aria-label="Поделиться ДЗ на день"
+          title="Поделиться ДЗ на день"
+        >
+          <Share2 size={16} />
+        </button>
+      )}
+      {isAdmin && (
+        <button
+          type="button"
+          className={`icon-pill-btn ${editMode ? 'active' : ''}`}
+          onClick={() => {
+            triggerHaptic('light');
+            setEditMode(v => !v);
+          }}
+        >
+          <Edit3 size={15} />
+          <span>{editMode ? 'Готово' : 'Править'}</span>
+        </button>
+      )}
+    </>
+  );
 
   return (
     <div
@@ -1548,62 +1820,18 @@ export default function SchedulePage({
       onTouchEnd={handleSwipeEnd}
       onTouchCancel={handleSwipeEnd}
     >
-      <div className="page-header">
-        <div className="page-title-block">
-          <div
-            key={barSelectedDay}
-            className="page-eyebrow page-eyebrow-anim"
-            style={{ '--eyebrow-dir': eyebrowDir }}
-          >
-            {eyebrowDayInfo.full}
-            {eyebrowDateStr ? `, ${eyebrowDateStr}` : ''}
-          </div>
-          <h1 className="page-title">Расписание</h1>
-        </div>
-        <div className="header-actions">
-          <button type="button" className="icon-pill-btn" onClick={handleRefresh} aria-label="Обновить">
-            <RefreshCw size={16} className={refreshing ? 'spin-icon' : ''} />
-          </button>
-          {isAdmin && (
-            <button
-              type="button"
-              className={`icon-pill-btn ${editMode ? 'active' : ''}`}
-              onClick={() => setEditMode(v => !v)}
-            >
-              <Edit3 size={15} />
-              <span>{editMode ? 'Готово' : 'Править'}</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Days Navigation */}
-      <div className="days-bar" role="tablist" aria-label="Дни недели">
-        <div className="days-bar-slider" style={{ transform: `translateX(${activeDayIdx * 100}%)` }} />
-        {DAYS.map(d => (
-          <button
-            key={d.id}
-            type="button"
-            role="tab"
-            aria-selected={d.id === barSelectedDay}
-            className={`days-bar-btn ${d.id === barSelectedDay ? 'active' : ''}`}
-            onClick={() => {
-              if (d.id !== barSelectedDay || swipeLockRef.current) {
-                clearTimeout(swipeTimerRef.current);
-                swipeLockRef.current = false;
-                pendingSwipeTargetRef.current = null;
-                setVisualBarDay(null);
-                viewportRef.current?.classList.remove('is-swiping');
-                viewportRef.current?.style.removeProperty('--swipe-h');
-                onSelectDay(d.id);
-                triggerEnterAnim();
-              }
-            }}
-          >
-            {d.short}
-          </button>
-        ))}
-      </div>
+      <StickyPageHeader
+        eyebrow={`${eyebrowDayInfo.full}${eyebrowDateStr ? `, ${eyebrowDateStr}` : ''}`}
+        eyebrowKey={barSelectedDay}
+        eyebrowDir={eyebrowDir}
+        title="Расписание"
+        compactTitle={`${eyebrowDayInfo.full}${eyebrowDateStr ? `, ${eyebrowDateStr}` : ''}`}
+        actions={headerActionsNode}
+        stickySubbar={daysBarNode}
+        isOffline={isOffline}
+        isSyncing={isSyncing}
+        onRetrySync={onReloadAll}
+      />
 
       {/* Day-level Request Homework button or active request status */}
       <div className={`expand-wrap has-mb ${!editMode ? 'is-open' : ''}`}>
@@ -1803,6 +2031,17 @@ export default function SchedulePage({
             )}
 
             <div className="row" style={{ gap: 10, marginTop: 4 }}>
+              {Boolean(detailLesson.homework?.trim()) && (
+                <button
+                  type="button"
+                  className="btn soft sm"
+                  style={{ flex: 1 }}
+                  onClick={() => copyLessonHomework(detailLesson)}
+                >
+                  <Copy size={15} />
+                  <span>Скопировать ДЗ</span>
+                </button>
+              )}
               <button type="button" className="btn tg-btn sm" style={{ flex: 1 }} onClick={() => shareLessonTelegram(detailLesson)}>
                 <Send size={15} />
                 <span>Поделиться в Telegram</span>
@@ -2262,6 +2501,97 @@ export default function SchedulePage({
         onCancel={() => setCropTarget(null)}
         onConfirm={handleConfirmHwCrop}
       />
+
+      {contextMenu && (() => {
+        const l = contextMenu.lesson;
+        const win = isWindowLesson(l);
+        const done = !win && completedIds.has(l.id);
+        const popW = 228;
+        const popH = 220;
+        const vw = typeof window !== 'undefined' ? window.innerWidth : 375;
+        const vh = typeof window !== 'undefined' ? window.innerHeight : 700;
+        const left = Math.max(12, Math.min(vw - popW - 12, contextMenu.x - popW / 2));
+        const top = Math.max(16, Math.min(vh - popH - 20, contextMenu.y + 10));
+
+        return createPortal(
+          <div
+            className="ios-context-backdrop"
+            onClick={() => setContextMenu(null)}
+            onContextMenu={e => {
+              e.preventDefault();
+              setContextMenu(null);
+            }}
+          >
+            <div
+              className="ios-context-popover"
+              style={{ left, top, width: popW }}
+              role="menu"
+              onClick={e => e.stopPropagation()}
+            >
+              <div className="ios-context-header">
+                {l.lesson_number}. {win ? 'Нет урока' : l.subject}
+              </div>
+              {!win && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="context-menu-item"
+                  onClick={() => {
+                    setContextMenu(null);
+                    toggleDone(null, l);
+                  }}
+                >
+                  {done ? <Circle size={16} /> : <CheckCircle2 size={16} />}
+                  <span>{done ? 'Снять отметку' : 'Отметить выполненным'}</span>
+                </button>
+              )}
+              {!win && Boolean(l.homework?.trim()) && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="context-menu-item"
+                  onClick={() => {
+                    setContextMenu(null);
+                    copyLessonHomework(l);
+                  }}
+                >
+                  <Copy size={16} />
+                  <span>Скопировать ДЗ</span>
+                </button>
+              )}
+              {!win && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="context-menu-item"
+                  onClick={() => {
+                    setContextMenu(null);
+                    shareLessonTelegram(l);
+                  }}
+                >
+                  <Send size={16} />
+                  <span>Поделиться уроком</span>
+                </button>
+              )}
+              {isAdmin && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="context-menu-item"
+                  onClick={() => {
+                    setContextMenu(null);
+                    openEditor(l);
+                  }}
+                >
+                  <Edit3 size={16} />
+                  <span>Изменить урок</span>
+                </button>
+              )}
+            </div>
+          </div>,
+          document.body
+        );
+      })()}
     </div>
   );
 }

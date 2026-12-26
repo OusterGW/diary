@@ -1,5 +1,5 @@
-// Diary Service Worker v9 (React/Vite Assets + Push + Offline Cache)
-const SHELL_CACHE = 'diary-shell-v9';
+// Diary Service Worker v10 (React/Vite Assets + Push + Offline Cache)
+const SHELL_CACHE = 'diary-shell-v10';
 const ASSETS_CACHE = 'diary-assets-v1';
 const MEDIA_CACHE = 'diary-media-v3';
 const MAX_ASSET_CACHE_ENTRIES = 60;
@@ -135,7 +135,10 @@ self.addEventListener('push', event => {
   const body = payload.body || 'Новое уведомление';
   const page = payload.page || 'requests';
   const day = payload.day || null;
-  const targetUrl = payload.url || `./index.html?page=${encodeURIComponent(page)}${day ? `&day=${encodeURIComponent(day)}` : ''}`;
+  const bugId = payload.bugId || null;
+  const targetUrl =
+    payload.url ||
+    `./index.html?page=${encodeURIComponent(page)}${day ? `&day=${encodeURIComponent(day)}` : ''}${bugId ? `&bug=${encodeURIComponent(bugId)}` : ''}`;
 
   const options = {
     body,
@@ -146,7 +149,8 @@ self.addEventListener('push', event => {
     data: {
       url: targetUrl,
       page,
-      day
+      day,
+      bugId
     }
   };
 
@@ -161,12 +165,21 @@ self.addEventListener('push', event => {
   })());
 });
 
+self.addEventListener('message', event => {
+  if (event.data?.type === 'DIARY_CLEAR_MEDIA_CACHE') {
+    event.waitUntil(caches.delete(MEDIA_CACHE).catch(() => {}));
+  }
+});
+
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   const data = event.notification.data || {};
   const page = data.page || 'requests';
   const day = data.day || null;
-  const relativeUrl = data.url || `./index.html?page=${encodeURIComponent(page)}${day ? `&day=${encodeURIComponent(day)}` : ''}`;
+  const bugId = data.bugId || null;
+  const relativeUrl =
+    data.url ||
+    `./index.html?page=${encodeURIComponent(page)}${day ? `&day=${encodeURIComponent(day)}` : ''}${bugId ? `&bug=${encodeURIComponent(bugId)}` : ''}`;
   const fullUrl = new URL(relativeUrl, self.location.href).href;
   const scopePrefix = new URL('./', self.location.href).href;
 
@@ -179,7 +192,8 @@ self.addEventListener('notificationclick', event => {
           client.postMessage({
             type: 'DIARY_NAVIGATE',
             page,
-            day
+            day,
+            bugId
           });
           return;
         }
