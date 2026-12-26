@@ -30,7 +30,7 @@ import {
   DAYS,
   DEFAULT_BASE_SCHEDULE,
   findTeacherForSubject,
-  formatDayDateRu,
+  formatDayDateShort,
   formatFileSize,
   getCurrentLessonLiveInfo,
   getDateForWeekday,
@@ -309,7 +309,7 @@ export default function SchedulePage({
   const afterFriSchool = useMemo(() => isFridayAfterSchool(lessons, lessonTimes, nowDate), [lessons, lessonTimes, nowDate]);
   const dayInfo = DAYS.find(d => d.id === selectedDay) || DAYS[0];
   const dayDateStr = useMemo(
-    () => formatDayDateRu(getDateForWeekday(selectedDay, nowDate, { afterFriSchool })),
+    () => formatDayDateShort(getDateForWeekday(selectedDay, nowDate, { afterFriSchool })),
     [selectedDay, nowDate, afterFriSchool]
   );
 
@@ -325,7 +325,7 @@ export default function SchedulePage({
   const eyebrowDir = eyebrowTrackRef.current.dir;
   const eyebrowDayInfo = DAYS.find(d => d.id === barSelectedDay) || DAYS[0];
   const eyebrowDateStr = useMemo(
-    () => formatDayDateRu(getDateForWeekday(barSelectedDay, nowDate, { afterFriSchool })),
+    () => formatDayDateShort(getDateForWeekday(barSelectedDay, nowDate, { afterFriSchool })),
     [barSelectedDay, nowDate, afterFriSchool]
   );
 
@@ -1180,7 +1180,7 @@ export default function SchedulePage({
   const shareLessonTelegram = async lesson => {
     if (!lesson) return;
     const shareDay = DAYS.find(d => d.id === Number(lesson.day_of_week))?.full || dayInfo.full;
-    const shareDate = formatDayDateRu(getDateForWeekday(lesson.day_of_week, new Date(), { afterFriSchool }));
+    const shareDate = formatDayDateShort(getDateForWeekday(lesson.day_of_week, new Date(), { afterFriSchool }));
     const dateLine = [shareDay, shareDate].filter(Boolean).join(', ');
     const photoUrls = Array.isArray(lesson.photo_urls) ? lesson.photo_urls.filter(Boolean) : [];
     const shareKey = `${lesson.id}:${photoUrls.join('|')}`;
@@ -1825,7 +1825,7 @@ export default function SchedulePage({
         eyebrowKey={barSelectedDay}
         eyebrowDir={eyebrowDir}
         title="Расписание"
-        compactTitle={`${eyebrowDayInfo.full}${eyebrowDateStr ? `, ${eyebrowDateStr}` : ''}`}
+        compactTitle={`${eyebrowDayInfo.short}${eyebrowDateStr ? `, ${eyebrowDateStr}` : ''}`}
         actions={headerActionsNode}
         stickySubbar={daysBarNode}
         isOffline={isOffline}

@@ -6,9 +6,11 @@
   --subtle: rgba(118, 118, 128, 0.12);
   --subtle-strong: rgba(118, 118, 128, 0.18);
 
-  --glass-bg: rgba(255, 255, 255, 0.68);
-  --glass-bg-strong: rgba(255, 255, 255, 0.86);
-  --glass-border: rgba(255, 255, 255, 0.28);
+  --glass-bg: rgba(255, 255, 255, 0.66);
+  --glass-bg-strong: rgba(255, 255, 255, 0.78);
+  --glass-border: rgba(255, 255, 255, 0.55);
+  --nav-glass-bg: rgba(245, 245, 249, 0.68);
+  --nav-glass-border: rgba(0, 0, 0, 0.08);
   --glass-shadow: 0 10px 34px rgba(0, 0, 0, 0.08), 0 1px 4px rgba(0, 0, 0, 0.04);
 
   --text: #000000;
@@ -54,10 +56,12 @@
     --subtle: rgba(118, 118, 128, 0.24);
     --subtle-strong: rgba(118, 118, 128, 0.34);
 
-    --glass-bg: rgba(28, 28, 30, 0.68);
-    --glass-bg-strong: rgba(34, 34, 38, 0.86);
-    --glass-border: rgba(255, 255, 255, 0.065);
-    --glass-shadow: 0 14px 40px rgba(0, 0, 0, 0.48), 0 1px 4px rgba(0, 0, 0, 0.28);
+    --glass-bg: rgba(22, 22, 24, 0.58);
+    --glass-bg-strong: rgba(28, 28, 30, 0.74);
+    --glass-border: rgba(255, 255, 255, 0.11);
+    --nav-glass-bg: rgba(16, 16, 18, 0.58);
+    --nav-glass-border: rgba(255, 255, 255, 0.12);
+    --glass-shadow: 0 14px 40px rgba(0, 0, 0, 0.52), 0 1px 4px rgba(0, 0, 0, 0.32);
 
     --text: #ffffff;
     --text-secondary: #ebebf5;

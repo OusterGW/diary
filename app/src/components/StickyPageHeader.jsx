@@ -13,8 +13,7 @@ export default function StickyPageHeader({
   isSyncing = false,
   onRetrySync = null
 }) {
-  const [scrolled, setScrolled] = useState(() => (typeof window !== 'undefined' ? (window.scrollY || 0) > 36 : false));
-  const [subbarStuck, setSubbarStuck] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
   const sentinelRef = useRef(null);
 
   useEffect(() => {
@@ -23,15 +22,13 @@ export default function StickyPageHeader({
     const measure = () => {
       rafId = 0;
       const y = window.scrollY || 0;
-      const nextScrolled = y > 36;
-      setScrolled(prev => (prev === nextScrolled ? prev : nextScrolled));
-
-      if (sentinelRef.current) {
+      let nextScrolled = y > 36;
+      if (stickySubbar && sentinelRef.current) {
         const safeTop = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top')) || 0;
         const rect = sentinelRef.current.getBoundingClientRect();
-        const nextStuck = rect.top <= 45 + safeTop;
-        setSubbarStuck(prev => (prev === nextStuck ? prev : nextStuck));
+        nextScrolled = rect.top <= 48 + safeTop;
       }
+      setScrolled(prev => (prev === nextScrolled ? prev : nextScrolled));
     };
 
     const onScroll = () => {
@@ -46,25 +43,28 @@ export default function StickyPageHeader({
       window.removeEventListener('resize', onScroll);
       if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [Boolean(stickySubbar)]);
+  }, [Boolean(stickySubbar), isOffline]);
 
   return (
     <>
       <header
-        className={`ios-compact-bar ${scrolled ? 'is-visible' : ''} ${stickySubbar && subbarStuck ? 'has-subbar' : ''}`}
+        className={`ios-compact-bar ${scrolled ? 'is-visible' : ''} ${stickySubbar ? 'has-subbar' : ''}`}
         aria-hidden={!scrolled}
       >
         <div className="ios-compact-bar-inner">
-          <div className="ios-compact-bar-left">
-            {isOffline && (
+          {isOffline ? (
+            <div className="ios-compact-bar-left">
               <span className="ios-compact-offline" title="Офлайн-режим">
                 <WifiOff size={13} />
               </span>
-            )}
-          </div>
+            </div>
+          ) : (
+            <div className="ios-compact-bar-spacer" aria-hidden="true" />
+          )}
           <div className="ios-compact-bar-title">{compactTitle || title}</div>
           <div className="ios-compact-bar-right">{actions}</div>
         </div>
+        {stickySubbar && <div className="ios-compact-subbar">{stickySubbar}</div>}
       </header>
 
       <div className={`expand-wrap has-mb ${isOffline ? 'is-open' : ''}`} aria-live="polite">
@@ -107,12 +107,13 @@ export default function StickyPageHeader({
       </div>
 
       {stickySubbar && (
-        <>
-          <div ref={sentinelRef} className="sticky-subbar-sentinel" aria-hidden="true" />
-          <div className={`sticky-subbar-wrap ${subbarStuck ? 'is-stuck' : ''}`}>
-            {stickySubbar}
-          </div>
-        </>
+        <div
+          ref={sentinelRef}
+          className={`inflow-subbar-wrap ${scrolled ? 'is-hidden' : ''}`}
+          aria-hidden={scrolled}
+        >
+          {stickySubbar}
+        </div>
       )}
     </>
   );

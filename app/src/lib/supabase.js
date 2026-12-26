@@ -349,6 +349,13 @@ export function formatDayDateRu(date) {
   }
 }
 
+export function formatDayDateShort(date) {
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '';
+  const dd = String(date.getDate()).padStart(2, '0');
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  return `${dd}.${mm}`;
+}
+
 export function getCurrentLessonLiveInfo(lesson, lessonTimes = {}, nowDate = new Date()) {
   if (!lesson || lesson.is_cancelled || isWindowLesson(lesson)) return null;
   const dow = nowDate.getDay();
