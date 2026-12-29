@@ -1,0 +1,703 @@
+/* SchedulePage (Дневник) — Apple HIG / iOS Liquid Glass styles */
+
+.sched-page {
+  --sched-glass: var(--glass-bg-strong);
+  --sched-glass-border: var(--glass-border);
+  --sched-card-ring: var(--card-border);
+}
+
+/* Day-level Homework Request Action Bar */
+.sched-req-status {
+  margin-bottom: 0;
+  padding: 9px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--sched-glass);
+  backdrop-filter: saturate(185%) blur(18px);
+  -webkit-backdrop-filter: saturate(185%) blur(18px);
+  border: 0.5px solid var(--sched-glass-border);
+  border-radius: 16px;
+  box-shadow: var(--card-shadow);
+}
+
+.sched-req-status-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.sched-req-status-text {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sched-req-cta {
+  width: 100%;
+  height: 38px;
+  border-radius: 14px;
+  background: var(--sched-glass);
+  backdrop-filter: saturate(185%) blur(18px);
+  -webkit-backdrop-filter: saturate(185%) blur(18px);
+  border: 0.5px solid var(--sched-glass-border);
+  box-shadow: var(--card-shadow);
+  color: var(--accent);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.sched-req-cta:hover {
+  background: var(--surface-solid);
+}
+
+/* Edit Mode Quick Action Toolbar */
+.sched-page .edit-toolbar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 8px;
+  border-radius: 18px;
+  background: var(--sched-glass);
+  backdrop-filter: saturate(185%) blur(20px);
+  -webkit-backdrop-filter: saturate(185%) blur(20px);
+  border: 0.5px solid var(--sched-glass-border);
+  box-shadow: var(--card-shadow);
+}
+
+@media (min-width: 560px) {
+  .sched-page .edit-toolbar {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.sched-page .edit-toolbar .btn {
+  width: 100%;
+  min-width: 0;
+  padding: 0 10px;
+  border-radius: 12px;
+  font-size: 13px;
+}
+
+.sched-page .edit-toolbar .btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Day Summary & Homework Progress Bar */
+.sched-summary {
+  background: var(--sched-glass);
+  backdrop-filter: saturate(190%) blur(20px);
+  -webkit-backdrop-filter: saturate(190%) blur(20px);
+  border: 0.5px solid var(--sched-glass-border);
+  box-shadow: var(--card-shadow);
+  border-radius: 18px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sched-summary-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sched-summary-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.sched-summary-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.sched-summary-count svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.sched-summary-time {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sched-summary-exam-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--orange-soft);
+  color: var(--orange);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.sched-summary-hw {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+.sched-summary-hw.is-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.sched-summary-hw.is-complete {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.sched-summary-hw.is-none {
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.sched-progress-track {
+  width: 100%;
+  height: 5px;
+  border-radius: var(--radius-pill);
+  background: var(--subtle);
+  overflow: hidden;
+}
+
+.sched-progress-fill {
+  height: 100%;
+  min-width: 0;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 72%, var(--green)));
+  transition: width 0.42s var(--ease-ios), background 0.3s ease;
+}
+
+.sched-progress-fill.is-complete {
+  background: var(--green);
+}
+
+.sched-summary-skeleton {
+  height: 46px;
+  border-radius: 18px;
+  margin-bottom: 12px;
+}
+
+/* Announcements Liquid Glass Banner */
+.sched-page .ann-banner {
+  background: color-mix(in srgb, var(--accent) 9%, var(--sched-glass));
+  backdrop-filter: saturate(190%) blur(20px);
+  -webkit-backdrop-filter: saturate(190%) blur(20px);
+  border: 0.5px solid color-mix(in srgb, var(--accent) 10%, var(--sched-glass-border));
+  box-shadow: var(--card-shadow);
+  border-radius: 20px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  gap: 10px;
+}
+
+.sched-page .ann-row + .ann-row {
+  padding-top: 10px;
+  border-top: 0.5px solid color-mix(in srgb, var(--accent) 10%, var(--hairline));
+}
+
+.sched-page .ann-tag {
+  gap: 6px;
+  margin-bottom: 3px;
+}
+
+.sched-ann-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* Elevated Lesson Cards */
+.sched-page .lesson-card {
+  background: var(--surface-solid);
+  border: 0.5px solid var(--sched-card-ring);
+  border-radius: 20px;
+  padding: 13px 14px;
+  transition:
+    transform 0.18s var(--ease-ios),
+    opacity 0.22s ease,
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.sched-page .lesson-card:not(.is-window):not(.is-dragging) {
+  cursor: pointer;
+}
+
+.sched-page .lesson-card:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.sched-page .lesson-card.is-live {
+  background: color-mix(in srgb, var(--accent) 4%, var(--surface-solid));
+  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--accent) 12%, transparent), var(--card-shadow);
+}
+
+.sched-page .lesson-card.is-exam {
+  background: color-mix(in srgb, var(--orange) 4%, var(--surface-solid));
+  border-color: color-mix(in srgb, var(--orange) 36%, transparent);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--orange) 10%, transparent), var(--card-shadow);
+}
+
+.sched-page .lesson-card.is-cancelled {
+  background: color-mix(in srgb, var(--red) 7%, var(--surface-solid));
+  border-color: color-mix(in srgb, var(--red) 24%, transparent);
+}
+
+.sched-page .lesson-card.is-window {
+  background: var(--surface-elevated-soft);
+  border: 1px dashed rgba(142, 142, 147, 0.2);
+  box-shadow: none;
+  opacity: 0.78;
+}
+
+.sched-page .lesson-card.is-done {
+  --card-opacity: 0.68;
+  opacity: 0.68;
+}
+
+/* Lesson Number Pill */
+.sched-page .lesson-num {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  margin-right: 11px;
+  background: var(--subtle);
+  color: var(--text);
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.sched-page .lesson-card.is-live .lesson-num {
+  background: var(--accent);
+  color: var(--accent-text);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+.sched-page .lesson-card.is-exam:not(.is-live) .lesson-num {
+  background: var(--orange-soft);
+  color: var(--orange);
+}
+
+.sched-page .lesson-card.is-cancelled .lesson-num {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.sched-page .lesson-card.is-window .lesson-num {
+  background: transparent;
+  border: 1px dashed rgba(142, 142, 147, 0.2);
+  color: var(--muted);
+}
+
+.sched-page .lesson-card.is-done:not(.is-live) .lesson-num {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+/* Check Button */
+.sched-page .check-circle {
+  width: 24px;
+  height: 24px;
+  margin-top: 3px;
+  border-width: 1.8px;
+}
+
+.sched-page .check-circle:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Top Row & Badges */
+.sched-page .lesson-top-row {
+  align-items: flex-start;
+  gap: 6px 8px;
+}
+
+.sched-page .lesson-subject {
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  line-height: 1.28;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.sched-page .lesson-card.is-window .lesson-subject {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.sched-page .lesson-card.is-cancelled .lesson-subject {
+  color: var(--text-secondary);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--red) 60%, transparent);
+}
+
+.sched-badges-row {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+/* Status Pills (Сейчас, Перемена, Скоро, Окно) */
+.sched-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.sched-status-pill.is-live {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.sched-status-pill.is-break {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.sched-status-pill.is-soon {
+  background: var(--orange-soft);
+  color: var(--orange);
+}
+
+.sched-status-pill.is-window,
+.sched-status-pill.is-muted {
+  background: var(--subtle);
+  color: var(--muted);
+}
+
+.sched-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: schedPulse 1.8s ease-in-out infinite;
+  flex-shrink: 0;
+}
+
+@keyframes schedPulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.75);
+  }
+}
+
+/* Time / Teacher Meta Row */
+.sched-page .lesson-meta {
+  margin-top: 4px;
+  gap: 5px 8px;
+  font-size: 12.5px;
+}
+
+.sched-meta-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Homework Inset Block */
+.sched-hw-box {
+  margin-top: 8px;
+  padding: 8px 11px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--subtle) 58%, transparent);
+  border-left: 2.5px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  font-size: 14.5px;
+  line-height: 1.44;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.sched-page .lesson-card.is-exam .sched-hw-box {
+  border-left-color: color-mix(in srgb, var(--orange) 65%, transparent);
+}
+
+.sched-page .lesson-card.is-done .sched-hw-box {
+  border-left-color: color-mix(in srgb, var(--green) 55%, transparent);
+}
+
+/* Media Strip & File Chips */
+.sched-page .lesson-thumb-btn {
+  border-radius: 12px;
+  border: 0.5px solid var(--photo-border);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+}
+
+.sched-page .lesson-thumb-btn:focus-visible,
+.sched-page .file-chip:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.sched-page .file-chip {
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: var(--subtle);
+  border: 0.5px solid var(--hairline);
+  transition: background-color 0.16s ease, transform 0.14s var(--ease-ios);
+}
+
+.sched-page .file-chip svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.sched-page .file-chip:active {
+  transform: scale(0.97);
+}
+
+/* Skeleton Cards */
+.sched-skel-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 20px;
+  background: var(--surface-solid);
+  border: 0.5px solid var(--sched-card-ring);
+  box-shadow: var(--card-shadow);
+}
+
+.sched-skel-circle {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--subtle);
+  flex-shrink: 0;
+}
+
+.sched-skel-num {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: var(--subtle);
+  flex-shrink: 0;
+}
+
+.sched-skel-lines {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.sched-skel-line {
+  height: 12px;
+  border-radius: 999px;
+  background: var(--subtle);
+}
+
+.sched-skel-line.title {
+  width: 58%;
+  height: 15px;
+}
+
+.sched-skel-line.sub {
+  width: 38%;
+}
+
+.sched-skel-line.hw {
+  width: 84%;
+}
+
+/* Empty Day State */
+.sched-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+  padding: 36px 20px;
+  background: var(--sched-glass);
+  backdrop-filter: saturate(180%) blur(18px);
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  border: 0.5px solid var(--sched-glass-border);
+  border-radius: 22px;
+  box-shadow: var(--card-shadow);
+}
+
+.sched-empty-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+
+.sched-empty-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.sched-empty-sub {
+  font-size: 13.5px;
+  line-height: 1.42;
+  color: var(--muted);
+  max-width: 280px;
+}
+
+/* Detail & Editor Sheets Polish */
+.sched-detail-hw {
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--bg);
+  border: 0.5px solid var(--hairline);
+  font-size: 15px;
+  line-height: 1.48;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.sched-detail-hw-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.sched-attach-ext {
+  padding: 3px 7px;
+  border-radius: 7px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.sched-editor-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.sched-editor-num {
+  width: 92px;
+  flex-shrink: 0;
+}
+
+.sched-editor-subj {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Context Menu Popover Polish */
+.sched-context-item:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.sched-context-item:hover {
+  background: var(--subtle);
+}
+
+/* Dark theme refinements */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .sched-page .lesson-card.is-live {
+    background: color-mix(in srgb, var(--accent) 8%, var(--surface-solid));
+  }
+  :root:not([data-theme='light']) .sched-page .lesson-card.is-exam {
+    background: color-mix(in srgb, var(--orange) 8%, var(--surface-solid));
+  }
+  :root:not([data-theme='light']) .sched-page .lesson-card.is-cancelled {
+    background: color-mix(in srgb, var(--red) 11%, var(--surface-solid));
+  }
+  :root:not([data-theme='light']) .sched-hw-box {
+    background: rgba(255, 255, 255, 0.045);
+  }
+}
+
+:root[data-theme='dark'] .sched-page .lesson-card.is-live {
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface-solid));
+}
+
+:root[data-theme='dark'] .sched-page .lesson-card.is-exam {
+  background: color-mix(in srgb, var(--orange) 8%, var(--surface-solid));
+}
+
+:root[data-theme='dark'] .sched-page .lesson-card.is-cancelled {
+  background: color-mix(in srgb, var(--red) 11%, var(--surface-solid));
+}
+
+:root[data-theme='dark'] .sched-hw-box {
+  background: rgba(255, 255, 255, 0.045);
+}

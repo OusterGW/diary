@@ -1025,6 +1025,14 @@ export default function App() {
           : 'schedule'
         : tab;
 
+  useEffect(() => {
+    if (!user?.id || effectiveTab === tab) return;
+    setTab(effectiveTab);
+    try {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#/${effectiveTab}`);
+    } catch (e) {}
+  }, [user?.id, tab, effectiveTab]);
+
   const tabs = useMemo(() => {
     const list = [
       { id: 'schedule', label: 'Дневник', icon: CalendarDays },
@@ -1082,7 +1090,10 @@ export default function App() {
         {!user ? (
           <Suspense
             fallback={
-              <div className="page" style={{ display: 'flex', justifyContent: 'center', paddingTop: 80 }}>
+              <div
+                className="page-wrap"
+                style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60dvh' }}
+              >
                 <div className="spinner" />
               </div>
             }
@@ -1131,7 +1142,10 @@ export default function App() {
 
             <Suspense
               fallback={
-                <div className="page" style={{ display: 'flex', justifyContent: 'center', paddingTop: 80 }}>
+                <div
+                  className="page-wrap"
+                  style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60dvh' }}
+                >
                   <div className="spinner" />
                 </div>
               }

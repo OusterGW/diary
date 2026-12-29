@@ -41,27 +41,6 @@ export const SUBJECT_SUGGESTIONS = [
   'Россия — мои горизонты'
 ];
 
-export const TEACHER_RULES = [
-  { keys: ['разговор о важном', 'разговоры о важном', 'разговор', 'ров'], teacher: 'Захарова И.Б.' },
-  { keys: ['англ язык', 'английский язык', 'английский', 'англ', 'иностранный язык'], teacher: 'Милова В.В.' },
-  { keys: ['русский язык', 'русский', 'рус'], teacher: 'Тихонькова Т.Н.' },
-  { keys: ['физкультура', 'физическая культура', 'физк', 'физра', 'фк'], teacher: 'Захарова И.Б.' },
-  { keys: ['физика', 'физ'], teacher: 'Некратова Е.Ф.' },
-  { keys: ['литература', 'литра', 'лит'], teacher: 'Тихонькова Т.Н.' },
-  { keys: ['алгебра', 'алг'], teacher: 'Некратова Е.Ф.' },
-  { keys: ['проектная деятельность', 'индивидуальный проект', 'проект'], teacher: 'Вахрушева О.В.' },
-  { keys: ['обществознание', 'общество', 'общага', 'общ'], teacher: 'Бурнашова Н.Г.' },
-  { keys: ['геометрия', 'геом'], teacher: 'Некратова Е.Ф.' },
-  { keys: ['география', 'геог'], teacher: 'Ветрова Е.В.' },
-  { keys: ['информатика', 'инфа', 'инф', 'икт'], teacher: 'Григорьева Н.В.' },
-  { keys: ['история', 'ист'], teacher: 'Бурнашова Н.Г.' },
-  { keys: ['биология', 'био'], teacher: 'Ефимова Г.В.' },
-  { keys: ['химия', 'хим'], teacher: 'Авдеева Т.Д.' },
-  { keys: ['россия мои горизонты', 'россия', 'горизонты', 'рмг'], teacher: 'Захарова И.Б.' },
-  { keys: ['обзр', 'обж'], teacher: 'Мазильникова Л.' },
-  { keys: ['вероятность и статистика', 'вероятность', 'вер и ст', 'статистика', 'вис'], teacher: 'Некратова Е.Ф.' }
-];
-
 export const BELL_SCHEDULE_STORAGE_KEY = 'diary_bell_schedule_v1';
 export const DEFAULT_BELL_SCHEDULE = {
   firstStart: '08:15',
@@ -72,54 +51,54 @@ export const DEFAULT_BELL_SCHEDULE = {
 
 export const DEFAULT_BASE_SCHEDULE = {
   1: [
-    { lesson_number: 1, subject: 'Разговор о важном', teacher: 'Захарова И.Б.', lesson_time: '08:15 - 08:55' },
-    { lesson_number: 2, subject: 'Нет урока', teacher: '', lesson_time: '09:05 - 09:45' },
-    { lesson_number: 3, subject: 'Англ. язык', teacher: 'Милова В.В.', lesson_time: '09:55 - 10:35' },
-    { lesson_number: 4, subject: 'Русский язык', teacher: 'Тихонькова Т.Н.', lesson_time: '10:50 - 11:30' },
-    { lesson_number: 5, subject: 'Физика', teacher: 'Некратова Е.Ф.', lesson_time: '11:45 - 12:25' },
-    { lesson_number: 6, subject: 'Алгебра', teacher: 'Некратова Е.Ф.', lesson_time: '12:35 - 13:15' },
-    { lesson_number: 7, subject: 'Литература', teacher: 'Тихонькова Т.Н.', lesson_time: '13:25 - 14:05' },
-    { lesson_number: 8, subject: 'Алгебра', teacher: 'Некратова Е.Ф.', lesson_time: '14:15 - 14:55' }
+    { lesson_number: 1, subject: 'Разговор о важном', lesson_time: '08:15 - 08:55' },
+    { lesson_number: 2, subject: 'Нет урока', lesson_time: '09:05 - 09:45' },
+    { lesson_number: 3, subject: 'Англ. язык', lesson_time: '09:55 - 10:35' },
+    { lesson_number: 4, subject: 'Русский язык', lesson_time: '10:50 - 11:30' },
+    { lesson_number: 5, subject: 'Физика', lesson_time: '11:45 - 12:25' },
+    { lesson_number: 6, subject: 'Алгебра', lesson_time: '12:35 - 13:15' },
+    { lesson_number: 7, subject: 'Литература', lesson_time: '13:25 - 14:05' },
+    { lesson_number: 8, subject: 'Алгебра', lesson_time: '14:15 - 14:55' }
   ],
   2: [
-    { lesson_number: 1, subject: 'Нет урока', teacher: '', lesson_time: '08:15 - 08:55' },
-    { lesson_number: 2, subject: 'Проектная деятельность', teacher: 'Вахрушева О.В.', lesson_time: '09:05 - 09:45' },
-    { lesson_number: 3, subject: 'Обществознание', teacher: 'Бурнашова Н.Г.', lesson_time: '09:55 - 10:35' },
-    { lesson_number: 4, subject: 'Англ. язык', teacher: 'Милова В.В.', lesson_time: '10:50 - 11:30' },
-    { lesson_number: 5, subject: 'Физика', teacher: 'Некратова Е.Ф.', lesson_time: '11:45 - 12:25' },
-    { lesson_number: 6, subject: 'Физкультура', teacher: 'Захарова И.Б.', lesson_time: '12:35 - 13:15' },
-    { lesson_number: 7, subject: 'Геометрия', teacher: 'Некратова Е.Ф.', lesson_time: '13:25 - 14:05' },
-    { lesson_number: 8, subject: 'Геометрия', teacher: 'Некратова Е.Ф.', lesson_time: '14:15 - 14:55' }
+    { lesson_number: 1, subject: 'Нет урока', lesson_time: '08:15 - 08:55' },
+    { lesson_number: 2, subject: 'Проектная деятельность', lesson_time: '09:05 - 09:45' },
+    { lesson_number: 3, subject: 'Обществознание', lesson_time: '09:55 - 10:35' },
+    { lesson_number: 4, subject: 'Англ. язык', lesson_time: '10:50 - 11:30' },
+    { lesson_number: 5, subject: 'Физика', lesson_time: '11:45 - 12:25' },
+    { lesson_number: 6, subject: 'Физкультура', lesson_time: '12:35 - 13:15' },
+    { lesson_number: 7, subject: 'Геометрия', lesson_time: '13:25 - 14:05' },
+    { lesson_number: 8, subject: 'Геометрия', lesson_time: '14:15 - 14:55' }
   ],
   3: [
-    { lesson_number: 1, subject: 'Англ. язык', teacher: 'Милова В.В.', lesson_time: '08:15 - 08:55' },
-    { lesson_number: 2, subject: 'Литература', teacher: 'Тихонькова Т.Н.', lesson_time: '09:05 - 09:45' },
-    { lesson_number: 3, subject: 'Алгебра', teacher: 'Некратова Е.Ф.', lesson_time: '09:55 - 10:35' },
-    { lesson_number: 4, subject: 'История', teacher: 'Бурнашова Н.Г.', lesson_time: '10:50 - 11:30' },
-    { lesson_number: 5, subject: 'Обществознание', teacher: 'Бурнашова Н.Г.', lesson_time: '11:45 - 12:25' },
-    { lesson_number: 6, subject: 'Физика', teacher: 'Некратова Е.Ф.', lesson_time: '12:35 - 13:15' },
-    { lesson_number: 7, subject: 'Информатика', teacher: 'Григорьева Н.В.', lesson_time: '13:25 - 14:05' }
+    { lesson_number: 1, subject: 'Англ. язык', lesson_time: '08:15 - 08:55' },
+    { lesson_number: 2, subject: 'Литература', lesson_time: '09:05 - 09:45' },
+    { lesson_number: 3, subject: 'Алгебра', lesson_time: '09:55 - 10:35' },
+    { lesson_number: 4, subject: 'История', lesson_time: '10:50 - 11:30' },
+    { lesson_number: 5, subject: 'Обществознание', lesson_time: '11:45 - 12:25' },
+    { lesson_number: 6, subject: 'Физика', lesson_time: '12:35 - 13:15' },
+    { lesson_number: 7, subject: 'Информатика', lesson_time: '13:25 - 14:05' }
   ],
   4: [
-    { lesson_number: 1, subject: 'Нет урока', teacher: '', lesson_time: '08:15 - 08:55' },
-    { lesson_number: 2, subject: 'Нет урока', teacher: '', lesson_time: '09:05 - 09:45' },
-    { lesson_number: 3, subject: 'Биология', teacher: 'Ефимова Г.В.', lesson_time: '09:55 - 10:35' },
-    { lesson_number: 4, subject: 'Русский язык', teacher: 'Тихонькова Т.Н.', lesson_time: '10:50 - 11:30' },
-    { lesson_number: 5, subject: 'Литература', teacher: 'Тихонькова Т.Н.', lesson_time: '11:45 - 12:25' },
-    { lesson_number: 6, subject: 'Химия', teacher: 'Авдеева Т.Д.', lesson_time: '12:35 - 13:15' },
-    { lesson_number: 7, subject: 'Физика', teacher: 'Некратова Е.Ф.', lesson_time: '13:25 - 14:05' },
-    { lesson_number: 8, subject: 'Геометрия', teacher: 'Некратова Е.Ф.', lesson_time: '14:15 - 14:55' },
-    { lesson_number: 9, subject: 'Россия — мои горизонты', teacher: 'Захарова И.Б.', lesson_time: '15:05 - 15:45' }
+    { lesson_number: 1, subject: 'Нет урока', lesson_time: '08:15 - 08:55' },
+    { lesson_number: 2, subject: 'Нет урока', lesson_time: '09:05 - 09:45' },
+    { lesson_number: 3, subject: 'Биология', lesson_time: '09:55 - 10:35' },
+    { lesson_number: 4, subject: 'Русский язык', lesson_time: '10:50 - 11:30' },
+    { lesson_number: 5, subject: 'Литература', lesson_time: '11:45 - 12:25' },
+    { lesson_number: 6, subject: 'Химия', lesson_time: '12:35 - 13:15' },
+    { lesson_number: 7, subject: 'Физика', lesson_time: '13:25 - 14:05' },
+    { lesson_number: 8, subject: 'Геометрия', lesson_time: '14:15 - 14:55' },
+    { lesson_number: 9, subject: 'Россия — мои горизонты', lesson_time: '15:05 - 15:45' }
   ],
   5: [
-    { lesson_number: 1, subject: 'Физика', teacher: 'Некратова Е.Ф.', lesson_time: '08:15 - 08:55' },
-    { lesson_number: 2, subject: 'Нет урока', teacher: '', lesson_time: '09:05 - 09:45' },
-    { lesson_number: 3, subject: 'История', teacher: 'Бурнашова Н.Г.', lesson_time: '09:55 - 10:35' },
-    { lesson_number: 4, subject: 'География', teacher: 'Ветрова Е.В.', lesson_time: '10:50 - 11:30' },
-    { lesson_number: 5, subject: 'ОБЗР', teacher: 'Мазильникова Л.', lesson_time: '11:45 - 12:25' },
-    { lesson_number: 6, subject: 'Алгебра', teacher: 'Некратова Е.Ф.', lesson_time: '12:35 - 13:15' },
-    { lesson_number: 7, subject: 'Вероятность и статистика', teacher: 'Некратова Е.Ф.', lesson_time: '13:25 - 14:05' },
-    { lesson_number: 8, subject: 'Физкультура', teacher: 'Захарова И.Б.', lesson_time: '14:15 - 14:55' }
+    { lesson_number: 1, subject: 'Физика', lesson_time: '08:15 - 08:55' },
+    { lesson_number: 2, subject: 'Нет урока', lesson_time: '09:05 - 09:45' },
+    { lesson_number: 3, subject: 'История', lesson_time: '09:55 - 10:35' },
+    { lesson_number: 4, subject: 'География', lesson_time: '10:50 - 11:30' },
+    { lesson_number: 5, subject: 'ОБЗР', lesson_time: '11:45 - 12:25' },
+    { lesson_number: 6, subject: 'Алгебра', lesson_time: '12:35 - 13:15' },
+    { lesson_number: 7, subject: 'Вероятность и статистика', lesson_time: '13:25 - 14:05' },
+    { lesson_number: 8, subject: 'Физкультура', lesson_time: '14:15 - 14:55' }
   ]
 };
 
@@ -166,24 +145,6 @@ export function normSubj(str) {
 export function isWindowLesson(lesson) {
   const s = String(lesson?.subject || '').trim().toLowerCase();
   return !s || s === 'нет урока' || s === 'окно';
-}
-
-export function findTeacherForSubject(subject, lessonsList = []) {
-  const q = normSubj(subject);
-  if (!q) return '';
-  for (const rule of TEACHER_RULES) {
-    if (rule.keys.some(k => k === q || q.startsWith(k))) {
-      return rule.teacher;
-    }
-  }
-  for (const l of lessonsList) {
-    if (!l?.subject || !l?.teacher || isWindowLesson(l)) continue;
-    const s = normSubj(l.subject);
-    if (s === q || (q.length >= 3 && s.startsWith(q))) {
-      return l.teacher.trim();
-    }
-  }
-  return '';
 }
 
 function formatMinutesToHHMM(totalMin) {
