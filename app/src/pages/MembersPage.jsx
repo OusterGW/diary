@@ -16,7 +16,7 @@ import {
 import Avatar from '../components/Avatar';
 import BottomSheet from '../components/BottomSheet';
 import ImageCropModal from '../components/ImageCropModal';
-import StickyPageHeader from '../components/StickyPageHeader';
+import PageHeader from '../components/PageHeader';
 import { triggerHaptic } from '../lib/haptics';
 import {
   AVATAR_COLORS,
@@ -437,7 +437,7 @@ export default function MembersPage({
 
   return (
     <div className="page-wrap members-page">
-      <StickyPageHeader
+      <PageHeader
         eyebrow={`Класс · ${sorted.length}${adminTotalCount > 0 ? ` · ${adminTotalCount} адм.` : ''}`}
         title="Участники"
         isOffline={isOffline}

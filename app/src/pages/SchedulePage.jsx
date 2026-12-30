@@ -27,7 +27,7 @@ import BottomSheet from '../components/BottomSheet';
 import HwRequestsList from '../components/HwRequestsList';
 import ImageCropModal from '../components/ImageCropModal';
 import IosSwitch from '../components/IosSwitch';
-import StickyPageHeader from '../components/StickyPageHeader';
+import PageHeader from '../components/PageHeader';
 import { triggerHaptic } from '../lib/haptics';
 import {
   compressImage,
@@ -2113,18 +2113,18 @@ export default function SchedulePage({
       onTouchEnd={handleSwipeEnd}
       onTouchCancel={handleSwipeEnd}
     >
-      <StickyPageHeader
+      <PageHeader
         eyebrow={`${eyebrowDayInfo.full}${eyebrowDateStr ? `, ${eyebrowDateStr}` : ''}`}
         eyebrowKey={barSelectedDay}
         eyebrowDir={eyebrowDir}
         title="Расписание"
-        compactTitle={`${eyebrowDayInfo.short}${eyebrowDateStr ? `, ${eyebrowDateStr}` : ''}`}
         actions={headerActionsNode}
-        stickySubbar={daysBarNode}
         isOffline={isOffline}
         isSyncing={isSyncing}
         onRetrySync={onReloadAll}
       />
+
+      {daysBarNode}
 
       {/* Day-level Request Homework button or active request status */}
       <div className={`expand-wrap has-mb ${!editMode ? 'is-open' : ''}`}>

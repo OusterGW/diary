@@ -26,7 +26,7 @@ import {
 import Avatar from '../components/Avatar';
 import BottomSheet from '../components/BottomSheet';
 import HwRequestsList from '../components/HwRequestsList';
-import StickyPageHeader from '../components/StickyPageHeader';
+import PageHeader from '../components/PageHeader';
 import { triggerHaptic } from '../lib/haptics';
 import {
   computeLessonTimes,
@@ -741,7 +741,7 @@ export default function AdminPage({
 
   return (
     <div className="page-wrap">
-      <StickyPageHeader
+      <PageHeader
         eyebrow="Управление"
         title="Админ-панель"
         isOffline={isOffline}

@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { CheckCircle2, Clock, Inbox, RefreshCw } from 'lucide-react';
 import HwRequestsList from '../components/HwRequestsList';
-import StickyPageHeader from '../components/StickyPageHeader';
+import PageHeader from '../components/PageHeader';
 import { triggerHaptic } from '../lib/haptics';
 import '../styles/requests.css';
 
@@ -63,7 +63,7 @@ export default function RequestsPage({
 
   return (
     <div className="page-wrap">
-      <StickyPageHeader
+      <PageHeader
         eyebrow={eyebrowText}
         title="Запросы ДЗ"
         isOffline={isOffline}

@@ -30,7 +30,7 @@ import Avatar from '../components/Avatar';
 import BottomSheet from '../components/BottomSheet';
 import ImageCropModal from '../components/ImageCropModal';
 import IosSwitch from '../components/IosSwitch';
-import StickyPageHeader from '../components/StickyPageHeader';
+import PageHeader from '../components/PageHeader';
 import { triggerHaptic } from '../lib/haptics';
 import {
   AVATAR_COLORS,
@@ -664,7 +664,7 @@ export default function SettingsPage({
 
   return (
     <div className="page-wrap">
-      <StickyPageHeader
+      <PageHeader
         title="Настройки"
         isOffline={isOffline}
         isSyncing={isSyncing}
