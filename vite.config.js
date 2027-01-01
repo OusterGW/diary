@@ -11,16 +11,29 @@ export default defineConfig({
   base: './',
   plugins: [react()],
   build: {
+    target: ['es2020', 'safari14'],
     outDir: __dirname,
     emptyOutDir: false,
     assetsDir: 'assets',
     sourcemap: false,
     rollupOptions: {
       output: {
-        manualChunks: {
-          supabase: ['@supabase/supabase-js'],
-          react: ['react', 'react-dom'],
-          icons: ['lucide-react']
+        manualChunks(id) {
+          const norm = id.replace(/\\/g, '/');
+          if (
+            norm.includes('/node_modules/react/') ||
+            norm.includes('/node_modules/react-dom/') ||
+            norm.includes('/node_modules/scheduler/')
+          ) {
+            return 'react';
+          }
+          if (norm.includes('/node_modules/@supabase/')) {
+            return 'supabase';
+          }
+          if (norm.includes('/node_modules/lucide-react/')) {
+            return 'icons';
+          }
+          return undefined;
         }
       }
     }

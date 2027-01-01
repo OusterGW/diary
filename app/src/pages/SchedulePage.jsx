@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   BookOpen,
@@ -24,8 +24,8 @@ import {
 } from 'lucide-react';
 import '../styles/schedule.css';
 import BottomSheet from '../components/BottomSheet';
-import HwRequestsList from '../components/HwRequestsList';
-import ImageCropModal from '../components/ImageCropModal';
+const HwRequestsList = lazy(() => import('../components/HwRequestsList'));
+const ImageCropModal = lazy(() => import('../components/ImageCropModal'));
 import IosSwitch from '../components/IosSwitch';
 import PageHeader from '../components/PageHeader';
 import { triggerHaptic } from '../lib/haptics';
@@ -163,6 +163,11 @@ export default function SchedulePage({
   const detailLesson = useMemo(() => lessons.find(l => l.id === detailLessonId) || null, [lessons, detailLessonId]);
   const [animateEnter, setAnimateEnter] = useState(!initialLessonsAnimated);
   const [enterAnimKey, setEnterAnimKey] = useState(0);
+  const [requestsSheetEverOpened, setRequestsSheetEverOpened] = useState(() => Boolean(requestsSheetOpen));
+
+  useEffect(() => {
+    if (requestsSheetOpen) setRequestsSheetEverOpened(true);
+  }, [requestsSheetOpen]);
 
   // Lesson Editor state
   const [editorOpen, setEditorOpen] = useState(false);
@@ -2799,24 +2804,38 @@ export default function SchedulePage({
         onClose={onCloseRequestsSheet}
         title="Запросы ДЗ"
       >
-        <HwRequestsList
-          hwRequests={hwRequests}
-          members={members}
-          currentUser={currentUser}
-          isAdmin={isAdmin}
-          onReloadAll={onReloadAll}
-          onShowToast={onShowToast}
-        />
+        {requestsSheetEverOpened && (
+          <Suspense
+            fallback={
+              <div style={{ display: 'flex', justifyContent: 'center', padding: 24 }}>
+                <div className="spinner" />
+              </div>
+            }
+          >
+            <HwRequestsList
+              hwRequests={hwRequests}
+              members={members}
+              currentUser={currentUser}
+              isAdmin={isAdmin}
+              onReloadAll={onReloadAll}
+              onShowToast={onShowToast}
+            />
+          </Suspense>
+        )}
       </BottomSheet>
 
-      <ImageCropModal
-        open={Boolean(cropTarget)}
-        src={cropTarget?.src || ''}
-        aspect={null}
-        title="Обрезать фото"
-        onCancel={() => setCropTarget(null)}
-        onConfirm={handleConfirmHwCrop}
-      />
+      {Boolean(cropTarget) && (
+        <Suspense fallback={null}>
+          <ImageCropModal
+            open={true}
+            src={cropTarget?.src || ''}
+            aspect={null}
+            title="Обрезать фото"
+            onCancel={() => setCropTarget(null)}
+            onConfirm={handleConfirmHwCrop}
+          />
+        </Suspense>
+      )}
 
       {contextMenu && (() => {
         const l = contextMenu.lesson;

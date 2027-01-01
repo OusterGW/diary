@@ -33,8 +33,33 @@ const OnboardingOverlay = lazy(() => import('./components/OnboardingOverlay'));
 const VALID_TABS = new Set(['schedule', 'members', 'requests', 'admin', 'settings']);
 const LAST_UID_KEY = 'diary_last_uid_v2';
 
+let memCacheUid = null;
+let memCacheData = null;
+let memFlushTimer = 0;
+let cacheFlushBound = false;
+
 function getBootstrapCacheKey(userId) {
   return `diary_bootstrap_cache_v2_${userId}`;
+}
+
+function flushBootstrapCache() {
+  if (memFlushTimer) {
+    clearTimeout(memFlushTimer);
+    memFlushTimer = 0;
+  }
+  if (!memCacheUid || !memCacheData) return;
+  try {
+    localStorage.setItem(getBootstrapCacheKey(memCacheUid), JSON.stringify(memCacheData));
+  } catch (e) {}
+}
+
+function ensureCacheFlushListeners() {
+  if (cacheFlushBound || typeof document === 'undefined' || typeof window === 'undefined') return;
+  cacheFlushBound = true;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushBootstrapCache();
+  });
+  window.addEventListener('pagehide', flushBootstrapCache);
 }
 
 function readJsonStorage(key) {
@@ -49,23 +74,51 @@ function readJsonStorage(key) {
 
 function readBootstrapCache(userId) {
   if (!userId) return null;
-  return readJsonStorage(getBootstrapCacheKey(userId)) || readJsonStorage(`diary_bootstrap_cache_v1_${userId}`);
+  if (memCacheUid === userId && memCacheData) return memCacheData;
+  const data = readJsonStorage(getBootstrapCacheKey(userId)) || readJsonStorage(`diary_bootstrap_cache_v1_${userId}`);
+  if (data) {
+    memCacheUid = userId;
+    memCacheData = data;
+  }
+  return data;
 }
 
 function writeBootstrapCache(userId, patch) {
   if (!userId || !patch) return;
-  try {
-    const prev = readBootstrapCache(userId) || {};
-    localStorage.setItem(getBootstrapCacheKey(userId), JSON.stringify({ ...prev, ...patch }));
-  } catch (e) {}
+  if (memCacheUid && memCacheUid !== userId) {
+    flushBootstrapCache();
+  }
+  const prev = readBootstrapCache(userId) || {};
+  memCacheUid = userId;
+  memCacheData = { ...prev, ...patch };
+  ensureCacheFlushListeners();
+  if (memFlushTimer) clearTimeout(memFlushTimer);
+  memFlushTimer = setTimeout(flushBootstrapCache, 300);
 }
 
 function removeBootstrapCache(userId) {
   if (!userId) return;
+  if (memCacheUid === userId) {
+    if (memFlushTimer) {
+      clearTimeout(memFlushTimer);
+      memFlushTimer = 0;
+    }
+    memCacheUid = null;
+    memCacheData = null;
+  }
   try {
     localStorage.removeItem(getBootstrapCacheKey(userId));
     localStorage.removeItem(`diary_bootstrap_cache_v1_${userId}`);
   } catch (e) {}
+}
+
+function scheduleIdleTask(fn, timeoutMs = 1500) {
+  if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+    const id = window.requestIdleCallback(() => fn(), { timeout: timeoutMs });
+    return () => window.cancelIdleCallback?.(id);
+  }
+  const id = setTimeout(fn, 600);
+  return () => clearTimeout(id);
 }
 
 function readStoredAuthUser() {
@@ -223,6 +276,10 @@ export default function App() {
   profileRef.current = profile;
   const activeUserIdRef = useRef(boot?.user?.id || null);
   const bootstrappedUserIdRef = useRef(boot?.user?.id || null);
+  const membersLoadedRef = useRef(false);
+  const bugsLoadedRef = useRef(false);
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
 
   // Global UI overlays
   const [toastMsg, setToastMsg] = useState('');
@@ -358,10 +415,19 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
-  // Register Service Worker once
+  // Register Service Worker once after initial paint/idle
   useEffect(() => {
-    ensureServiceWorker();
+    return scheduleIdleTask(() => {
+      ensureServiceWorker();
+    }, 1800);
   }, []);
+
+  // Preload AuthPage in parallel with getSession for logged-out visitors
+  useEffect(() => {
+    if (!boot?.user?.id) {
+      import('./pages/AuthPage').catch(() => {});
+    }
+  }, [boot?.user?.id]);
 
   const realIsAdmin = profile?.role === 'admin' || profile?.role === 'super_admin';
   const isViewingAsUser = realIsAdmin && viewAsUser;
@@ -596,6 +662,7 @@ export default function App() {
   }, []);
 
   const loadMembersData = useCallback(async currentProf => {
+    membersLoadedRef.current = true;
     try {
       let { data, error } = await withTimeout(
         supabase.from('profiles').select(PUBLIC_PROFILE_COLS).order('created_at', { ascending: true }),
@@ -630,6 +697,7 @@ export default function App() {
   }, []);
 
   const loadBugsData = useCallback(async () => {
+    bugsLoadedRef.current = true;
     try {
       let { data, error } = await withTimeout(
         supabase
@@ -745,8 +813,11 @@ export default function App() {
   // Auth listener + background sync
   useEffect(() => {
     let active = true;
+    const idleCleanups = [];
 
     const resetSessionState = (prevUid, clearCache = true) => {
+      membersLoadedRef.current = false;
+      bugsLoadedRef.current = false;
       if (clearCache && prevUid) {
         removeBootstrapCache(prevUid);
         try {
@@ -807,39 +878,63 @@ export default function App() {
         bootstrappedUserIdRef.current = u.id;
         setUser(u);
 
-        const cached = readBootstrapCache(u.id);
-        if (cached) {
-          if (cached.profile) setProfile(cached.profile);
-          if (Array.isArray(cached.lessons)) {
-            setLessons(cached.lessons);
-            if (cached.lessons.length > 0) {
-              setScheduleLoaded(true);
-              if (!dayPickedExplicitRef.current) {
-                setSelectedDay(getSmartDefaultDay(cached.lessons, computeLessonTimes(bellConfigRef.current)));
+        const alreadyBootstrapped = boot?.user?.id === u.id;
+        let cached = alreadyBootstrapped ? boot?.cached || null : null;
+        if (!alreadyBootstrapped) {
+          cached = readBootstrapCache(u.id);
+          if (cached) {
+            if (cached.profile) setProfile(cached.profile);
+            if (Array.isArray(cached.lessons)) {
+              setLessons(cached.lessons);
+              if (cached.lessons.length > 0) {
+                setScheduleLoaded(true);
+                if (!dayPickedExplicitRef.current) {
+                  setSelectedDay(getSmartDefaultDay(cached.lessons, computeLessonTimes(bellConfigRef.current)));
+                }
               }
             }
+            if (Array.isArray(cached.announcements)) setAnnouncements(cached.announcements);
+            if (Array.isArray(cached.completedIds)) setCompletedIds(new Set(cached.completedIds));
+            if (Array.isArray(cached.hwRequests)) setHwRequests(cached.hwRequests);
+            if (Array.isArray(cached.members)) setMembers(cached.members);
+            if (Array.isArray(cached.bugs)) setBugs(cached.bugs);
+            if (cached.bugComments && typeof cached.bugComments === 'object') setBugComments(cached.bugComments);
+            setAuthReady(true);
           }
-          if (Array.isArray(cached.announcements)) setAnnouncements(cached.announcements);
-          if (Array.isArray(cached.completedIds)) setCompletedIds(new Set(cached.completedIds));
-          if (Array.isArray(cached.hwRequests)) setHwRequests(cached.hwRequests);
-          if (Array.isArray(cached.members)) setMembers(cached.members);
-          if (Array.isArray(cached.bugs)) setBugs(cached.bugs);
-          if (cached.bugComments && typeof cached.bugComments === 'object') setBugComments(cached.bugComments);
-          setAuthReady(true);
         }
 
         const [prof] = await Promise.all([loadMyProfile(u), loadScheduleData(u.id)]);
         if (!active) return;
-        if (!cached) setAuthReady(true);
+        if (!alreadyBootstrapped && !cached) setAuthReady(true);
 
-        loadMembersData(prof || cached?.profile || null);
-        loadBugsData();
-        recordAppVisit(u.id);
-        getPushStatus().then(st => {
-          if (st.supported && st.permission === 'granted' && st.subscribed) {
-            subscribeDeviceToPush(u.id).catch(() => {});
-          }
-        });
+        const resolvedProf = prof || cached?.profile || null;
+        const curTab = tabRef.current;
+
+        if (curTab === 'members' || curTab === 'admin') {
+          loadMembersData(resolvedProf);
+        } else {
+          idleCleanups.push(
+            scheduleIdleTask(() => {
+              if (active && !membersLoadedRef.current) loadMembersData(profileRef.current || resolvedProf);
+            }, 1500)
+          );
+        }
+
+        if (curTab === 'admin' || curTab === 'settings') {
+          loadBugsData();
+        } else {
+          idleCleanups.push(
+            scheduleIdleTask(() => {
+              if (active && !bugsLoadedRef.current) loadBugsData();
+            }, 1800)
+          );
+        }
+
+        idleCleanups.push(
+          scheduleIdleTask(() => {
+            if (active) recordAppVisit(u.id);
+          }, 2000)
+        );
       })
       .catch(() => {
         if (!active) return;
@@ -899,16 +994,18 @@ export default function App() {
 
     return () => {
       active = false;
+      idleCleanups.forEach(cancel => cancel());
       sub.subscription.unsubscribe();
     };
   }, [loadMyProfile, loadScheduleData, loadMembersData, loadBugsData]);
 
-  // Supabase Realtime subscriptions (lessons, announcements, requests, bells, members, bugs)
+  // Supabase Realtime subscriptions (deferred past initial render/API burst)
   useEffect(() => {
     if (!user?.id) return;
     let schedTimer = 0;
     let membersTimer = 0;
     let bugsTimer = 0;
+    let channel = null;
 
     const triggerSched = () => {
       if (document.visibilityState === 'hidden') return;
@@ -934,22 +1031,25 @@ export default function App() {
       }, 280);
     };
 
-    const channel = supabase
-      .channel(`diary-live-${user.id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'lessons' }, triggerSched)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'announcements' }, triggerSched)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'homework_requests' }, triggerSched)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'app_settings' }, triggerSched)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, triggerMembers)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'bug_reports' }, triggerBugs)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'bug_comments' }, triggerBugs)
-      .subscribe();
+    const cancelIdle = scheduleIdleTask(() => {
+      channel = supabase
+        .channel(`diary-live-${user.id}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'lessons' }, triggerSched)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'announcements' }, triggerSched)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'homework_requests' }, triggerSched)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'app_settings' }, triggerSched)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, triggerMembers)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'bug_reports' }, triggerBugs)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'bug_comments' }, triggerBugs)
+        .subscribe();
+    }, 1500);
 
     return () => {
+      cancelIdle();
       clearTimeout(schedTimer);
       clearTimeout(membersTimer);
       clearTimeout(bugsTimer);
-      supabase.removeChannel(channel);
+      if (channel) supabase.removeChannel(channel);
     };
   }, [user?.id, loadScheduleData, loadMembersData, loadBugsData]);
 
@@ -963,23 +1063,29 @@ export default function App() {
     } catch (e) {}
   }, [user?.id]);
 
-  // Sync push subscription status once when user session becomes active
+  // Sync push subscription status once when user session becomes active (deferred)
   useEffect(() => {
     if (!user?.id) {
       setPushState({ supported: true, permission: 'default', subscribed: false });
       return;
     }
     let active = true;
-    getPushStatus().then(st => {
-      if (!active) return;
-      setPushState(prev =>
-        prev.supported === st.supported && prev.permission === st.permission && prev.subscribed === st.subscribed
-          ? prev
-          : st
-      );
-    });
+    const cancelIdle = scheduleIdleTask(() => {
+      getPushStatus().then(st => {
+        if (!active) return;
+        setPushState(prev =>
+          prev.supported === st.supported && prev.permission === st.permission && prev.subscribed === st.subscribed
+            ? prev
+            : st
+        );
+        if (st.supported && st.permission === 'granted' && st.subscribed) {
+          subscribeDeviceToPush(user.id).catch(() => {});
+        }
+      });
+    }, 2000);
     return () => {
       active = false;
+      cancelIdle();
     };
   }, [user?.id]);
 
@@ -1032,6 +1138,17 @@ export default function App() {
       window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#/${effectiveTab}`);
     } catch (e) {}
   }, [user?.id, tab, effectiveTab]);
+
+  // Fetch non-schedule tab data immediately if user switches tabs before idle task runs
+  useEffect(() => {
+    if (!user?.id) return;
+    if ((effectiveTab === 'members' || effectiveTab === 'admin') && !membersLoadedRef.current) {
+      loadMembersData(profileRef.current);
+    }
+    if ((effectiveTab === 'admin' || effectiveTab === 'settings') && !bugsLoadedRef.current) {
+      loadBugsData();
+    }
+  }, [user?.id, effectiveTab, loadMembersData, loadBugsData]);
 
   const tabs = useMemo(() => {
     const list = [

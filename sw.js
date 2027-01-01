@@ -1,5 +1,5 @@
-// Diary Service Worker v10 (React/Vite Assets + Push + Offline Cache)
-const SHELL_CACHE = 'diary-shell-v10';
+// Diary Service Worker v11 (React/Vite Assets + Push + SWR Offline Cache)
+const SHELL_CACHE = 'diary-shell-v11';
 const ASSETS_CACHE = 'diary-assets-v1';
 const MEDIA_CACHE = 'diary-media-v3';
 const MAX_ASSET_CACHE_ENTRIES = 60;
@@ -98,26 +98,41 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // index.html и остальные ресурсы: Network-First с fallback в кеш
+  // index.html и остальные ресурсы: Stale-While-Revalidate для мгновенного запуска
   event.respondWith((async () => {
     const cache = await caches.open(SHELL_CACHE);
-    try {
-      const res = await fetch(req);
-      if (res && res.ok) {
-        cache.put(req, res.clone()).catch(() => {});
-      }
-      return res;
-    } catch (e) {
-      const exact = await cache.match(req);
-      if (exact) return exact;
-      const noQuery = await cache.match(req, { ignoreSearch: true });
-      if (noQuery) return noQuery;
-      if (req.mode === 'navigate') {
-        const shell = await cache.match('./index.html', { ignoreSearch: true });
-        if (shell) return shell;
-      }
-      return new Response('Offline', { status: 503, statusText: 'Offline' });
+    const isNav = req.mode === 'navigate';
+    let cached = null;
+    if (isNav) {
+      cached =
+        (await cache.match('./index.html', { ignoreSearch: true })) ||
+        (await cache.match(req)) ||
+        (await cache.match(req, { ignoreSearch: true }));
+    } else {
+      cached =
+        (await cache.match(req)) ||
+        (await cache.match(req, { ignoreSearch: true }));
     }
+
+    const networkPromise = fetch(new Request(req, { cache: 'no-cache' }))
+      .then(res => {
+        if (res && res.ok) {
+          const cacheKey = isNav ? './index.html' : req;
+          cache.put(cacheKey, res.clone()).catch(() => {});
+        }
+        return res;
+      })
+      .catch(() => null);
+
+    if (cached) {
+      event.waitUntil(networkPromise);
+      return cached;
+    }
+
+    const res = await networkPromise;
+    if (res) return res;
+
+    return new Response('Offline', { status: 503, statusText: 'Offline' });
   })());
 });
 
