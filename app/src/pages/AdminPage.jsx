@@ -1587,67 +1587,81 @@ export default function AdminPage({
                 />
               </div>
 
-              {(broadcastTitle.trim() || broadcastDesc.trim()) && (
-                <div className="admin-broadcast-preview" aria-label="Предпросмотр уведомления">
-                  <img src="./icon.png" alt="" className="admin-broadcast-preview-icon" />
-                  <div className="admin-broadcast-preview-content">
-                    <div className="admin-broadcast-preview-top">
-                      <span>Diary</span>
-                      <span>сейчас</span>
-                    </div>
-                    <div className="admin-broadcast-preview-title">
-                      {broadcastTitle.trim() || 'Заголовок уведомления'}
-                    </div>
-                    <div className="admin-broadcast-preview-body">
-                      {broadcastDesc.trim() || 'Текст описания...'}
+              <div
+                className={`admin-collapse ${broadcastTitle.trim() || broadcastDesc.trim() ? 'is-open' : ''}`}
+                aria-hidden={!(broadcastTitle.trim() || broadcastDesc.trim())}
+              >
+                <div className="admin-collapse-inner">
+                  <div className="admin-broadcast-preview" aria-label="Предпросмотр уведомления">
+                    <img src="./icon.png" alt="" className="admin-broadcast-preview-icon" />
+                    <div className="admin-broadcast-preview-content">
+                      <div className="admin-broadcast-preview-top">
+                        <span>Diary</span>
+                        <span>сейчас</span>
+                      </div>
+                      <div className="admin-broadcast-preview-title">
+                        {broadcastTitle.trim() || 'Заголовок уведомления'}
+                      </div>
+                      <div className="admin-broadcast-preview-body">
+                        {broadcastDesc.trim() || 'Текст описания...'}
+                      </div>
                     </div>
                   </div>
                 </div>
-              )}
+              </div>
 
-              {broadcastMode === 'schedule' && (
-                <div className="stack" style={{ gap: 8 }}>
-                  <div className="admin-schedule-presets">
-                    <button
-                      type="button"
-                      className="admin-schedule-preset-btn"
-                      onClick={() => setBroadcastScheduledAt(getDefaultScheduledTimeInput())}
-                      disabled={broadcastSending}
-                    >
-                      +1 час
-                    </button>
-                    <button
-                      type="button"
-                      className="admin-schedule-preset-btn"
-                      onClick={() => setBroadcastScheduledAt(getTomorrowAtTimeInput(9, 0))}
-                      disabled={broadcastSending}
-                    >
-                      Завтра 09:00
-                    </button>
-                    <button
-                      type="button"
-                      className="admin-schedule-preset-btn"
-                      onClick={() => setBroadcastScheduledAt(getTomorrowAtTimeInput(18, 0))}
-                      disabled={broadcastSending}
-                    >
-                      Завтра 18:00
-                    </button>
-                  </div>
+              <div
+                className={`admin-collapse ${broadcastMode === 'schedule' ? 'is-open' : ''}`}
+                aria-hidden={broadcastMode !== 'schedule'}
+              >
+                <div className="admin-collapse-inner">
+                  <div className="stack" style={{ gap: 8 }}>
+                    <div className="admin-schedule-presets">
+                      <button
+                        type="button"
+                        className="admin-schedule-preset-btn"
+                        onClick={() => setBroadcastScheduledAt(getDefaultScheduledTimeInput())}
+                        disabled={broadcastSending}
+                        tabIndex={broadcastMode === 'schedule' ? undefined : -1}
+                      >
+                        +1 час
+                      </button>
+                      <button
+                        type="button"
+                        className="admin-schedule-preset-btn"
+                        onClick={() => setBroadcastScheduledAt(getTomorrowAtTimeInput(9, 0))}
+                        disabled={broadcastSending}
+                        tabIndex={broadcastMode === 'schedule' ? undefined : -1}
+                      >
+                        Завтра 09:00
+                      </button>
+                      <button
+                        type="button"
+                        className="admin-schedule-preset-btn"
+                        onClick={() => setBroadcastScheduledAt(getTomorrowAtTimeInput(18, 0))}
+                        disabled={broadcastSending}
+                        tabIndex={broadcastMode === 'schedule' ? undefined : -1}
+                      >
+                        Завтра 18:00
+                      </button>
+                    </div>
 
-                  <div className="field">
-                    <label htmlFor="admin-broadcast-schedule-at">Дата и время отправки</label>
-                    <input
-                      id="admin-broadcast-schedule-at"
-                      className="input"
-                      type="datetime-local"
-                      min={formatLocalDateTimeInput(new Date())}
-                      value={broadcastScheduledAt}
-                      onChange={e => setBroadcastScheduledAt(e.target.value)}
-                      disabled={broadcastSending}
-                    />
+                    <div className="field">
+                      <label htmlFor="admin-broadcast-schedule-at">Дата и время отправки</label>
+                      <input
+                        id="admin-broadcast-schedule-at"
+                        className="input"
+                        type="datetime-local"
+                        min={formatLocalDateTimeInput(new Date())}
+                        value={broadcastScheduledAt}
+                        onChange={e => setBroadcastScheduledAt(e.target.value)}
+                        disabled={broadcastSending}
+                        tabIndex={broadcastMode === 'schedule' ? undefined : -1}
+                      />
+                    </div>
                   </div>
                 </div>
-              )}
+              </div>
 
               <div className="admin-broadcast-toggle-row">
                 <div style={{ minWidth: 0 }}>

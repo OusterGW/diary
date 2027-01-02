@@ -1173,6 +1173,45 @@
   border-radius: var(--radius-card);
   box-shadow: var(--card-shadow);
   padding: 14px;
+  animation: adminCardExpand 0.28s var(--ease-ios) both;
+}
+
+.admin-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(-6px);
+  margin-top: -12px;
+  pointer-events: none;
+  transition:
+    grid-template-rows 0.32s var(--ease-ios),
+    opacity 0.24s ease,
+    transform 0.32s var(--ease-ios),
+    margin-top 0.32s var(--ease-ios);
+}
+
+.admin-collapse.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translateY(0);
+  margin-top: 0;
+  pointer-events: auto;
+}
+
+.admin-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+@keyframes adminCardExpand {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .admin-scheduled-head {

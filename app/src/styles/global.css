@@ -2544,39 +2544,67 @@ input[type="time"].input {
   display: none !important;
 }
 
-/* Pull-to-Refresh Indicator */
+/* Pull-to-Refresh Indicator (iOS Safari style) */
 .ptr-wrap {
+  position: relative;
   min-height: 100dvh;
 }
 
-.ptr-indicator {
+.ptr-ios-stage {
   position: fixed;
-  top: calc(8px + var(--safe-top));
-  left: 50%;
+  top: var(--safe-top);
+  left: 0;
+  right: 0;
   z-index: 65;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: var(--glass-bg-strong);
-  backdrop-filter: saturate(190%) blur(20px);
-  -webkit-backdrop-filter: saturate(190%) blur(20px);
-  border: 0.5px solid var(--glass-border);
-  box-shadow: var(--glass-shadow);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--accent);
   pointer-events: none;
+  overflow: hidden;
   opacity: 0;
-  transition: opacity 0.2s ease, transform 0.22s var(--ease-ios);
 }
 
-.ptr-indicator.is-visible {
-  transition: opacity 0.12s ease;
+.ptr-ios-stage.is-visible {
+  opacity: 1;
 }
 
-.ptr-indicator.is-refreshing {
-  transition: opacity 0.2s ease, transform 0.26s var(--ease-ios);
+.ptr-ios-spinner {
+  position: relative;
+  width: 28px;
+  height: 28px;
+}
+
+.ptr-ios-spoke {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 3px;
+  height: 8px;
+  margin-top: -4px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text) 48%, transparent);
+  transform: rotate(calc(var(--spoke-idx) * 45deg)) translateY(-9px);
+  transform-origin: center center;
+}
+
+.ptr-ios-spinner.is-spinning .ptr-ios-spoke {
+  animation: ptrIosSpokeFade 0.8s linear infinite;
+  animation-delay: calc((var(--spoke-idx) - 8) * 0.1s);
+}
+
+@keyframes ptrIosSpokeFade {
+  0% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0.18;
+  }
+}
+
+.ptr-content {
+  min-height: 100dvh;
+  will-change: auto;
 }
 
 /* Offline Banner */
