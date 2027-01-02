@@ -3,7 +3,7 @@ create table if not exists public.ai_hw_solutions (
   lesson_id bigint primary key references public.lessons(id) on delete cascade,
   content_hash text not null,
   solution text not null,
-  model text not null default 'gemini-2.5-flash',
+  model text not null default 'gemini-3.5-flash-lite',
   created_by uuid references public.profiles(id) on delete set null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()

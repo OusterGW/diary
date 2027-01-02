@@ -110,10 +110,13 @@ function buildGeminiEndpoint(model: string, useVertex: boolean): string {
 
 function extractGeminiText(payload: Record<string, unknown>): string {
   const candidates = Array.isArray(payload?.candidates) ? payload.candidates : [];
-  const first = candidates[0] as { content?: { parts?: Array<{ text?: string }> } } | undefined;
+  const first = candidates[0] as
+    | { content?: { parts?: Array<{ text?: string; thought?: boolean }> } }
+    | undefined;
   const parts = Array.isArray(first?.content?.parts) ? first.content.parts : [];
   return parts
-    .map(p => (typeof p?.text === 'string' ? p.text : ''))
+    .filter(p => !p?.thought && typeof p?.text === 'string')
+    .map(p => p.text as string)
     .join('')
     .trim();
 }
@@ -131,7 +134,7 @@ Deno.serve(async req => {
     const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY') || '';
     const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
     const geminiApiKey = (Deno.env.get('GEMINI_API_KEY') || '').trim();
-    const geminiModel = (Deno.env.get('GEMINI_MODEL') || 'gemini-2.5-flash').trim() || 'gemini-2.5-flash';
+    const geminiModel = (Deno.env.get('GEMINI_MODEL') || 'gemini-3.5-flash-lite').trim() || 'gemini-3.5-flash-lite';
     const useVertex = (Deno.env.get('GEMINI_USE_VERTEX') || '').trim() === '1';
 
     if (!supabaseUrl || !serviceRoleKey) {
@@ -287,7 +290,7 @@ Deno.serve(async req => {
           ],
           generationConfig: {
             temperature: 0.2,
-            maxOutputTokens: 2048
+            maxOutputTokens: 4096
           }
         }),
         signal: AbortSignal.timeout(45000)
