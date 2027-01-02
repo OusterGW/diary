@@ -186,6 +186,16 @@
   word-break: break-word;
 }
 
+.teacher-name-given {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.teacher-name-surname {
+  color: var(--muted);
+  font-weight: 500;
+}
+
 .teacher-card-meta {
   display: flex;
   align-items: center;

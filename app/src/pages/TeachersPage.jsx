@@ -80,11 +80,49 @@ const SCHOOL_16_TEACHERS = [
   { full_name: 'Шорникова Анна Николаевна', subject: 'Экономика', bio: 'Стаж 2 года' }
 ];
 
+const PATRONYMIC_RE = /(?:овна|евна|ична|инична|ович|евич)$/i;
+
+function splitTeacherName(fullName) {
+  const parts = String(fullName || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 3) {
+    return { given: parts.slice(1).join(' '), surname: parts[0] };
+  }
+  if (parts.length === 2) {
+    if (PATRONYMIC_RE.test(parts[1])) {
+      return { given: parts.join(' '), surname: '' };
+    }
+    return { given: parts[1], surname: parts[0] };
+  }
+  return { given: parts[0] || '', surname: '' };
+}
+
+function formatTeacherNameText(fullName) {
+  const { given, surname } = splitTeacherName(fullName);
+  return surname ? `${given} ${surname}` : given;
+}
+
+function TeacherName({ fullName }) {
+  const { given, surname } = splitTeacherName(fullName);
+  if (!surname) return <>{given}</>;
+  return (
+    <>
+      <span className="teacher-name-given">{given}</span>{' '}
+      <span className="teacher-name-surname">{surname}</span>
+    </>
+  );
+}
+
 function getTeacherInitials(name) {
-  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
-  if (!parts.length) return 'У';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0] || ''}${parts[1][0] || ''}`.toUpperCase();
+  const { given, surname } = splitTeacherName(name);
+  const gParts = given.split(/\s+/).filter(Boolean);
+  if (gParts.length >= 2) {
+    return `${gParts[0][0] || ''}${gParts[1][0] || ''}`.toUpperCase();
+  }
+  if (gParts.length === 1 && surname) {
+    return `${gParts[0][0] || ''}${surname[0] || ''}`.toUpperCase();
+  }
+  if (gParts.length === 1) return gParts[0].slice(0, 2).toUpperCase();
+  return 'У';
 }
 
 function pluralReviews(n) {
@@ -222,7 +260,7 @@ export default function TeachersPage({
     const q = query.trim().toLowerCase();
     const list = q
       ? enrichedTeachers.filter(t => {
-          const hay = `${t.full_name || ''} ${t.subject || ''} ${t.room || ''}`.toLowerCase();
+          const hay = `${t.full_name || ''} ${formatTeacherNameText(t.full_name)} ${t.subject || ''} ${t.room || ''}`.toLowerCase();
           return hay.includes(q);
         })
       : [...enrichedTeachers];
@@ -235,7 +273,7 @@ export default function TeachersPage({
         if (b.reviewCount !== a.reviewCount) return b.reviewCount - a.reviewCount;
         if (b.avgRating !== a.avgRating) return b.avgRating - a.avgRating;
       }
-      return String(a.full_name || '').localeCompare(String(b.full_name || ''), 'ru');
+      return formatTeacherNameText(a.full_name).localeCompare(formatTeacherNameText(b.full_name), 'ru');
     });
 
     return list;
@@ -583,7 +621,7 @@ export default function TeachersPage({
                         {getTeacherInitials(t.full_name)}
                       </div>
                       <div className="teacher-card-main">
-                        <div className="teacher-card-name">{t.full_name}</div>
+                        <div className="teacher-card-name"><TeacherName fullName={t.full_name} /></div>
                         <div className="teacher-card-meta">
                           <span className="badge blue">{t.subject}</span>
                           {t.room && (
@@ -634,7 +672,7 @@ export default function TeachersPage({
         open={Boolean(detailTeacher)}
         onClose={() => setDetailTeacherId(null)}
         expandable
-        title={detailTeacher?.full_name || 'Преподаватель'}
+        title={detailTeacher ? formatTeacherNameText(detailTeacher.full_name) : 'Преподаватель'}
         rightExtra={
           detailTeacher && isAdmin ? (
             <button type="button" className="sheet-save-btn" onClick={() => openTeacherEditor(detailTeacher)}>
@@ -655,7 +693,7 @@ export default function TeachersPage({
                 </div>
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--text)', lineHeight: 1.25 }}>
-                    {detailTeacher.full_name}
+                    <TeacherName fullName={detailTeacher.full_name} />
                   </div>
                   <div className="teacher-card-meta" style={{ marginTop: 6 }}>
                     <span className="badge blue">{detailTeacher.subject}</span>
@@ -811,7 +849,7 @@ export default function TeachersPage({
         <div className="stack">
           {reviewTargetTeacher && (
             <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--muted)' }}>
-              {reviewTargetTeacher.full_name} · {reviewTargetTeacher.subject}
+              {formatTeacherNameText(reviewTargetTeacher.full_name)} · {reviewTargetTeacher.subject}
             </div>
           )}
 
@@ -1041,7 +1079,7 @@ export default function TeachersPage({
         <div className="stack">
           <div style={{ fontSize: 14.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
             {confirmDelete?.type === 'teacher'
-              ? `Карточка «${confirmDelete?.item?.full_name || ''}» и все её отзывы будут удалены.`
+              ? `Карточка «${formatTeacherNameText(confirmDelete?.item?.full_name)}» и все её отзывы будут удалены.`
               : 'Этот отзыв будет удалён без возможности восстановления.'}
           </div>
           <div className="row" style={{ gap: 10 }}>
