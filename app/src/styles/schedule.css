@@ -677,9 +677,216 @@
   gap: 8px;
 }
 
-.sched-ai-btn {
+.sched-ai-btn,
+.sched-ai-ask-btn {
   width: 100%;
   justify-content: center;
+}
+
+/* Ask AI Q&A Sheet */
+.ai-ask-root {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ai-ask-context {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--bg);
+  border: 0.5px solid var(--hairline);
+}
+
+.ai-ask-context-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent);
+  margin-bottom: 3px;
+}
+
+.ai-ask-context-sub {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.ai-ask-ban-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--red-soft);
+  color: var(--red);
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+
+.ai-ask-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 46dvh;
+  overflow-y: auto;
+  padding-right: 2px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ai-ask-empty {
+  padding: 14px 4px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ai-ask-empty-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.ai-ask-empty-sub {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.ai-ask-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ai-ask-chip {
+  padding: 7px 12px;
+  border-radius: 12px;
+  border: 0.5px solid var(--hairline);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.ai-ask-chip:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.ai-ask-chip:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ai-ask-msg {
+  border-radius: 16px;
+  font-size: 14.5px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.ai-ask-msg.is-user {
+  align-self: flex-end;
+  max-width: 85%;
+  padding: 9px 13px;
+  background: var(--accent);
+  color: #fff;
+  border-bottom-right-radius: 6px;
+  white-space: pre-wrap;
+}
+
+.ai-ask-msg.is-model {
+  align-self: stretch;
+  padding: 11px 13px;
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg));
+  border: 0.5px solid color-mix(in srgb, var(--accent) 22%, var(--hairline));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ai-ask-msg.is-loading {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.ai-ask-msg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ai-ask-msg-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--accent);
+}
+
+.ai-ask-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.ai-ask-input {
+  flex: 1;
+  min-height: 44px;
+  max-height: 120px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 0.5px solid var(--hairline);
+  background: var(--bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14.5px;
+  line-height: 1.4;
+  resize: none;
+  outline: none;
+}
+
+.ai-ask-input:focus {
+  border-color: var(--accent);
+}
+
+.ai-ask-input:disabled {
+  opacity: 0.6;
+}
+
+.ai-ask-send-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  border: none;
+  background: var(--accent);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: opacity 0.15s ease, transform 0.12s ease;
+}
+
+.ai-ask-send-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.ai-ask-send-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .sched-ai-box {
@@ -800,7 +1007,8 @@
   :root:not([data-theme='light']) .sched-hw-box {
     background: rgba(255, 255, 255, 0.045);
   }
-  :root:not([data-theme='light']) .sched-ai-box {
+  :root:not([data-theme='light']) .sched-ai-box,
+  :root:not([data-theme='light']) .ai-ask-msg.is-model {
     background: color-mix(in srgb, var(--accent) 10%, var(--surface-solid));
   }
 }
@@ -821,6 +1029,7 @@
   background: rgba(255, 255, 255, 0.045);
 }
 
-:root[data-theme='dark'] .sched-ai-box {
+:root[data-theme='dark'] .sched-ai-box,
+:root[data-theme='dark'] .ai-ask-msg.is-model {
   background: color-mix(in srgb, var(--accent) 10%, var(--surface-solid));
 }

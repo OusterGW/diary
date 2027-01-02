@@ -1,6 +1,7 @@
 import { supabase } from '../lib/supabase';
 
 const memoryCache = new Map();
+const AI_BLOCKED_STORAGE_KEY = 'diary_ai_blocked_until';
 
 export function buildLessonAiKey(lesson) {
   if (!lesson?.id) return '';
@@ -18,15 +19,70 @@ export function getMemoryAiSolution(lesson) {
   return memoryCache.get(key) || null;
 }
 
-async function extractInvokeErrorMessage(error) {
+export function getLocalBlockedUntilMs() {
+  try {
+    const raw = localStorage.getItem(AI_BLOCKED_STORAGE_KEY);
+    if (!raw) return 0;
+    const ms = Number(raw);
+    if (!Number.isFinite(ms) || ms <= Date.now()) {
+      localStorage.removeItem(AI_BLOCKED_STORAGE_KEY);
+      return 0;
+    }
+    return ms;
+  } catch (e) {
+    return 0;
+  }
+}
+
+export function saveLocalBlockedUntil(blockedUntilIso) {
+  try {
+    if (!blockedUntilIso) {
+      localStorage.removeItem(AI_BLOCKED_STORAGE_KEY);
+      return 0;
+    }
+    const ms = new Date(blockedUntilIso).getTime();
+    if (!Number.isFinite(ms) || ms <= Date.now()) {
+      localStorage.removeItem(AI_BLOCKED_STORAGE_KEY);
+      return 0;
+    }
+    localStorage.setItem(AI_BLOCKED_STORAGE_KEY, String(ms));
+    return ms;
+  } catch (e) {
+    return 0;
+  }
+}
+
+async function getAccessSession() {
+  let {
+    data: { session }
+  } = await supabase.auth.getSession();
+  if (!session?.access_token) {
+    const refreshed = await supabase.auth.refreshSession();
+    session = refreshed?.data?.session || null;
+  }
+  if (!session?.access_token) {
+    throw new Error('Войдите в аккаунт, чтобы использовать ИИ');
+  }
+  return session;
+}
+
+async function extractInvokeError(error, fallbackMsg = 'Не удалось выполнить запрос к ИИ') {
   try {
     const ctx = error?.context;
     if (ctx && typeof ctx.json === 'function') {
       const payload = await ctx.json();
-      if (payload?.error) return String(payload.error);
+      if (payload && typeof payload === 'object') {
+        return {
+          message: String(payload.error || fallbackMsg),
+          details: payload
+        };
+      }
     }
   } catch (e) {}
-  return String(error?.message || 'Не удалось решить задание');
+  return {
+    message: String(error?.message || fallbackMsg),
+    details: null
+  };
 }
 
 export async function solveLessonHomework(lesson, { force = false } = {}) {
@@ -40,24 +96,17 @@ export async function solveLessonHomework(lesson, { force = false } = {}) {
     if (cached) return cached;
   }
 
-  let {
-    data: { session }
-  } = await supabase.auth.getSession();
-  if (!session?.access_token) {
-    const refreshed = await supabase.auth.refreshSession();
-    session = refreshed?.data?.session || null;
-  }
-  if (!session?.access_token) {
-    throw new Error('Войдите в аккаунт, чтобы использовать ИИ');
-  }
+  await getAccessSession();
 
   const { data, error } = await supabase.functions.invoke('solve-hw', {
-    body: { lessonId: lesson.id, force }
+    body: { action: 'solve', lessonId: lesson.id, force }
   });
 
   if (error) {
-    const msg = await extractInvokeErrorMessage(error);
-    throw new Error(msg);
+    const parsed = await extractInvokeError(error, 'Не удалось решить задание');
+    const err = new Error(parsed.message);
+    err.details = parsed.details;
+    throw err;
   }
 
   if (!data?.solution) {
@@ -71,4 +120,58 @@ export async function solveLessonHomework(lesson, { force = false } = {}) {
   };
   memoryCache.set(key, result);
   return result;
+}
+
+export async function getAiAskStatus() {
+  await getAccessSession();
+  const { data, error } = await supabase.functions.invoke('solve-hw', {
+    body: { action: 'status' }
+  });
+  if (error) {
+    const parsed = await extractInvokeError(error, 'Не удалось проверить статус');
+    const err = new Error(parsed.message);
+    err.details = parsed.details;
+    throw err;
+  }
+  const blockedUntilMs = saveLocalBlockedUntil(data?.blockedUntil || null);
+  return {
+    strikes: Number(data?.strikes || 0),
+    blockedUntil: data?.blockedUntil || null,
+    blockedUntilMs,
+    remainingSec: Number(data?.remainingSec || 0)
+  };
+}
+
+export async function askAiQuestion({ question, lessonId = null, history = [] }) {
+  const q = String(question || '').trim();
+  if (!q) {
+    throw new Error('Введите вопрос');
+  }
+
+  await getAccessSession();
+
+  const { data, error } = await supabase.functions.invoke('solve-hw', {
+    body: {
+      action: 'ask',
+      question: q,
+      lessonId: lessonId || null,
+      history
+    }
+  });
+
+  if (error) {
+    const parsed = await extractInvokeError(error, 'Не удалось получить ответ от ИИ');
+    if (parsed.details?.blockedUntil) {
+      saveLocalBlockedUntil(parsed.details.blockedUntil);
+    }
+    const err = new Error(parsed.message);
+    err.details = parsed.details;
+    throw err;
+  }
+
+  if (!data?.answer) {
+    throw new Error(data?.error || 'ИИ вернул пустой ответ');
+  }
+
+  return String(data.answer);
 }

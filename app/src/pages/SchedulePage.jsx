@@ -14,6 +14,7 @@ import {
   GripVertical,
   ImagePlus,
   Megaphone,
+  MessageCircle,
   Paperclip,
   Plus,
   RefreshCw,
@@ -28,6 +29,7 @@ import BottomSheet from '../components/BottomSheet';
 const HwRequestsList = lazy(() => import('../components/HwRequestsList'));
 const ImageCropModal = lazy(() => import('../components/ImageCropModal'));
 const AiSolutionContent = lazy(() => import('../components/AiSolutionContent'));
+const AiAskSheet = lazy(() => import('../components/AiAskSheet'));
 import IosSwitch from '../components/IosSwitch';
 import PageHeader from '../components/PageHeader';
 import { triggerHaptic } from '../lib/haptics';
@@ -165,6 +167,7 @@ export default function SchedulePage({
   const [detailLessonId, setDetailLessonId] = useState(null);
   const detailLesson = useMemo(() => lessons.find(l => l.id === detailLessonId) || null, [lessons, detailLessonId]);
   const [aiState, setAiState] = useState({ lessonKey: '', loading: false, solution: '', cached: false, error: '' });
+  const [aiAskState, setAiAskState] = useState({ open: false, lesson: null });
   const detailAiKeyRef = useRef('');
   const [animateEnter, setAnimateEnter] = useState(!initialLessonsAnimated);
   const [enterAnimKey, setEnterAnimKey] = useState(0);
@@ -2158,6 +2161,21 @@ export default function SchedulePage({
         <button
           type="button"
           className="icon-pill-btn"
+          onClick={() => {
+            triggerHaptic('light');
+            setAiAskState({ open: true, lesson: null });
+          }}
+          aria-label="Спросить ИИ"
+          title="Спросить ИИ"
+        >
+          <Sparkles size={15} />
+          <span>ИИ</span>
+        </button>
+      )}
+      {!editMode && (
+        <button
+          type="button"
+          className="icon-pill-btn"
           onClick={shareDayHomework}
           aria-label="Поделиться ДЗ на день"
           title="Поделиться ДЗ на день"
@@ -2382,12 +2400,10 @@ export default function SchedulePage({
             )}
 
             {(() => {
+              if (detailLesson.is_cancelled || isWindowLesson(detailLesson)) return null;
               const canSolveAi =
-                !detailLesson.is_cancelled &&
-                !isWindowLesson(detailLesson) &&
-                (Boolean(detailLesson.homework?.trim()) ||
-                  (Array.isArray(detailLesson.photo_urls) && detailLesson.photo_urls.length > 0));
-              if (!canSolveAi) return null;
+                Boolean(detailLesson.homework?.trim()) ||
+                (Array.isArray(detailLesson.photo_urls) && detailLesson.photo_urls.length > 0);
               const currentKey = buildLessonAiKey(detailLesson);
               const isSameLesson = aiState.lessonKey === currentKey;
               const isLoading = isSameLesson && aiState.loading;
@@ -2396,7 +2412,7 @@ export default function SchedulePage({
 
               return (
                 <div className="sched-ai-wrap">
-                  {(!solution || isLoading) && !solution && (
+                  {canSolveAi && (!solution || isLoading) && !solution && (
                     <button
                       type="button"
                       className="btn accent-soft sm sched-ai-btn"
@@ -2417,9 +2433,9 @@ export default function SchedulePage({
                     </button>
                   )}
 
-                  {errorText && <div className="sched-ai-error">{errorText}</div>}
+                  {canSolveAi && errorText && <div className="sched-ai-error">{errorText}</div>}
 
-                  {solution && (
+                  {canSolveAi && solution && (
                     <div className="sched-ai-box">
                       <div className="sched-ai-head">
                         <div className="sched-ai-title">
@@ -2458,6 +2474,18 @@ export default function SchedulePage({
                       </div>
                     </div>
                   )}
+
+                  <button
+                    type="button"
+                    className="btn soft sm sched-ai-ask-btn"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setAiAskState({ open: true, lesson: detailLesson });
+                    }}
+                  >
+                    <MessageCircle size={15} />
+                    <span>Задать вопрос ИИ</span>
+                  </button>
                 </div>
               );
             })()}
@@ -3082,6 +3110,23 @@ export default function SchedulePage({
           document.body
         );
       })()}
+
+      <Suspense fallback={null}>
+        <AiAskSheet
+          open={aiAskState.open}
+          onClose={() => setAiAskState(prev => ({ ...prev, open: false }))}
+          lesson={aiAskState.lesson}
+          cachedSolution={
+            aiAskState.lesson
+              ? (aiState.lessonKey === buildLessonAiKey(aiAskState.lesson) && aiState.solution) ||
+                getMemoryAiSolution(aiAskState.lesson)?.solution ||
+                ''
+              : ''
+          }
+          isOffline={isOffline}
+          onShowToast={onShowToast}
+        />
+      </Suspense>
     </div>
   );
 }
