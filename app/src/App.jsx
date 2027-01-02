@@ -21,6 +21,12 @@ import {
 import SchedulePage from './pages/SchedulePage';
 import { logAppActivity, recordAppVisit } from './services/analytics';
 import { ensureServiceWorker, getPushStatus, subscribeDeviceToPush, subscribeSwNavigate } from './services/push';
+import {
+  DEFAULT_REMIND_TIME,
+  loadEveningReminder,
+  readLocalEveningReminder,
+  saveEveningReminder
+} from './services/eveningReminder';
 
 const AdminPage = lazy(() => import('./pages/AdminPage'));
 const AuthPage = lazy(() => import('./pages/AuthPage'));
@@ -29,6 +35,7 @@ const RequestsPage = lazy(() => import('./pages/RequestsPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const Lightbox = lazy(() => import('./components/Lightbox'));
 const OnboardingOverlay = lazy(() => import('./components/OnboardingOverlay'));
+const EveningReminderPromptSheet = lazy(() => import('./components/EveningReminderPromptSheet'));
 
 const VALID_TABS = new Set(['schedule', 'members', 'requests', 'admin', 'settings']);
 const LAST_UID_KEY = 'diary_last_uid_v2';
@@ -289,6 +296,19 @@ export default function App() {
   const [recoveryPass, setRecoveryPass] = useState('');
   const [recoverySaving, setRecoverySaving] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [reminderPromptOpen, setReminderPromptOpen] = useState(false);
+  const [eveningReminder, setEveningReminder] = useState(() => {
+    const local = readLocalEveningReminder(boot?.user?.id);
+    if (local) return { ...local, loaded: false };
+    return {
+      loaded: false,
+      configured: false,
+      enabled: false,
+      remindTime: DEFAULT_REMIND_TIME,
+      timezone: '',
+      utcOffsetMin: 0
+    };
+  });
   const [dockHidden, setDockHidden] = useState(false);
   const [pushState, setPushState] = useState({ supported: true, permission: 'default', subscribed: false });
   const [viewAsUser, setViewAsUser] = useState(() => {
@@ -843,6 +863,15 @@ export default function App() {
       setBugComments({});
       setRequestsSheetOpen(false);
       setOnboardingOpen(false);
+      setReminderPromptOpen(false);
+      setEveningReminder({
+        loaded: false,
+        configured: false,
+        enabled: false,
+        remindTime: DEFAULT_REMIND_TIME,
+        timezone: '',
+        utcOffsetMin: 0
+      });
       setLightboxState({ images: [], index: 0 });
       setRecoveryOpen(false);
     };
@@ -1063,6 +1092,43 @@ export default function App() {
       }
     } catch (e) {}
   }, [user?.id]);
+
+  // Load evening homework reminder settings for signed-in user
+  useEffect(() => {
+    if (!user?.id) return undefined;
+    let active = true;
+    loadEveningReminder(user.id).then(cfg => {
+      if (!active) return;
+      setEveningReminder(cfg);
+    });
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
+
+  // Ask existing users who have never configured evening reminders once
+  useEffect(() => {
+    if (!user?.id || !eveningReminder.loaded || eveningReminder.configured || onboardingOpen || recoveryOpen) {
+      return undefined;
+    }
+    let onboardingDone = false;
+    try {
+      onboardingDone = localStorage.getItem('diary_onboarding_done') === '1';
+    } catch (e) {}
+    if (!onboardingDone) return undefined;
+    const t = setTimeout(() => setReminderPromptOpen(true), 650);
+    return () => clearTimeout(t);
+  }, [user?.id, eveningReminder.loaded, eveningReminder.configured, onboardingOpen, recoveryOpen]);
+
+  const handleSaveEveningReminder = useCallback(
+    async patch => {
+      if (!user?.id) return null;
+      const saved = await saveEveningReminder(user.id, patch);
+      setEveningReminder({ ...saved, loaded: true });
+      return saved;
+    },
+    [user?.id]
+  );
 
   // Sync push subscription status once when user session becomes active (deferred)
   useEffect(() => {
@@ -1332,6 +1398,8 @@ export default function App() {
                   onToggleViewAsUser={handleToggleViewAsUser}
                   pushState={pushState}
                   onUpdatePushState={setPushState}
+                  eveningReminder={eveningReminder}
+                  onSaveEveningReminder={handleSaveEveningReminder}
                   themeMode={themeMode}
                   onChangeTheme={setThemeMode}
                   myBugs={myBugs}
@@ -1411,11 +1479,26 @@ export default function App() {
           <OnboardingOverlay
             open={true}
             userId={user?.id}
+            eveningReminder={eveningReminder}
+            onSaveEveningReminder={handleSaveEveningReminder}
             onClose={() => {
               setOnboardingOpen(false);
               getPushStatus().then(setPushState);
             }}
             onShowToast={showToast}
+          />
+        </Suspense>
+      )}
+      {Boolean(user && reminderPromptOpen && !onboardingOpen) && (
+        <Suspense fallback={null}>
+          <EveningReminderPromptSheet
+            open={true}
+            userId={user?.id}
+            initialTime={eveningReminder?.remindTime || DEFAULT_REMIND_TIME}
+            onSave={handleSaveEveningReminder}
+            onPushStateChange={setPushState}
+            onShowToast={showToast}
+            onClose={() => setReminderPromptOpen(false)}
           />
         </Suspense>
       )}

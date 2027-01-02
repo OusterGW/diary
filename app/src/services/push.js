@@ -243,3 +243,26 @@ export const triggerBugReportPush = bugId => bugId && invokePushFunction({ type:
 export const triggerBugStatusPush = bugId => bugId && invokePushFunction({ type: 'bug_status', bugId });
 export const triggerBugCommentPush = (bugId, commentId) => bugId && invokePushFunction({ type: 'bug_comment', bugId, commentId });
 export const triggerRoleChangedPush = (targetUserId, newRole) => targetUserId && invokePushFunction({ type: 'role_changed', targetUserId, newRole });
+
+export async function triggerEveningReminderTest({ timezone = '', utcOffsetMin = 0 } = {}) {
+  if (!isWebPushConfigured()) return { ok: false, error: 'Push не настроен' };
+  let { data: { session } } = await supabase.auth.getSession();
+  if (!session?.access_token) {
+    const refreshed = await supabase.auth.refreshSession();
+    session = refreshed?.data?.session || null;
+  }
+  if (!session?.access_token) {
+    return { ok: false, error: 'Нет активной сессии' };
+  }
+  const { data, error } = await supabase.functions.invoke('send-hw-push', {
+    body: {
+      type: 'evening_reminder_test',
+      timezone,
+      utcOffsetMin
+    }
+  });
+  if (error) {
+    return { ok: false, error: error.message || 'Не удалось отправить тест' };
+  }
+  return data || { ok: false, error: 'Пустой ответ сервера' };
+}

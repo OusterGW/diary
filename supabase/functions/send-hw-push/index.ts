@@ -685,6 +685,304 @@ Deno.serve(async req => {
       return jsonResponse({ ok: true, ...stats });
     }
 
+    // Режим 8: массовая отправка вечерних напоминаний о ДЗ на завтра (вызывается по cron / webhook)
+    if (body?.type === 'evening_reminders') {
+      const incomingSecret = req.headers.get('x-webhook-secret') || '';
+      const authHeader = req.headers.get('authorization') || '';
+      const isServiceAuth = authHeader === `Bearer ${serviceRoleKey}`;
+      const isSecretValid = webhookSecret && incomingSecret === webhookSecret;
+
+      if (!isServiceAuth && !isSecretValid) {
+        return jsonResponse({ error: 'Unauthorized cron call' }, 401);
+      }
+
+      const getLocalParts = (now: Date, timezone: string, utcOffsetMin: number) => {
+        if (timezone) {
+          try {
+            const parts = new Intl.DateTimeFormat('en-US', {
+              timeZone: timezone,
+              year: 'numeric',
+              month: '2-digit',
+              day: '2-digit',
+              hour: '2-digit',
+              minute: '2-digit',
+              weekday: 'short',
+              hour12: false
+            }).formatToParts(now);
+            const map: Record<string, string> = {};
+            for (const p of parts) map[p.type] = p.value;
+            const wdMap: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+            const hh = Number(map.hour === '24' ? '0' : map.hour);
+            const mm = Number(map.minute);
+            return {
+              dateStr: `${map.year}-${map.month}-${map.day}`,
+              dow: wdMap[map.weekday] ?? now.getUTCDay(),
+              minutes: hh * 60 + mm
+            };
+          } catch (_e) {}
+        }
+        const shifted = new Date(now.getTime() + (Number.isFinite(utcOffsetMin) ? utcOffsetMin : 0) * 60000);
+        const yyyy = shifted.getUTCFullYear();
+        const mo = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+        const dd = String(shifted.getUTCDate()).padStart(2, '0');
+        return {
+          dateStr: `${yyyy}-${mo}-${dd}`,
+          dow: shifted.getUTCDay(),
+          minutes: shifted.getUTCHours() * 60 + shifted.getUTCMinutes()
+        };
+      };
+
+      const getLocalCycleStartMs = (dateStr: string, dow: number, minutes: number, utcOffsetMin: number, timezone: string) => {
+        const [y, m, d] = dateStr.split('-').map(Number);
+        const localNowMidnight = Date.UTC(y, m - 1, d, 0, 0, 0);
+        const isFriEvening = dow === 5 && minutes >= 18 * 60;
+        let daysToMon = 0;
+        if (dow === 6) daysToMon = 2;
+        else if (dow === 0) daysToMon = 1;
+        else if (isFriEvening) daysToMon = 3;
+        else daysToMon = -(dow - 1);
+        const cycleStartFakeUtc = localNowMidnight + (daysToMon - 3) * 86400000 + 18 * 3600000;
+        let offsetMin = Number.isFinite(utcOffsetMin) ? utcOffsetMin : 0;
+        if (timezone) {
+          try {
+            const p = getLocalParts(new Date(cycleStartFakeUtc), timezone, offsetMin);
+            const [py, pm, pd] = p.dateStr.split('-').map(Number);
+            const asUtc = Date.UTC(py, pm - 1, pd, Math.floor(p.minutes / 60), p.minutes % 60, 0);
+            offsetMin = Math.round((asUtc - cycleStartFakeUtc) / 60000);
+          } catch (_e) {}
+        }
+        return cycleStartFakeUtc - offsetMin * 60000;
+      };
+
+      const isWindow = (subject: string) => {
+        const s = String(subject || '').trim().toLowerCase();
+        return !s || s === 'нет урока' || s === 'окно';
+      };
+
+      const buildTomorrowPayload = (
+        tomorrowDow: number,
+        allLessons: Array<{
+          id: number;
+          day_of_week: number;
+          subject: string;
+          homework?: string;
+          is_cancelled?: boolean;
+          photo_urls?: unknown[];
+          attachments?: Array<{ type?: string }>;
+        }>,
+        doneIds: Set<number>
+      ) => {
+        const dayLessons = allLessons.filter(
+          l => Number(l.day_of_week) === tomorrowDow && !l.is_cancelled && !isWindow(l.subject)
+        );
+        const undoneHw: string[] = [];
+        const exams: string[] = [];
+        for (const l of dayLessons) {
+          const hasHw =
+            Boolean(String(l.homework || '').trim()) ||
+            (Array.isArray(l.photo_urls) && l.photo_urls.length > 0) ||
+            (Array.isArray(l.attachments) && l.attachments.some(a => a && a.type !== 'exam'));
+          const hasExam = Array.isArray(l.attachments) && l.attachments.some(a => a && a.type === 'exam');
+          if (hasExam) exams.push(String(l.subject || '').trim());
+          if (hasHw && !doneIds.has(Number(l.id))) {
+            undoneHw.push(String(l.subject || '').trim());
+          }
+        }
+        if (!undoneHw.length && !exams.length) return null;
+
+        const dayLabel = DAY_NAMES[tomorrowDow] || 'Завтра';
+        const parts: string[] = [];
+        if (undoneHw.length > 0) {
+          const preview = undoneHw.slice(0, 3).join(', ');
+          parts.push(`Не сделано ДЗ (${undoneHw.length}): ${preview}${undoneHw.length > 3 ? '...' : ''}`);
+        }
+        if (exams.length > 0) {
+          parts.push(`Контрольная: ${exams.join(', ')}`);
+        }
+        return {
+          title: `Напоминание на ${dayLabel.toLowerCase()}`,
+          body: parts.join(' · '),
+          page: 'hw',
+          day: tomorrowDow,
+          tag: `diary-evening-reminder-${tomorrowDow}`
+        };
+      };
+
+      const { data: reminders, error: remErr } = await adminClient
+        .from('evening_reminders')
+        .select('user_id, remind_time, timezone, utc_offset_min, last_sent_date')
+        .eq('enabled', true);
+
+      if (remErr) {
+        return jsonResponse({ error: remErr.message }, 500);
+      }
+      if (!reminders?.length) {
+        return jsonResponse({ ok: true, checked: 0, sent: 0 });
+      }
+
+      const now = new Date();
+      const due = reminders
+        .map(r => {
+          const local = getLocalParts(now, String(r.timezone || ''), Number(r.utc_offset_min || 0));
+          const [hh, mm] = String(r.remind_time || '19:00').split(':').map(Number);
+          const targetMin = (Number.isFinite(hh) ? hh : 19) * 60 + (Number.isFinite(mm) ? mm : 0);
+          return { ...r, local, targetMin };
+        })
+        .filter(item => {
+          if (item.last_sent_date === item.local.dateStr) return false;
+          // Отправляем только с воскресенья (0) по четверг (4), когда завтра учебный день (пн-пт)
+          if (item.local.dow < 0 || item.local.dow > 4) return false;
+          return item.local.minutes >= item.targetMin && item.local.minutes < item.targetMin + 60;
+        });
+
+      if (!due.length) {
+        return jsonResponse({ ok: true, checked: reminders.length, due: 0, sent: 0 });
+      }
+
+      const userIds = due.map(d => d.user_id);
+      const [lessonsRes, compsRes, subsRes] = await Promise.all([
+        adminClient.from('lessons').select('id, day_of_week, subject, homework, is_cancelled, photo_urls, attachments'),
+        adminClient.from('user_completions').select('user_id, lesson_id, completed, updated_at').in('user_id', userIds).eq('completed', true),
+        adminClient.from('push_subscriptions').select('id, user_id, endpoint, p256dh, auth, user_agent, updated_at').in('user_id', userIds).order('updated_at', { ascending: false })
+      ]);
+
+      const allLessons = Array.isArray(lessonsRes.data) ? lessonsRes.data : [];
+      const allComps = Array.isArray(compsRes.data) ? compsRes.data : [];
+      const allSubs = Array.isArray(subsRes.data) ? subsRes.data : [];
+
+      let sentUsers = 0;
+      let totalPushes = 0;
+      const markedDates: Array<{ user_id: string; dateStr: string }> = [];
+
+      for (const item of due) {
+        const userSubs = allSubs.filter(s => s.user_id === item.user_id);
+        if (!userSubs.length) continue;
+
+        const tomorrowDow = item.local.dow === 0 ? 1 : item.local.dow + 1;
+        const cycleStartMs = getLocalCycleStartMs(
+          item.local.dateStr,
+          item.local.dow,
+          item.local.minutes,
+          Number(item.utc_offset_min || 0),
+          String(item.timezone || '')
+        );
+
+        const doneIds = new Set<number>();
+        for (const c of allComps) {
+          if (c.user_id !== item.user_id) continue;
+          const updMs = c.updated_at ? new Date(c.updated_at).getTime() : NaN;
+          if (!Number.isFinite(updMs) || updMs >= cycleStartMs) {
+            doneIds.add(Number(c.lesson_id));
+          }
+        }
+
+        const payload = buildTomorrowPayload(tomorrowDow, allLessons, doneIds);
+        if (!payload) {
+          markedDates.push({ user_id: item.user_id, dateStr: item.local.dateStr });
+          continue;
+        }
+
+        const stats = await dispatchPushToSubscriptions(userSubs, payload);
+        if (stats.sent > 0) {
+          sentUsers++;
+          totalPushes += stats.sent;
+          markedDates.push({ user_id: item.user_id, dateStr: item.local.dateStr });
+        }
+      }
+
+      if (markedDates.length > 0) {
+        await Promise.allSettled(
+          markedDates.map(m =>
+            adminClient.from('evening_reminders').update({ last_sent_date: m.dateStr }).eq('user_id', m.user_id)
+          )
+        );
+      }
+
+      return jsonResponse({
+        ok: true,
+        checked: reminders.length,
+        due: due.length,
+        sentUsers,
+        sent: totalPushes
+      });
+    }
+
+    // Режим 9: тест вечернего напоминания для текущего пользователя
+    if (body?.type === 'evening_reminder_test') {
+      const authHeader = req.headers.get('authorization') || '';
+      if (!authHeader) return jsonResponse({ error: 'Unauthorized' }, 401);
+
+      const userClient = createClient(supabaseUrl, supabaseAnonKey || serviceRoleKey, {
+        global: { headers: { Authorization: authHeader } }
+      });
+      const { data: userRes, error: authErr } = await userClient.auth.getUser();
+      const caller = userRes?.user;
+      if (authErr || !caller) return jsonResponse({ error: 'Invalid user token' }, 401);
+
+      const tz = String(body?.timezone || '');
+      const offsetMin = Number.isFinite(Number(body?.utcOffsetMin)) ? Number(body.utcOffsetMin) : 0;
+      const now = new Date();
+      let dow = now.getUTCDay();
+      if (tz) {
+        try {
+          const wd = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short' }).format(now);
+          const wdMap: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+          dow = wdMap[wd] ?? dow;
+        } catch (_e) {}
+      } else {
+        dow = new Date(now.getTime() + offsetMin * 60000).getUTCDay();
+      }
+      const previewDow = dow === 0 || dow === 5 || dow === 6 ? 1 : dow + 1;
+
+      const [lessonsRes, compsRes, subsRes] = await Promise.all([
+        adminClient.from('lessons').select('id, day_of_week, subject, homework, is_cancelled, photo_urls, attachments').eq('day_of_week', previewDow),
+        adminClient.from('user_completions').select('lesson_id, completed').eq('user_id', caller.id).eq('completed', true),
+        adminClient.from('push_subscriptions').select('id, user_id, endpoint, p256dh, auth, user_agent, updated_at').eq('user_id', caller.id).order('updated_at', { ascending: false })
+      ]);
+
+      const doneIds = new Set<number>((compsRes.data || []).map(c => Number(c.lesson_id)));
+      const isWin = (s: string) => {
+        const v = String(s || '').trim().toLowerCase();
+        return !v || v === 'нет урока' || v === 'окно';
+      };
+      const undoneHw: string[] = [];
+      const exams: string[] = [];
+      for (const l of lessonsRes.data || []) {
+        if (l.is_cancelled || isWin(l.subject)) continue;
+        const hasHw =
+          Boolean(String(l.homework || '').trim()) ||
+          (Array.isArray(l.photo_urls) && l.photo_urls.length > 0) ||
+          (Array.isArray(l.attachments) && l.attachments.some((a: { type?: string }) => a && a.type !== 'exam'));
+        const hasExam = Array.isArray(l.attachments) && l.attachments.some((a: { type?: string }) => a && a.type === 'exam');
+        if (hasExam) exams.push(String(l.subject || '').trim());
+        if (hasHw && !doneIds.has(Number(l.id))) undoneHw.push(String(l.subject || '').trim());
+      }
+
+      const dayLabel = DAY_NAMES[previewDow] || 'Завтра';
+      let title = `Тест · Напоминание на ${dayLabel.toLowerCase()}`;
+      let bodyText = 'Всё ДЗ на этот день выполнено! Вечерние напоминания работают.';
+      if (undoneHw.length > 0 || exams.length > 0) {
+        const parts: string[] = [];
+        if (undoneHw.length > 0) {
+          parts.push(`Не сделано ДЗ (${undoneHw.length}): ${undoneHw.slice(0, 3).join(', ')}${undoneHw.length > 3 ? '...' : ''}`);
+        }
+        if (exams.length > 0) {
+          parts.push(`Контрольная: ${exams.join(', ')}`);
+        }
+        bodyText = parts.join(' · ');
+      }
+
+      const stats = await dispatchPushToSubscriptions(subsRes.data || [], {
+        title,
+        body: bodyText,
+        page: 'hw',
+        day: previewDow,
+        tag: 'diary-evening-reminder-test'
+      });
+
+      return jsonResponse({ ok: true, previewTitle: title, previewBody: bodyText, ...stats });
+    }
+
     let hwRequest: {
       id: number;
       user_id: string;

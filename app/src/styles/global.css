@@ -2713,6 +2713,156 @@ input[type="time"].input {
   text-overflow: ellipsis;
 }
 
+/* Evening Reminder Time Picker (shared by Onboarding, Prompt Sheet & Settings) */
+.reminder-prompt-hero {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: var(--bg);
+}
+
+.reminder-prompt-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.reminder-prompt-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.25;
+}
+
+.reminder-prompt-sub {
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--muted);
+  margin-top: 3px;
+}
+
+.reminder-section-label {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+  padding: 0 4px;
+}
+
+.reminder-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.reminder-preset-btn {
+  flex: 1 1 0;
+  min-width: 58px;
+  height: 38px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: var(--subtle);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.14s var(--ease-ios), background-color 0.18s ease, color 0.18s ease;
+}
+
+.reminder-preset-btn:active {
+  transform: scale(0.95);
+}
+
+.reminder-preset-btn.active {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.reminder-time-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--bg);
+  font-size: 14.5px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.reminder-time-row.is-compact {
+  padding: 8px 12px;
+  border-radius: 12px;
+}
+
+.reminder-time-input {
+  width: auto;
+  min-width: 112px;
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 7px 10px;
+  border-radius: 10px;
+  text-align: center;
+}
+
+.reminder-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: var(--orange-soft);
+  color: var(--orange);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.38;
+}
+
+.reminder-hint svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.reminder-note {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+:root[data-theme='material'] .reminder-prompt-hero,
+:root[data-theme='material'] .reminder-time-row,
+:root[data-theme='material'] .reminder-note {
+  background: var(--m3-surface-container-high);
+}
+
+:root[data-theme='material'] .reminder-preset-btn {
+  border-radius: 20px;
+  background: var(--m3-surface-container-high);
+  color: var(--m3-on-surface);
+}
+
+:root[data-theme='material'] .reminder-preset-btn.active {
+  background: var(--m3-secondary-container);
+  color: var(--m3-on-secondary-container);
+}
+
 /* Accessibility: Reduced Motion */
 @media (prefers-reduced-motion: reduce) {
   *,

@@ -7,6 +7,7 @@ import {
   Camera,
   Check,
   ChevronRight,
+  Clock,
   Crop,
   ExternalLink,
   Eye,
@@ -55,8 +56,15 @@ import {
   subscribeDeviceToPush,
   triggerBugCommentPush,
   triggerBugReportPush,
+  triggerEveningReminderTest,
   unsubscribeDeviceFromPush
 } from '../services/push';
+import {
+  DEFAULT_REMIND_TIME,
+  detectLocalTimeZone,
+  EVENING_REMINDER_PRESETS,
+  normalizeRemindTime
+} from '../services/eveningReminder';
 import '../styles/settings.css';
 
 const BUG_STATUS_META = {
@@ -96,6 +104,8 @@ export default function SettingsPage({
   onToggleViewAsUser,
   pushState = { supported: true, permission: 'default', subscribed: false },
   onUpdatePushState,
+  eveningReminder = null,
+  onSaveEveningReminder = null,
   themeMode,
   onChangeTheme,
   myBugs = [],
@@ -132,6 +142,12 @@ export default function SettingsPage({
   const [pushBusy, setPushBusy] = useState(false);
   const [testPushBusy, setTestPushBusy] = useState(false);
   const pushBusyRef = useRef(false);
+
+  const [reminderSheetOpen, setReminderSheetOpen] = useState(false);
+  const [draftReminderEnabled, setDraftReminderEnabled] = useState(false);
+  const [draftReminderTime, setDraftReminderTime] = useState(DEFAULT_REMIND_TIME);
+  const [savingReminder, setSavingReminder] = useState(false);
+  const [testingReminder, setTestingReminder] = useState(false);
 
   const [bugSheetOpen, setBugSheetOpen] = useState(false);
   const [bugTitle, setBugTitle] = useState('');
@@ -450,6 +466,75 @@ export default function SettingsPage({
       onShowToast('Ошибка: ' + (err?.message || 'не удалось отправить тест'));
     } finally {
       setTestPushBusy(false);
+    }
+  };
+
+  const openReminderSheet = () => {
+    setDraftReminderEnabled(Boolean(eveningReminder?.enabled));
+    setDraftReminderTime(normalizeRemindTime(eveningReminder?.remindTime || DEFAULT_REMIND_TIME));
+    setReminderSheetOpen(true);
+  };
+
+  const handleSaveReminder = async () => {
+    if (savingReminder || !onSaveEveningReminder) return;
+    setSavingReminder(true);
+    try {
+      let note = '';
+      if (draftReminderEnabled && currentUser?.id && pushState.supported && !pushState.subscribed) {
+        if (typeof Notification !== 'undefined' && Notification.permission === 'denied') {
+          note = ' (разрешите уведомления в настройках браузера)';
+        } else {
+          try {
+            const ok = await subscribeDeviceToPush(currentUser.id);
+            if (!ok) note = ' (разрешите Push в настройках)';
+            onUpdatePushState?.(await getPushStatus());
+          } catch (e) {
+            note = ' (не удалось подключить Push)';
+          }
+        }
+      }
+
+      const res = await onSaveEveningReminder({
+        enabled: draftReminderEnabled,
+        remindTime: draftReminderTime,
+        configured: true
+      });
+      triggerHaptic('light');
+      if (draftReminderEnabled) {
+        const tableWarn = res?.missingTable ? ' (нужна SQL-миграция)' : '';
+        onShowToast(`Напоминание включено в ${draftReminderTime}${note || tableWarn}`);
+      } else {
+        onShowToast('Вечерние напоминания выключены');
+      }
+      setReminderSheetOpen(false);
+    } catch (err) {
+      onShowToast('Ошибка: ' + (err?.message || 'не удалось сохранить'));
+    } finally {
+      setSavingReminder(false);
+    }
+  };
+
+  const handleTestReminder = async () => {
+    if (testingReminder) return;
+    if (isOffline) {
+      onShowToast('Нет подключения к интернету');
+      return;
+    }
+    setTestingReminder(true);
+    try {
+      const tz = detectLocalTimeZone();
+      const res = await triggerEveningReminderTest(tz);
+      if (res?.ok && res?.sent > 0) {
+        onShowToast('Тестовое напоминание отправлено');
+      } else if (res?.ok && res?.sent === 0) {
+        onShowToast('Нет активной Push-подписки на сервере');
+      } else {
+        onShowToast('Ошибка: ' + (res?.error || 'не удалось отправить'));
+      }
+    } catch (err) {
+      onShowToast('Ошибка: ' + (err?.message || 'не удалось отправить'));
+    } finally {
+      setTestingReminder(false);
     }
   };
 
@@ -785,6 +870,28 @@ export default function SettingsPage({
             />
           </div>
         </div>
+
+        <button type="button" className="settings-row has-icon" onClick={openReminderSheet}>
+          <div className="settings-row-left">
+            <div className="settings-icon-tile tile-indigo" aria-hidden="true">
+              <Clock size={16} />
+            </div>
+            <div className="settings-row-text">
+              <div className="settings-row-title">Вечернее напоминание о ДЗ</div>
+              <div className="settings-row-sub">
+                {eveningReminder?.enabled
+                  ? `В ${normalizeRemindTime(eveningReminder.remindTime)}, если на завтра есть ДЗ или контрольная`
+                  : 'Выключено · напомним о ДЗ на завтра'}
+              </div>
+            </div>
+          </div>
+          <div className="settings-row-right">
+            <span className="settings-row-value">
+              {eveningReminder?.enabled ? normalizeRemindTime(eveningReminder.remindTime) : 'Выкл'}
+            </span>
+            <ChevronRight size={18} color="var(--muted)" />
+          </div>
+        </button>
 
         {!pushState.supported && isIosDevice() && !isStandalonePwa() && (
           <div className="settings-hint-banner">
@@ -1521,6 +1628,100 @@ export default function SettingsPage({
           >
             Отмена
           </button>
+        </div>
+      </BottomSheet>
+
+      {/* Evening Reminder Sheet */}
+      <BottomSheet
+        open={reminderSheetOpen}
+        onClose={() => {
+          if (!savingReminder) setReminderSheetOpen(false);
+        }}
+        title="Вечернее напоминание"
+        rightExtra={
+          <button
+            type="button"
+            className="sheet-save-btn"
+            disabled={savingReminder}
+            onClick={handleSaveReminder}
+          >
+            {savingReminder ? '...' : 'Сохранить'}
+          </button>
+        }
+      >
+        <div className="stack" style={{ gap: 14 }}>
+          <div className="reminder-time-row">
+            <span>Включить напоминания</span>
+            <IosSwitch
+              checked={draftReminderEnabled}
+              onChange={next => setDraftReminderEnabled(Boolean(next))}
+              label="Включить вечерние напоминания"
+            />
+          </div>
+
+          <div className="stack" style={{ gap: 8, opacity: draftReminderEnabled ? 1 : 0.6 }}>
+            <div className="reminder-section-label">Время отправки</div>
+            <div className="reminder-presets" role="group" aria-label="Время вечернего напоминания">
+              {EVENING_REMINDER_PRESETS.map(preset => (
+                <button
+                  key={preset}
+                  type="button"
+                  className={`reminder-preset-btn ${draftReminderTime === preset ? 'active' : ''}`}
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setDraftReminderTime(preset);
+                    if (!draftReminderEnabled) setDraftReminderEnabled(true);
+                  }}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+
+            <label className="reminder-time-row">
+              <span>Своё время</span>
+              <input
+                type="time"
+                className="input reminder-time-input"
+                value={draftReminderTime}
+                onChange={e => {
+                  if (e.target.value) {
+                    setDraftReminderTime(e.target.value);
+                    if (!draftReminderEnabled) setDraftReminderEnabled(true);
+                  }
+                }}
+              />
+            </label>
+          </div>
+
+          <div className="reminder-note">
+            Приходит с воскресенья по четверг — только если на следующий учебный день осталось невыполненное ДЗ или контрольная.
+          </div>
+
+          {draftReminderEnabled && !pushState.subscribed && (
+            <div className="reminder-hint">
+              <Info size={15} />
+              <span>
+                {!pushState.supported && isIosDevice() && !isStandalonePwa()
+                  ? 'На iPhone уведомления работают только после добавления сайта на экран «Домой» в Safari.'
+                  : pushState.permission === 'denied'
+                    ? 'Уведомления заблокированы в настройках браузера — разрешите их, чтобы получать напоминания.'
+                    : 'При сохранении приложение автоматически запросит разрешение на Push-уведомления.'}
+              </span>
+            </div>
+          )}
+
+          {eveningReminder?.enabled && pushState.subscribed && (
+            <button
+              type="button"
+              className="btn soft"
+              disabled={testingReminder}
+              onClick={handleTestReminder}
+            >
+              <BellRing size={16} />
+              <span>{testingReminder ? 'Отправка теста...' : 'Проверить напоминание'}</span>
+            </button>
+          )}
         </div>
       </BottomSheet>
 
