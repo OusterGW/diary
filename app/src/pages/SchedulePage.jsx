@@ -27,6 +27,7 @@ import '../styles/schedule.css';
 import BottomSheet from '../components/BottomSheet';
 const HwRequestsList = lazy(() => import('../components/HwRequestsList'));
 const ImageCropModal = lazy(() => import('../components/ImageCropModal'));
+const AiSolutionContent = lazy(() => import('../components/AiSolutionContent'));
 import IosSwitch from '../components/IosSwitch';
 import PageHeader from '../components/PageHeader';
 import { triggerHaptic } from '../lib/haptics';
@@ -134,20 +135,6 @@ function renderLinkedText(text) {
       part
     )
   );
-}
-
-function renderAiSolutionText(text) {
-  const str = String(text || '');
-  const parts = str.split(/(\*\*[^*\n]+?\*\*|`[^`\n]+?`)/g);
-  return parts.map((part, i) => {
-    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
-      return <strong key={i}>{part.slice(2, -2)}</strong>;
-    }
-    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
-      return <code key={i} className="sched-ai-code">{part.slice(1, -1)}</code>;
-    }
-    return part;
-  });
 }
 
 export default function SchedulePage({
@@ -2464,7 +2451,11 @@ export default function SchedulePage({
                           </button>
                         </div>
                       </div>
-                      <div className="sched-ai-body">{renderAiSolutionText(solution)}</div>
+                      <div className="sched-ai-body">
+                        <Suspense fallback={<div style={{ whiteSpace: 'pre-wrap' }}>{solution}</div>}>
+                          <AiSolutionContent text={solution} />
+                        </Suspense>
+                      </div>
                     </div>
                   )}
                 </div>
