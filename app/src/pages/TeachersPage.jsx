@@ -47,6 +47,39 @@ const RATING_LABELS = {
   5: 'Отлично!'
 };
 
+const SCHOOL_16_TEACHERS = [
+  { full_name: 'Авдеева Татьяна Дмитриевна', subject: 'Биология, Химия, Музыка', bio: 'Высшая категория · стаж 37 лет' },
+  { full_name: 'Азарова Марина Николаевна', subject: 'Литература, Математика, Логопед', bio: 'Высшая категория' },
+  { full_name: 'Белокопытова Марина Робертовна', subject: 'Физическая культура', bio: 'Высшая категория · стаж 34 года' },
+  { full_name: 'Бурнашова Наталья Геннадьевна', subject: 'История, Обществознание', bio: '' },
+  { full_name: 'Ведерникова Юлия Николаевна', subject: 'История, Обществознание', bio: '1 категория · стаж 9 лет' },
+  { full_name: 'Ветрова Елена Владимировна', subject: 'Биология, География', bio: 'Высшая категория · стаж 30 лет' },
+  { full_name: 'Гаврилова Лариса Викторовна', subject: 'Иностранный язык', bio: '' },
+  { full_name: 'Гапич Александра Владимировна', subject: 'Начальные классы, Естествознание', bio: 'Стаж 1 год' },
+  { full_name: 'Григорьева Надежда Владимировна', subject: 'Информатика, Математика', bio: 'Высшая категория · стаж 32 года' },
+  { full_name: 'Ежова Татьяна Михайловна', subject: 'Мир природы', bio: 'Высшая категория' },
+  { full_name: 'Захарова Ирина Борисовна', subject: 'Физическая культура', bio: 'Высшая категория · стаж 31 год' },
+  { full_name: 'Иванова Анастасия Николаевна', subject: 'Основы социальной жизни', bio: 'Стаж 18 лет' },
+  { full_name: 'Илютченко Нина Афанасьевна', subject: 'Начальные классы', bio: '1 категория · стаж 41 год' },
+  { full_name: 'Колодинская Ольга Юрьевна', subject: 'Русский язык, Литература', bio: '1 категория · стаж 5 лет' },
+  { full_name: 'Корниенко Анастасия Владимировна', subject: 'Математика', bio: 'Занимательная математика' },
+  { full_name: 'Кузнецова Антонина Леонидовна', subject: 'Начальные классы', bio: 'Соответствие должности · стаж 52 года' },
+  { full_name: 'Кушнир Диана Ивановна', subject: 'Начальные классы', bio: 'Высшая категория · стаж 8 лет' },
+  { full_name: 'Махорина Людмила Сергеевна', subject: 'Алгебра, Математика', bio: '1 категория · стаж 16 лет' },
+  { full_name: 'Милова Валентина Владимировна', subject: 'Иностранный язык', bio: '1 категория · стаж 2 года' },
+  { full_name: 'Некратова Елена Федоровна', subject: 'Алгебра, Физика', bio: 'Высшая категория · стаж 39 лет' },
+  { full_name: 'Николаева Ирина Леонидовна', subject: 'Начальные классы', bio: 'Высшая категория · стаж 10 лет' },
+  { full_name: 'Реутова Елена Витальевна', subject: 'Технология, Труд', bio: '1 категория · стаж 25 лет' },
+  { full_name: 'Рязанова Любовь Анатольевна', subject: 'Начальные классы', bio: 'Высшая категория · стаж 42 года' },
+  { full_name: 'Семенова Эльвира Андреевна', subject: 'Математика', bio: '' },
+  { full_name: 'Сташкевич Надежда Алексеевна', subject: 'Изобразительное искусство', bio: 'Высшая категория · стаж 20 лет' },
+  { full_name: 'Тихонькова Татьяна Никифоровна', subject: 'Русский язык, Литература', bio: 'Соответствие должности · стаж 35 лет' },
+  { full_name: 'Тришина Светлана Васильевна', subject: 'Математика', bio: 'Высшая категория · стаж 39 лет' },
+  { full_name: 'Тун-куй-сю Нелли Владимировна', subject: 'Начальные классы', bio: 'Орлята России · высшая категория · стаж 18 лет' },
+  { full_name: 'Урыкина Анна Владимировна', subject: 'Начальные классы', bio: 'Стаж 26 лет' },
+  { full_name: 'Шорникова Анна Николаевна', subject: 'Экономика', bio: 'Стаж 2 года' }
+];
+
 function getTeacherInitials(name) {
   const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
   if (!parts.length) return 'У';
@@ -127,6 +160,12 @@ export default function TeachersPage({
   // Confirm delete sheet
   const [confirmDelete, setConfirmDelete] = useState(null); // { type: 'teacher'|'review', item }
   const [deletingBusy, setDeletingBusy] = useState(false);
+  const [importingSchool, setImportingSchool] = useState(false);
+
+  const missingSchoolTeachers = useMemo(() => {
+    const existing = new Set(teachers.map(t => String(t.full_name || '').trim().toLowerCase()));
+    return SCHOOL_16_TEACHERS.filter(t => !existing.has(t.full_name.trim().toLowerCase()));
+  }, [teachers]);
 
   const membersMap = useMemo(() => new Map(members.map(m => [m.id, m])), [members]);
 
@@ -361,6 +400,35 @@ export default function TeachersPage({
     }
   };
 
+  const handleImportSchoolTeachers = async () => {
+    if (!isAdmin || importingSchool || missingSchoolTeachers.length === 0) return;
+    if (isOffline) {
+      onShowToast?.('Нет подключения к интернету');
+      return;
+    }
+    setImportingSchool(true);
+    try {
+      const rows = missingSchoolTeachers.map((t, idx) => ({
+        full_name: t.full_name,
+        subject: t.subject,
+        room: '',
+        bio: t.bio || '',
+        avatar_color: AVATAR_COLORS[idx % AVATAR_COLORS.length],
+        created_by: currentUser?.id || null
+      }));
+      const { error } = await supabase.from('teachers').insert(rows);
+      if (error) throw error;
+      triggerHaptic('light');
+      setEditorOpen(false);
+      onShowToast?.(`Добавлено учителей: ${rows.length}`);
+      await onReloadTeachers?.();
+    } catch (err) {
+      onShowToast?.('Ошибка: ' + (err?.message || 'не удалось загрузить состав'));
+    } finally {
+      setImportingSchool(false);
+    }
+  };
+
   const totalReviewsCount = teacherReviews.length;
 
   return (
@@ -473,10 +541,27 @@ export default function TeachersPage({
                   Сбросить поиск
                 </button>
               ) : isAdmin ? (
-                <button type="button" className="btn sm" onClick={() => openTeacherEditor(null)}>
-                  <Plus size={15} />
-                  <span>Добавить преподавателя</span>
-                </button>
+                <div className="stack" style={{ gap: 8, width: '100%', maxWidth: 290 }}>
+                  {missingSchoolTeachers.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn sm"
+                      disabled={importingSchool}
+                      onClick={handleImportSchoolTeachers}
+                    >
+                      <GraduationCap size={15} />
+                      <span>
+                        {importingSchool
+                          ? 'Загрузка...'
+                          : `Загрузить учителей СОШ №16 (${missingSchoolTeachers.length})`}
+                      </span>
+                    </button>
+                  )}
+                  <button type="button" className="btn sm soft" onClick={() => openTeacherEditor(null)}>
+                    <Plus size={15} />
+                    <span>Добавить вручную</span>
+                  </button>
+                </div>
               ) : null}
             </div>
           ) : (
@@ -914,6 +999,22 @@ export default function TeachersPage({
               })}
             </div>
           </div>
+
+          {!editingTeacher && missingSchoolTeachers.length > 0 && (
+            <button
+              type="button"
+              className="btn soft"
+              disabled={edSaving || importingSchool}
+              onClick={handleImportSchoolTeachers}
+            >
+              <GraduationCap size={16} />
+              <span>
+                {importingSchool
+                  ? 'Загрузка...'
+                  : `Загрузить состав СОШ №16 (+${missingSchoolTeachers.length})`}
+              </span>
+            </button>
+          )}
 
           {editingTeacher && (
             <button
