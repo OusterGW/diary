@@ -2324,7 +2324,7 @@ export default function SchedulePage({
                 {dayInfo.full}{dayDateStr ? `, ${dayDateStr}` : ''} · {lessonTimes[detailLesson.lesson_number] || detailLesson.lesson_time || '—'}
               </span>
               {detailLive && <span className="live-pill">До конца {detailLive.remainingMin} мин</span>}
-              {edExam && (
+              {detailExam && (
                 <span className="badge orange">
                   {detailExam.label && detailExam.label !== 'Контрольная'
                     ? `Контрольная · ${detailExam.label}`
