@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, Inbox, Shield, Settings, Users } from 'lucide-react';
+import { CalendarDays, GraduationCap, Inbox, Shield, Settings, Users } from 'lucide-react';
 import BottomSheet from './components/BottomSheet';
 import PullToRefresh from './components/PullToRefresh';
 import Toast from './components/Toast';
@@ -33,11 +33,12 @@ const AuthPage = lazy(() => import('./pages/AuthPage'));
 const MembersPage = lazy(() => import('./pages/MembersPage'));
 const RequestsPage = lazy(() => import('./pages/RequestsPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const TeachersPage = lazy(() => import('./pages/TeachersPage'));
 const Lightbox = lazy(() => import('./components/Lightbox'));
 const OnboardingOverlay = lazy(() => import('./components/OnboardingOverlay'));
 const EveningReminderPromptSheet = lazy(() => import('./components/EveningReminderPromptSheet'));
 
-const VALID_TABS = new Set(['schedule', 'members', 'requests', 'admin', 'settings']);
+const VALID_TABS = new Set(['schedule', 'teachers', 'members', 'requests', 'admin', 'settings']);
 const LAST_UID_KEY = 'diary_last_uid_v2';
 
 let memCacheUid = null;
@@ -188,6 +189,7 @@ function readInitialTab() {
     const hash = window.location.hash.replace(/^#\/?/, '').trim();
     if (VALID_TABS.has(hash)) return hash;
     const { page } = readInitialUrlParams();
+    if (page === 'teachers') return 'teachers';
     if (page === 'members') return 'members';
     if (page === 'profile' || page === 'settings') return 'settings';
   } catch (e) {}
@@ -275,6 +277,10 @@ export default function App() {
   const [hwRequests, setHwRequests] = useState(() =>
     Array.isArray(boot?.cached?.hwRequests) ? boot.cached.hwRequests : []
   );
+  const [teachers, setTeachers] = useState([]);
+  const [teacherReviews, setTeacherReviews] = useState([]);
+  const [teachersLoaded, setTeachersLoaded] = useState(false);
+  const [teachersMissingTable, setTeachersMissingTable] = useState(false);
   const [requestsSheetOpen, setRequestsSheetOpen] = useState(false);
 
   const bellConfigRef = useRef(bellConfig);
@@ -285,6 +291,7 @@ export default function App() {
   const bootstrappedUserIdRef = useRef(boot?.user?.id || null);
   const membersLoadedRef = useRef(false);
   const bugsLoadedRef = useRef(false);
+  const teachersLoadedRef = useRef(false);
   const tabRef = useRef(tab);
   tabRef.current = tab;
 
@@ -490,6 +497,8 @@ export default function App() {
           navigateTab('settings');
           setSettingsMyBugsReq({ seq: Date.now(), bugId });
         }
+      } else if (page === 'teachers') {
+        navigateTab('teachers');
       } else if (page === 'members') {
         navigateTab('members');
       } else if (page === 'profile' || page === 'settings') {
@@ -801,11 +810,53 @@ export default function App() {
     } catch (err) {}
   }, []);
 
+  const loadTeachersData = useCallback(async () => {
+    try {
+      const [tRes, rRes] = await withTimeout(
+        Promise.all([
+          supabase.from('teachers').select('*').order('full_name', { ascending: true }),
+          supabase.from('teacher_reviews').select('*').order('created_at', { ascending: false })
+        ]),
+        8000
+      );
+
+      const tMissing =
+        tRes.error &&
+        (tRes.error.code === '42P01' ||
+          tRes.error.code === 'PGRST205' ||
+          String(tRes.error.message || '').toLowerCase().includes('teachers'));
+
+      if (tMissing) {
+        teachersLoadedRef.current = true;
+        setTeachersMissingTable(true);
+        setTeachersLoaded(true);
+        return;
+      }
+
+      if (!tRes.error && Array.isArray(tRes.data)) {
+        setTeachers(tRes.data);
+        setTeachersMissingTable(false);
+      }
+      if (!rRes.error && Array.isArray(rRes.data)) {
+        setTeacherReviews(rRes.data);
+      }
+      teachersLoadedRef.current = true;
+      setTeachersLoaded(true);
+    } catch (err) {
+      teachersLoadedRef.current = true;
+      setTeachersLoaded(true);
+    }
+  }, []);
+
   const reloadAll = useCallback(async () => {
     if (!user?.id) return;
     const prof = (await loadMyProfile(user)) || profileRef.current;
-    await Promise.all([loadScheduleData(user.id), loadMembersData(prof), loadBugsData()]);
-  }, [user, loadMyProfile, loadScheduleData, loadMembersData, loadBugsData]);
+    const tasks = [loadScheduleData(user.id), loadMembersData(prof), loadBugsData()];
+    if (teachersLoadedRef.current || tabRef.current === 'teachers') {
+      tasks.push(loadTeachersData());
+    }
+    await Promise.all(tasks);
+  }, [user, loadMyProfile, loadScheduleData, loadMembersData, loadBugsData, loadTeachersData]);
 
   const reloadAllRef = useRef(reloadAll);
   reloadAllRef.current = reloadAll;
@@ -839,6 +890,7 @@ export default function App() {
     const resetSessionState = (prevUid, clearCache = true) => {
       membersLoadedRef.current = false;
       bugsLoadedRef.current = false;
+      teachersLoadedRef.current = false;
       if (clearCache && prevUid) {
         removeBootstrapCache(prevUid);
         try {
@@ -861,6 +913,10 @@ export default function App() {
       setUnconfirmedIds(new Set());
       setBugs([]);
       setBugComments({});
+      setTeachers([]);
+      setTeacherReviews([]);
+      setTeachersLoaded(false);
+      setTeachersMissingTable(false);
       setRequestsSheetOpen(false);
       setOnboardingOpen(false);
       setReminderPromptOpen(false);
@@ -1035,6 +1091,7 @@ export default function App() {
     let schedTimer = 0;
     let membersTimer = 0;
     let bugsTimer = 0;
+    let teachersTimer = 0;
     let channel = null;
 
     const triggerSched = () => {
@@ -1061,6 +1118,15 @@ export default function App() {
       }, 280);
     };
 
+    const triggerTeachers = () => {
+      if (document.visibilityState === 'hidden') return;
+      if (!teachersLoadedRef.current && tabRef.current !== 'teachers') return;
+      clearTimeout(teachersTimer);
+      teachersTimer = setTimeout(() => {
+        loadTeachersData();
+      }, 280);
+    };
+
     const cancelIdle = scheduleIdleTask(() => {
       channel = supabase
         .channel(`diary-live-${user.id}`)
@@ -1071,6 +1137,8 @@ export default function App() {
         .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, triggerMembers)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'bug_reports' }, triggerBugs)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'bug_comments' }, triggerBugs)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'teachers' }, triggerTeachers)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'teacher_reviews' }, triggerTeachers)
         .subscribe();
     }, 1500);
 
@@ -1079,9 +1147,10 @@ export default function App() {
       clearTimeout(schedTimer);
       clearTimeout(membersTimer);
       clearTimeout(bugsTimer);
+      clearTimeout(teachersTimer);
       if (channel) supabase.removeChannel(channel);
     };
-  }, [user?.id, loadScheduleData, loadMembersData, loadBugsData]);
+  }, [user?.id, loadScheduleData, loadMembersData, loadBugsData, loadTeachersData]);
 
   // Show welcome onboarding on first launch after sign-in
   useEffect(() => {
@@ -1209,17 +1278,21 @@ export default function App() {
   // Fetch non-schedule tab data immediately if user switches tabs before idle task runs
   useEffect(() => {
     if (!user?.id) return;
-    if ((effectiveTab === 'members' || effectiveTab === 'admin') && !membersLoadedRef.current) {
+    if ((effectiveTab === 'members' || effectiveTab === 'admin' || effectiveTab === 'teachers') && !membersLoadedRef.current) {
       loadMembersData(profileRef.current);
     }
     if ((effectiveTab === 'admin' || effectiveTab === 'settings') && !bugsLoadedRef.current) {
       loadBugsData();
     }
-  }, [user?.id, effectiveTab, loadMembersData, loadBugsData]);
+    if (effectiveTab === 'teachers' && !teachersLoadedRef.current) {
+      loadTeachersData();
+    }
+  }, [user?.id, effectiveTab, loadMembersData, loadBugsData, loadTeachersData]);
 
   const tabs = useMemo(() => {
     const list = [
       { id: 'schedule', label: 'Дневник', icon: CalendarDays },
+      { id: 'teachers', label: 'Учителя', icon: GraduationCap },
       { id: 'members', label: 'Класс', icon: Users }
     ];
     const pendingRequests = hwRequests.filter(r => r.status === 'pending').length;
@@ -1334,6 +1407,22 @@ export default function App() {
                 </div>
               }
             >
+              {effectiveTab === 'teachers' && (
+                <TeachersPage
+                  currentUser={user}
+                  currentProfile={effectiveProfile}
+                  members={members}
+                  teachers={teachers}
+                  teacherReviews={teacherReviews}
+                  teachersLoaded={teachersLoaded}
+                  teachersMissingTable={teachersMissingTable}
+                  onReloadTeachers={loadTeachersData}
+                  onShowToast={showToast}
+                  isOffline={isOffline}
+                  isSyncing={bgSyncing}
+                />
+              )}
+
               {effectiveTab === 'members' && (
                 <MembersPage
                   currentUser={user}

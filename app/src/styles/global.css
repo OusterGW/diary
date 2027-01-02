@@ -1587,6 +1587,21 @@ body.sheet-open .dock-wrap.dock-hidden {
   color: var(--m3-on-secondary-container);
 }
 
+@media (max-width: 400px) {
+  .dock-item {
+    font-size: 10px;
+  }
+
+  :root[data-theme='material'] .dock-item::before {
+    width: 52px;
+  }
+
+  :root[data-theme='material'] .dock-item,
+  :root[data-theme='material'] .dock-wrap.dock-hidden .dock-item {
+    font-size: 11px;
+  }
+}
+
 :root[data-theme='material'] .dock-badge {
   top: 2px;
   right: calc(50% - 20px);

@@ -67,6 +67,7 @@ const ACTIVITY_LABELS = {
   save_announcement: 'Опубликовал объявление',
   hw_request: 'Запросил ДЗ',
   bug_report: 'Отправил отчёт',
+  teacher_review: 'Оставил отзыв',
   switch_page: 'Открыл раздел'
 };
 
@@ -79,6 +80,7 @@ const ACTIVITY_META = {
   save_announcement: { icon: Megaphone, tone: 'is-orange' },
   hw_request: { icon: Inbox, tone: 'is-orange' },
   bug_report: { icon: Bug, tone: 'is-red' },
+  teacher_review: { icon: MessageCircle, tone: 'is-green' },
   switch_page: { icon: MousePointerClick, tone: '' }
 };
 
