@@ -626,7 +626,24 @@
   text-transform: uppercase;
   letter-spacing: 0.03em;
   color: var(--muted);
+}
+
+.sched-detail-hw-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   margin-bottom: 6px;
+}
+
+.sched-detail-stack.has-fab {
+  padding-bottom: 74px;
+}
+
+.sched-detail-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .sched-attach-ext {
@@ -675,21 +692,6 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-
-.sched-detail-top-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.sched-detail-action-btn {
-  flex: 1 1 140px;
-  min-width: 0;
-  white-space: nowrap;
-  font-size: 13px;
-  padding: 0 11px;
-  gap: 6px;
 }
 
 .sched-ai-btn,
@@ -1125,52 +1127,97 @@
 
 /* Material Design 3 Schedule Refinements */
 :root[data-theme='material'] .sched-req-status,
-:root[data-theme='material'] .sched-req-cta,
 :root[data-theme='material'] .sched-page .edit-toolbar,
 :root[data-theme='material'] .sched-summary,
 :root[data-theme='material'] .sched-page .ann-banner {
-  background: var(--m3-card-bg);
+  background: var(--m3-surface-container);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  border: 1px solid var(--card-border);
+  border: none;
   border-radius: 20px;
+  box-shadow: none;
+}
+
+:root[data-theme='material'] .sched-req-cta {
+  height: 40px;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 1px solid var(--m3-outline);
+  border-radius: 20px;
+  color: var(--m3-primary);
+  box-shadow: none;
+}
+
+:root[data-theme='material'] .sched-progress-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--m3-surface-container-highest);
 }
 
 :root[data-theme='material'] .sched-page .lesson-card {
-  background: var(--m3-card-bg);
-  border: 1px solid var(--card-border);
-  border-radius: 20px;
+  background: var(--m3-surface-container-low);
+  border: 1px solid var(--m3-outline-variant);
+  border-radius: 16px;
+  box-shadow: none;
+}
+
+:root[data-theme='material'] .sched-page .lesson-num {
+  border-radius: 50%;
+  background: var(--m3-secondary-container);
+  color: var(--m3-on-secondary-container);
+}
+
+:root[data-theme='material'] .sched-hw-box {
+  background: var(--m3-surface-container-high);
+  border-radius: 12px;
 }
 
 :root[data-theme='material'] .sched-page .lesson-card.is-live {
-  background: color-mix(in srgb, var(--accent) 7%, var(--m3-card-bg));
-  border-color: color-mix(in srgb, var(--accent) 42%, var(--card-border));
+  background: color-mix(in srgb, var(--m3-primary) 8%, var(--m3-surface-container-low));
+  border-color: var(--m3-primary);
+  box-shadow: none;
 }
 
 :root[data-theme='material'] .sched-page .lesson-card.is-exam {
-  background: color-mix(in srgb, var(--orange) 7%, var(--m3-card-bg));
-  border-color: color-mix(in srgb, var(--orange) 42%, var(--card-border));
+  background: color-mix(in srgb, var(--orange) 8%, var(--m3-surface-container-low));
+  border-color: color-mix(in srgb, var(--orange) 52%, var(--m3-outline-variant));
+  box-shadow: none;
 }
 
 :root[data-theme='material'] .sched-page .lesson-card.is-cancelled {
-  background: color-mix(in srgb, var(--red) 7%, var(--m3-card-bg));
-  border-color: color-mix(in srgb, var(--red) 34%, var(--card-border));
+  background: color-mix(in srgb, var(--red) 8%, var(--m3-surface-container-low));
+  border-color: color-mix(in srgb, var(--red) 45%, var(--m3-outline-variant));
 }
 
 :root[data-theme='material'] .sched-ai-box,
 :root[data-theme='material'] .ai-ask-msg.is-model {
-  background: var(--surface-elevated);
-  border: 1px solid var(--card-border);
+  background: var(--m3-surface-container-high);
+  border: none;
   border-radius: 20px;
 }
 
-:root[data-theme='material'] .ai-ask-input {
-  border: 1px solid var(--hairline);
-  border-radius: 16px;
-  background: var(--m3-card-bg);
+:root[data-theme='material'] .ai-ask-chip {
+  border-radius: 8px;
+  border: 1px solid var(--m3-outline);
+  background: transparent;
+  color: var(--m3-on-surface);
 }
 
-:root[data-theme='material'] .ai-ask-attach-btn,
+:root[data-theme='material'] .ai-ask-input {
+  border: 1px solid var(--m3-outline);
+  border-radius: 16px;
+  background: var(--m3-surface-container-lowest);
+}
+
+:root[data-theme='material'] .ai-ask-attach-btn {
+  border-radius: 16px;
+  border: 1px solid var(--m3-outline-variant);
+  background: var(--m3-surface-container-high);
+}
+
 :root[data-theme='material'] .ai-ask-send-btn {
   border-radius: 16px;
+  background: var(--m3-primary-container);
+  color: var(--m3-on-primary-container);
 }

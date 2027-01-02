@@ -79,6 +79,7 @@ export default function BottomSheet({
   fullScreen = false,
   onFullScreenChange = null,
   expandable = true,
+  floatingAction = null,
   children
 }) {
   const isControlledFs = typeof onFullScreenChange === 'function';
@@ -766,6 +767,7 @@ export default function BottomSheet({
             children
           )}
         </div>
+        {floatingAction ? <div className="sheet-floating-action">{floatingAction}</div> : null}
         <div className="sheet-skirt" aria-hidden="true" />
       </div>
     </div>,

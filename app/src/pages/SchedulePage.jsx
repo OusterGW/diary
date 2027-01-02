@@ -26,6 +26,12 @@ import {
 } from 'lucide-react';
 import '../styles/schedule.css';
 import BottomSheet from '../components/BottomSheet';
+function isMobileSharePlatform() {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return /Android|iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
 const HwRequestsList = lazy(() => import('../components/HwRequestsList'));
 const ImageCropModal = lazy(() => import('../components/ImageCropModal'));
 const AiSolutionContent = lazy(() => import('../components/AiSolutionContent'));
@@ -1413,6 +1419,7 @@ export default function SchedulePage({
     const baseText = `${header}\n\n${lines.join('\n')}`;
 
     const canShareFiles =
+      isMobileSharePlatform() &&
       typeof navigator !== 'undefined' &&
       typeof navigator.share === 'function' &&
       typeof navigator.canShare === 'function' &&
@@ -1467,7 +1474,7 @@ export default function SchedulePage({
       textWithLinks += `\n\n🖼 Фото к заданиям:\n${photoLinks.join('\n')}`;
     }
 
-    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    if (isMobileSharePlatform() && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({ title: header, text: textWithLinks });
         return;
@@ -1524,7 +1531,12 @@ export default function SchedulePage({
     };
 
     const baseText = buildText(false);
-    const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof navigator.canShare === 'function' && typeof File === 'function';
+    const canShare =
+      isMobileSharePlatform() &&
+      typeof navigator !== 'undefined' &&
+      typeof navigator.share === 'function' &&
+      typeof navigator.canShare === 'function' &&
+      typeof File === 'function';
     if (photoUrls.length && canShare) {
       try {
         const probe = new File([new Uint8Array([1])], 'probe.jpg', { type: 'image/jpeg' });
@@ -2430,9 +2442,40 @@ export default function SchedulePage({
         onClose={() => setDetailLessonId(null)}
         title={detailLesson ? `${detailLesson.lesson_number}. ${detailLesson.subject}` : ''}
         rightExtra={
-          isAdmin && detailLesson ? (
-            <button type="button" className="sheet-save-btn" onClick={() => openEditor(detailLesson)}>
-              Изменить
+          detailLesson ? (
+            <div className="sched-detail-head-actions">
+              <button
+                type="button"
+                className="sheet-circle-btn tg"
+                onClick={() => {
+                  triggerHaptic('light');
+                  shareLessonTelegram(detailLesson);
+                }}
+                aria-label="Поделиться в Telegram"
+                title="Поделиться в Telegram"
+              >
+                <Send size={15} />
+              </button>
+              {isAdmin && (
+                <button type="button" className="sheet-save-btn" onClick={() => openEditor(detailLesson)}>
+                  Изменить
+                </button>
+              )}
+            </div>
+          ) : null
+        }
+        floatingAction={
+          detailLesson && !detailLesson.is_cancelled && !isWindowLesson(detailLesson) ? (
+            <button
+              type="button"
+              className="sheet-fab-ai"
+              onClick={() => {
+                triggerHaptic('light');
+                setAiAskState({ open: true, lesson: detailLesson });
+              }}
+            >
+              <Sparkles size={16} />
+              <span>Спросить AI</span>
             </button>
           ) : null
         }
@@ -2441,8 +2484,9 @@ export default function SchedulePage({
           const detailLive = getCurrentLessonLiveInfo(detailLesson, lessonTimes, nowDate);
           const detailExam = getLessonExam(detailLesson);
           const detailFiles = getLessonFiles(detailLesson);
+          const hasDetailAi = !detailLesson.is_cancelled && !isWindowLesson(detailLesson);
           return (
-          <div className="stack">
+          <div className={`stack sched-detail-stack ${hasDetailAi ? 'has-fab' : ''}`}>
             <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
               <span className="badge gray">
                 {dayInfo.full}{dayDateStr ? `, ${dayDateStr}` : ''} · {lessonTimes[detailLesson.lesson_number] || detailLesson.lesson_time || '—'}
@@ -2458,33 +2502,20 @@ export default function SchedulePage({
               {detailLesson.is_cancelled && <span className="badge red">Урока не будет</span>}
             </div>
 
-            <div className="sched-detail-top-actions">
-              {!detailLesson.is_cancelled && !isWindowLesson(detailLesson) && (
-                <button
-                  type="button"
-                  className="btn soft sm sched-detail-action-btn"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    setAiAskState({ open: true, lesson: detailLesson });
-                  }}
-                >
-                  <MessageCircle size={15} />
-                  <span>Задать вопрос AI</span>
-                </button>
-              )}
-              <button
-                type="button"
-                className="btn tg-btn sm sched-detail-action-btn"
-                onClick={() => shareLessonTelegram(detailLesson)}
-              >
-                <Send size={15} />
-                <span>Поделиться в Telegram</span>
-              </button>
-            </div>
-
             {detailLesson.homework ? (
               <div className="sched-detail-hw">
-                <div className="sched-detail-hw-label">Домашнее задание</div>
+                <div className="sched-detail-hw-head">
+                  <div className="sched-detail-hw-label">Домашнее задание</div>
+                  <button
+                    type="button"
+                    className="sched-ai-icon-btn"
+                    onClick={() => copyLessonHomework(detailLesson)}
+                    aria-label="Скопировать ДЗ"
+                    title="Скопировать ДЗ"
+                  >
+                    <Copy size={14} />
+                  </button>
+                </div>
                 {renderLinkedText(detailLesson.homework)}
               </div>
             ) : (
@@ -2540,18 +2571,6 @@ export default function SchedulePage({
                   );
                 })}
               </div>
-            )}
-
-            {Boolean(detailLesson.homework?.trim()) && (
-              <button
-                type="button"
-                className="btn soft sm"
-                style={{ width: '100%' }}
-                onClick={() => copyLessonHomework(detailLesson)}
-              >
-                <Copy size={15} />
-                <span>Скопировать ДЗ</span>
-              </button>
             )}
 
             {(() => {

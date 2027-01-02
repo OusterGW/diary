@@ -334,7 +334,7 @@ export default function App() {
       const prefersDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches;
       const isMaterial = themeMode === 'material';
       const isDark = themeMode === 'dark' || ((themeMode === 'auto' || isMaterial) && prefersDark);
-      const bg = isMaterial ? (prefersDark ? '#111318' : '#f7f9fc') : isDark ? '#000000' : '#f2f2f7';
+      const bg = isMaterial ? (prefersDark ? '#141218' : '#fef7ff') : isDark ? '#000000' : '#f2f2f7';
       if (themeMode === 'light' || themeMode === 'dark' || themeMode === 'material') {
         document.documentElement.setAttribute('data-theme', themeMode);
       } else {

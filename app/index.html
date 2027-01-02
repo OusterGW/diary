@@ -15,7 +15,7 @@
       var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
       var isMaterial = mode === 'material';
       var isDark = mode === 'dark' || ((mode === 'auto' || isMaterial) && prefersDark);
-      var bg = isMaterial ? (prefersDark ? '#111318' : '#f7f9fc') : (isDark ? '#000000' : '#f2f2f7');
+      var bg = isMaterial ? (prefersDark ? '#141218' : '#fef7ff') : (isDark ? '#000000' : '#f2f2f7');
       if (mode === 'light' || mode === 'dark' || mode === 'material') {
         document.documentElement.setAttribute('data-theme', mode);
       } else {
