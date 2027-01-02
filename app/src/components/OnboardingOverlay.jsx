@@ -302,17 +302,23 @@ export default function OnboardingOverlay({
                 </span>
               </button>
               <div className="row" style={{ gap: 10 }}>
-                <button type="button" className="btn soft" style={{ flex: 1 }} onClick={() => setStep(1)} disabled={pushBusy}>
+                <button
+                  type="button"
+                  className="btn soft"
+                  style={{ flex: 1, whiteSpace: 'nowrap' }}
+                  onClick={() => setStep(1)}
+                  disabled={pushBusy}
+                >
                   Назад
                 </button>
                 <button
                   type="button"
                   className="btn soft"
-                  style={{ flex: 1 }}
+                  style={{ flex: 1, whiteSpace: 'nowrap' }}
                   onClick={() => (eveningReminder?.configured ? finish() : handleCompleteReminder(false))}
                   disabled={pushBusy}
                 >
-                  {eveningReminder?.configured ? 'Оставить как есть' : 'Позже'}
+                  {eveningReminder?.configured ? 'Пропустить' : 'Позже'}
                 </button>
               </div>
             </div>
