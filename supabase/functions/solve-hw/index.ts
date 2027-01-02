@@ -100,9 +100,9 @@ async function fetchImageInlinePart(url: string) {
   };
 }
 
-function buildGeminiEndpoint(apiKey: string, model: string): string {
+function buildGeminiEndpoint(model: string, useVertex: boolean): string {
   const encodedModel = encodeURIComponent(model);
-  if (apiKey.startsWith('AQ.')) {
+  if (useVertex) {
     return `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodedModel}:generateContent`;
   }
   return `https://generativelanguage.googleapis.com/v1beta/models/${encodedModel}:generateContent`;
@@ -132,6 +132,7 @@ Deno.serve(async req => {
     const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
     const geminiApiKey = (Deno.env.get('GEMINI_API_KEY') || '').trim();
     const geminiModel = (Deno.env.get('GEMINI_MODEL') || 'gemini-2.5-flash').trim() || 'gemini-2.5-flash';
+    const useVertex = (Deno.env.get('GEMINI_USE_VERTEX') || '').trim() === '1';
 
     if (!supabaseUrl || !serviceRoleKey) {
       return jsonResponse({ error: 'Отсутствуют серверные переменные Supabase' }, 500);
@@ -270,7 +271,7 @@ Deno.serve(async req => {
         ? await Promise.all(photoUrls.map(url => fetchImageInlinePart(url)))
         : [];
 
-      const endpoint = buildGeminiEndpoint(geminiApiKey, geminiModel);
+      const endpoint = buildGeminiEndpoint(geminiModel, useVertex);
       const aiRes = await fetch(endpoint, {
         method: 'POST',
         headers: {
@@ -299,6 +300,12 @@ Deno.serve(async req => {
           throw new HttpError(
             502,
             'В Google Cloud не включён Vertex AI API (aiplatform.googleapis.com) для этого ключа.'
+          );
+        }
+        if (aiRes.status === 403) {
+          throw new HttpError(
+            502,
+            'Доступ к Gemini API отклонён (проверьте API-ключ или ограничения региона).'
           );
         }
         if (aiRes.status === 429) {
