@@ -670,6 +670,122 @@
   background: var(--subtle);
 }
 
+/* AI Solver inside Detail Sheet */
+.sched-ai-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sched-ai-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+.sched-ai-box {
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg));
+  border: 0.5px solid color-mix(in srgb, var(--accent) 22%, var(--hairline));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sched-ai-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sched-ai-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--accent);
+}
+
+.sched-ai-badge {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.sched-ai-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sched-ai-icon-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.sched-ai-icon-btn:hover:not(:disabled) {
+  background: var(--subtle);
+  color: var(--text);
+}
+
+.sched-ai-icon-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.sched-ai-body {
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.sched-ai-code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--subtle);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.9em;
+}
+
+.sched-ai-error {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--red-soft);
+  color: var(--red);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+@keyframes schedAiSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sched-ai-spin {
+  animation: schedAiSpin 0.8s linear infinite;
+}
+
 /* Dark theme refinements */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) .sched-page .lesson-card.is-live {
@@ -683,6 +799,9 @@
   }
   :root:not([data-theme='light']) .sched-hw-box {
     background: rgba(255, 255, 255, 0.045);
+  }
+  :root:not([data-theme='light']) .sched-ai-box {
+    background: color-mix(in srgb, var(--accent) 10%, var(--surface-solid));
   }
 }
 
@@ -700,4 +819,8 @@
 
 :root[data-theme='dark'] .sched-hw-box {
   background: rgba(255, 255, 255, 0.045);
+}
+
+:root[data-theme='dark'] .sched-ai-box {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-solid));
 }

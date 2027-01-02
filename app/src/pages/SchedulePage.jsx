@@ -16,6 +16,7 @@ import {
   Megaphone,
   Paperclip,
   Plus,
+  RefreshCw,
   Send,
   Share2,
   Sparkles,
@@ -50,6 +51,7 @@ import {
   supabase
 } from '../lib/supabase';
 import { logAppActivity } from '../services/analytics';
+import { buildLessonAiKey, getMemoryAiSolution, solveLessonHomework } from '../services/aiSolver';
 import {
   triggerAnnouncementPush,
   triggerHwPushNotification,
@@ -134,6 +136,20 @@ function renderLinkedText(text) {
   );
 }
 
+function renderAiSolutionText(text) {
+  const str = String(text || '');
+  const parts = str.split(/(\*\*[^*\n]+?\*\*|`[^`\n]+?`)/g);
+  return parts.map((part, i) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return <strong key={i}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return <code key={i} className="sched-ai-code">{part.slice(1, -1)}</code>;
+    }
+    return part;
+  });
+}
+
 export default function SchedulePage({
   currentUser,
   currentProfile,
@@ -161,6 +177,8 @@ export default function SchedulePage({
   const [contextMenu, setContextMenu] = useState(null); // { lesson, x, y }
   const [detailLessonId, setDetailLessonId] = useState(null);
   const detailLesson = useMemo(() => lessons.find(l => l.id === detailLessonId) || null, [lessons, detailLessonId]);
+  const [aiState, setAiState] = useState({ lessonKey: '', loading: false, solution: '', cached: false, error: '' });
+  const detailAiKeyRef = useRef('');
   const [animateEnter, setAnimateEnter] = useState(!initialLessonsAnimated);
   const [enterAnimKey, setEnterAnimKey] = useState(0);
   const [requestsSheetEverOpened, setRequestsSheetEverOpened] = useState(() => Boolean(requestsSheetOpen));
@@ -351,6 +369,23 @@ export default function SchedulePage({
     return () => {
       active = false;
     };
+  }, [detailLesson]);
+
+  useEffect(() => {
+    const key = buildLessonAiKey(detailLesson);
+    detailAiKeyRef.current = key;
+    if (!key) {
+      setAiState({ lessonKey: '', loading: false, solution: '', cached: false, error: '' });
+      return;
+    }
+    const mem = getMemoryAiSolution(detailLesson);
+    setAiState({
+      lessonKey: key,
+      loading: false,
+      solution: mem?.solution || '',
+      cached: Boolean(mem?.cached),
+      error: ''
+    });
   }, [detailLesson]);
 
   useEffect(() => {
@@ -1418,6 +1453,56 @@ export default function SchedulePage({
     if (!win) window.location.href = tgUrl;
   };
 
+  const handleSolveHomework = async (lesson, force = false) => {
+    if (!lesson) return;
+    if (isOffline) {
+      onShowToast?.('Нет подключения к интернету');
+      return;
+    }
+    const key = buildLessonAiKey(lesson);
+    triggerHaptic('light');
+    setAiState(prev => ({
+      lessonKey: key,
+      loading: true,
+      solution: force ? prev.solution : '',
+      cached: force ? prev.cached : false,
+      error: ''
+    }));
+    try {
+      const res = await solveLessonHomework(lesson, { force });
+      if (detailAiKeyRef.current !== key) return;
+      setAiState({
+        lessonKey: key,
+        loading: false,
+        solution: res.solution,
+        cached: Boolean(res.cached),
+        error: ''
+      });
+    } catch (err) {
+      if (detailAiKeyRef.current !== key) return;
+      const msg = err?.message || 'Не удалось решить задание';
+      setAiState(prev => ({
+        ...prev,
+        lessonKey: key,
+        loading: false,
+        error: msg
+      }));
+      onShowToast?.(msg);
+    }
+  };
+
+  const handleCopyAiSolution = async text => {
+    const str = String(text || '').trim();
+    if (!str) return;
+    try {
+      await navigator.clipboard?.writeText(str);
+      triggerHaptic('light');
+      onShowToast?.('Решение скопировано');
+    } catch (e) {
+      onShowToast?.('Не удалось скопировать решение');
+    }
+  };
+
   const myActiveDayReq = useMemo(
     () =>
       hwRequests.find(
@@ -2308,6 +2393,83 @@ export default function SchedulePage({
                 })}
               </div>
             )}
+
+            {(() => {
+              const canSolveAi =
+                !detailLesson.is_cancelled &&
+                !isWindowLesson(detailLesson) &&
+                (Boolean(detailLesson.homework?.trim()) ||
+                  (Array.isArray(detailLesson.photo_urls) && detailLesson.photo_urls.length > 0));
+              if (!canSolveAi) return null;
+              const currentKey = buildLessonAiKey(detailLesson);
+              const isSameLesson = aiState.lessonKey === currentKey;
+              const isLoading = isSameLesson && aiState.loading;
+              const solution = isSameLesson ? aiState.solution : '';
+              const errorText = isSameLesson ? aiState.error : '';
+
+              return (
+                <div className="sched-ai-wrap">
+                  {(!solution || isLoading) && !solution && (
+                    <button
+                      type="button"
+                      className="btn accent-soft sm sched-ai-btn"
+                      disabled={isLoading}
+                      onClick={() => handleSolveHomework(detailLesson, false)}
+                    >
+                      {isLoading ? (
+                        <>
+                          <span className="spinner xs" />
+                          <span>Решаем...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles size={15} />
+                          <span>Решить с ИИ</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+
+                  {errorText && <div className="sched-ai-error">{errorText}</div>}
+
+                  {solution && (
+                    <div className="sched-ai-box">
+                      <div className="sched-ai-head">
+                        <div className="sched-ai-title">
+                          <Sparkles size={14} />
+                          <span>Решение ИИ</span>
+                          {aiState.cached && <span className="sched-ai-badge">Кэш</span>}
+                        </div>
+                        <div className="sched-ai-actions">
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              className="sched-ai-icon-btn"
+                              disabled={isLoading}
+                              onClick={() => handleSolveHomework(detailLesson, true)}
+                              aria-label="Пересчитать решение"
+                              title="Пересчитать решение"
+                            >
+                              <RefreshCw size={14} className={isLoading ? 'sched-ai-spin' : ''} />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="sched-ai-icon-btn"
+                            onClick={() => handleCopyAiSolution(solution)}
+                            aria-label="Скопировать решение"
+                            title="Скопировать решение"
+                          >
+                            <Copy size={14} />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="sched-ai-body">{renderAiSolutionText(solution)}</div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             <div className="row" style={{ gap: 10, marginTop: 4 }}>
               {Boolean(detailLesson.homework?.trim()) && (
