@@ -790,6 +790,24 @@
   color: #fff;
   border-bottom-right-radius: 6px;
   white-space: pre-wrap;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ai-ask-msg-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ai-ask-msg-photo {
+  width: 84px;
+  height: 84px;
+  object-fit: cover;
+  border-radius: 10px;
+  cursor: pointer;
+  background: rgba(0, 0, 0, 0.16);
 }
 
 .ai-ask-msg.is-model {
@@ -827,11 +845,74 @@
   color: var(--accent);
 }
 
+.ai-ask-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.ai-ask-thumb {
+  position: relative;
+  width: 60px;
+  height: 60px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 0.5px solid var(--hairline);
+  background: var(--subtle);
+  flex-shrink: 0;
+}
+
+.ai-ask-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ai-ask-thumb-remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.68);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .ai-ask-composer {
   display: flex;
   align-items: flex-end;
   gap: 8px;
   padding-top: 4px;
+}
+
+.ai-ask-attach-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  border: 0.5px solid var(--hairline);
+  background: var(--subtle);
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.12s ease, opacity 0.15s ease;
+}
+
+.ai-ask-attach-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.ai-ask-attach-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .ai-ask-input {
@@ -988,41 +1069,52 @@
 
 /* Dark theme refinements */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .sched-page .lesson-card.is-live {
+  :root:not([data-theme='light']):not([data-theme='aurora']) .sched-page .lesson-card.is-live {
     background: color-mix(in srgb, var(--accent) 8%, var(--surface-solid));
   }
-  :root:not([data-theme='light']) .sched-page .lesson-card.is-exam {
+  :root:not([data-theme='light']):not([data-theme='aurora']) .sched-page .lesson-card.is-exam {
     background: color-mix(in srgb, var(--orange) 8%, var(--surface-solid));
   }
-  :root:not([data-theme='light']) .sched-page .lesson-card.is-cancelled {
+  :root:not([data-theme='light']):not([data-theme='aurora']) .sched-page .lesson-card.is-cancelled {
     background: color-mix(in srgb, var(--red) 11%, var(--surface-solid));
   }
-  :root:not([data-theme='light']) .sched-hw-box {
+  :root:not([data-theme='light']):not([data-theme='aurora']) .sched-hw-box {
     background: rgba(255, 255, 255, 0.045);
   }
-  :root:not([data-theme='light']) .sched-ai-box,
-  :root:not([data-theme='light']) .ai-ask-msg.is-model {
+  :root:not([data-theme='light']):not([data-theme='aurora']) .sched-ai-box,
+  :root:not([data-theme='light']):not([data-theme='aurora']) .ai-ask-msg.is-model {
     background: color-mix(in srgb, var(--accent) 10%, var(--surface-solid));
   }
 }
 
-:root[data-theme='dark'] .sched-page .lesson-card.is-live {
+:root[data-theme='dark'] .sched-page .lesson-card.is-live,
+:root[data-theme='aurora'] .sched-page .lesson-card.is-live {
   background: color-mix(in srgb, var(--accent) 8%, var(--surface-solid));
 }
 
-:root[data-theme='dark'] .sched-page .lesson-card.is-exam {
+:root[data-theme='dark'] .sched-page .lesson-card.is-exam,
+:root[data-theme='aurora'] .sched-page .lesson-card.is-exam {
   background: color-mix(in srgb, var(--orange) 8%, var(--surface-solid));
 }
 
-:root[data-theme='dark'] .sched-page .lesson-card.is-cancelled {
+:root[data-theme='dark'] .sched-page .lesson-card.is-cancelled,
+:root[data-theme='aurora'] .sched-page .lesson-card.is-cancelled {
   background: color-mix(in srgb, var(--red) 11%, var(--surface-solid));
 }
 
-:root[data-theme='dark'] .sched-hw-box {
+:root[data-theme='dark'] .sched-hw-box,
+:root[data-theme='aurora'] .sched-hw-box {
   background: rgba(255, 255, 255, 0.045);
 }
 
 :root[data-theme='dark'] .sched-ai-box,
-:root[data-theme='dark'] .ai-ask-msg.is-model {
+:root[data-theme='dark'] .ai-ask-msg.is-model,
+:root[data-theme='aurora'] .sched-ai-box,
+:root[data-theme='aurora'] .ai-ask-msg.is-model {
   background: color-mix(in srgb, var(--accent) 10%, var(--surface-solid));
+}
+
+:root[data-theme='aurora'] .sched-ai-btn {
+  background: linear-gradient(135deg, #7c5cff, #38bdf8);
+  border-color: transparent;
 }

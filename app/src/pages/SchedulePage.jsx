@@ -218,6 +218,7 @@ export default function SchedulePage({
   const reorderingRef = useRef(false);
   const dragRafRef = useRef(0);
   const prefetchedShareRef = useRef({ key: '', files: [] });
+  const prefetchedDayShareRef = useRef({ key: '', files: [] });
   const longPressTimerRef = useRef(0);
   const longPressStartRef = useRef({ x: 0, y: 0 });
   const suppressNextClickRef = useRef(false);
@@ -438,6 +439,48 @@ export default function SchedulePage({
   }, [lessons, pendingReorder]);
 
   const baseDayLessons = useMemo(() => lessonsByDay.get(Number(selectedDay)) || [], [lessonsByDay, selectedDay]);
+
+  useEffect(() => {
+    const activeList = baseDayLessons.filter(l => !isWindowLesson(l));
+    const entries = [];
+    for (const l of activeList) {
+      const urls = Array.isArray(l.photo_urls) ? l.photo_urls.filter(Boolean) : [];
+      for (const url of urls) {
+        if (entries.length >= 10) break;
+        entries.push({ lesson: l, url });
+      }
+      if (entries.length >= 10) break;
+    }
+    if (!entries.length || typeof File !== 'function') {
+      prefetchedDayShareRef.current = { key: '', files: [] };
+      return undefined;
+    }
+    const key = `${selectedDay}:${entries.map(e => e.url).join('|')}`;
+    if (prefetchedDayShareRef.current.key === key && prefetchedDayShareRef.current.files.length) {
+      return undefined;
+    }
+    let active = true;
+    Promise.allSettled(
+      entries.map(async (entry, idx) => {
+        const res = await fetch(entry.url);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const blob = await res.blob();
+        const mime = blob.type && blob.type.startsWith('image/') ? blob.type : 'image/jpeg';
+        const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
+        const num = entry.lesson?.lesson_number ?? idx + 1;
+        return new File([blob], `day-${selectedDay}-lesson-${num}-photo-${idx + 1}.${ext}`, { type: mime });
+      })
+    ).then(settled => {
+      if (!active) return;
+      const files = settled.filter(r => r.status === 'fulfilled' && r.value).map(r => r.value);
+      if (files.length) {
+        prefetchedDayShareRef.current = { key, files };
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [baseDayLessons, selectedDay]);
 
   const isOfflineRef = useRef(isOffline);
   isOfflineRef.current = isOffline;
@@ -1345,6 +1388,7 @@ export default function SchedulePage({
     }
     triggerHaptic('light');
     const header = `📚 ДЗ · ${dayInfo.full}${dayDateStr ? `, ${dayDateStr}` : ''}`;
+    const photoEntries = [];
     const lines = activeList.map(l => {
       const exam = getLessonExam(l);
       const tags = [];
@@ -1352,28 +1396,91 @@ export default function SchedulePage({
       if (exam) tags.push(exam.label && exam.label !== 'Контрольная' ? `К/Р: ${exam.label}` : 'К/Р');
       const tagStr = tags.length ? ` (${tags.join(', ')})` : '';
       const hw = String(l.homework || '').trim();
-      const photos = Array.isArray(l.photo_urls) ? l.photo_urls.length : 0;
+      const urls = Array.isArray(l.photo_urls) ? l.photo_urls.filter(Boolean) : [];
+      for (const url of urls) {
+        if (photoEntries.length < 10) photoEntries.push({ lesson: l, url });
+      }
+      const photos = urls.length;
       const files = getLessonFiles(l).length;
       const extras = [photos ? `фото: ${photos}` : '', files ? `файлы: ${files}` : ''].filter(Boolean).join(', ');
-      const hwPart = hw || (extras ? `[${extras}]` : 'не задано');
+      let hwPart = 'не задано';
+      if (hw && extras) hwPart = `${hw} (${extras})`;
+      else if (hw) hwPart = hw;
+      else if (extras) hwPart = `[${extras}]`;
       return `${l.lesson_number}. ${l.subject}${tagStr} — ${hwPart}`;
     });
-    const fullText = `${header}\n\n${lines.join('\n')}`;
+    const baseText = `${header}\n\n${lines.join('\n')}`;
+
+    const canShareFiles =
+      typeof navigator !== 'undefined' &&
+      typeof navigator.share === 'function' &&
+      typeof navigator.canShare === 'function' &&
+      typeof File === 'function';
+
+    if (photoEntries.length > 0 && canShareFiles) {
+      try {
+        const probe = new File([new Uint8Array([1])], 'probe.jpg', { type: 'image/jpeg' });
+        if (navigator.canShare({ files: [probe], text: baseText })) {
+          const shareKey = `${selectedDay}:${photoEntries.map(e => e.url).join('|')}`;
+          let files =
+            prefetchedDayShareRef.current.key === shareKey ? prefetchedDayShareRef.current.files : null;
+          if (!files || !files.length) {
+            const settled = await Promise.allSettled(
+              photoEntries.map(async (entry, idx) => {
+                const res = await fetch(entry.url);
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const blob = await res.blob();
+                const mime = blob.type && blob.type.startsWith('image/') ? blob.type : 'image/jpeg';
+                const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
+                const num = entry.lesson?.lesson_number ?? idx + 1;
+                return new File([blob], `day-${selectedDay}-lesson-${num}-photo-${idx + 1}.${ext}`, {
+                  type: mime
+                });
+              })
+            );
+            files = settled.filter(r => r.status === 'fulfilled' && r.value).map(r => r.value);
+            if (files.length) {
+              prefetchedDayShareRef.current = { key: shareKey, files };
+            }
+          }
+          if (files.length && navigator.canShare({ files, text: baseText })) {
+            await navigator.share({ title: header, files, text: baseText });
+            return;
+          }
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+        if (err?.name === 'NotAllowedError') {
+          onShowToast?.('Фото загружены — нажмите «Поделиться» ещё раз');
+          return;
+        }
+      }
+    }
+
+    let textWithLinks = baseText;
+    if (photoEntries.length > 0) {
+      const photoLinks = photoEntries.map(
+        (e, i) => `${i + 1}. ${e.lesson.subject}: ${e.url}`
+      );
+      textWithLinks += `\n\n🖼 Фото к заданиям:\n${photoLinks.join('\n')}`;
+    }
 
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
-        await navigator.share({ title: header, text: fullText });
+        await navigator.share({ title: header, text: textWithLinks });
         return;
       } catch (err) {
         if (err?.name === 'AbortError') return;
       }
     }
 
-    const tgUrl = `https://t.me/share/url?url=%20&text=${encodeURIComponent(fullText)}`;
+    const tgUrl = photoEntries.length
+      ? `https://t.me/share/url?url=${encodeURIComponent(photoEntries[0].url)}&text=${encodeURIComponent(textWithLinks)}`
+      : `https://t.me/share/url?url=%20&text=${encodeURIComponent(baseText)}`;
     const win = window.open(tgUrl, '_blank', 'noopener,noreferrer');
     if (!win) {
       try {
-        await navigator.clipboard?.writeText(fullText);
+        await navigator.clipboard?.writeText(textWithLinks);
         onShowToast?.('ДЗ за день скопировано');
       } catch (e) {
         window.location.href = tgUrl;
@@ -3128,6 +3235,7 @@ export default function SchedulePage({
           }
           isOffline={isOffline}
           onShowToast={onShowToast}
+          onOpenLightbox={onOpenLightbox}
         />
       </Suspense>
     </div>

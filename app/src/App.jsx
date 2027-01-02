@@ -236,7 +236,7 @@ export default function App() {
   const [themeMode, setThemeMode] = useState(() => {
     try {
       const saved = localStorage.getItem('diary_theme');
-      return saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : 'auto';
+      return saved === 'light' || saved === 'dark' || saved === 'aurora' || saved === 'auto' ? saved : 'auto';
     } catch (e) {
       return 'auto';
     }
@@ -332,9 +332,10 @@ export default function App() {
 
     const apply = () => {
       const prefersDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches;
-      const isDark = themeMode === 'dark' || (themeMode === 'auto' && prefersDark);
-      const bg = isDark ? '#000000' : '#f2f2f7';
-      if (themeMode === 'light' || themeMode === 'dark') {
+      const isAurora = themeMode === 'aurora';
+      const isDark = isAurora || themeMode === 'dark' || (themeMode === 'auto' && prefersDark);
+      const bg = isAurora ? '#080b14' : isDark ? '#000000' : '#f2f2f7';
+      if (themeMode === 'light' || themeMode === 'dark' || themeMode === 'aurora') {
         document.documentElement.setAttribute('data-theme', themeMode);
       } else {
         document.documentElement.removeAttribute('data-theme');

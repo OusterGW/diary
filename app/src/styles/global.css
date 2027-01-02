@@ -54,6 +54,13 @@ a {
   background: var(--bg);
 }
 
+:root[data-theme='aurora'] .app-shell {
+  background:
+    radial-gradient(ellipse 85% 42% at 50% -8%, rgba(124, 92, 255, 0.2), transparent 68%),
+    radial-gradient(ellipse 55% 32% at 88% 12%, rgba(34, 211, 238, 0.11), transparent 65%),
+    var(--bg);
+}
+
 body.sheet-open {
   overflow: hidden;
 }
@@ -223,6 +230,11 @@ body.sheet-open {
   box-shadow: 0 3px 12px rgba(0, 122, 255, 0.28);
   transition: transform 0.34s var(--ease-ios);
   pointer-events: none;
+}
+
+:root[data-theme='aurora'] .days-bar-slider {
+  background: linear-gradient(135deg, #7c5cff, #38bdf8);
+  box-shadow: 0 4px 16px rgba(124, 92, 255, 0.38);
 }
 
 .days-bar-btn {
@@ -831,13 +843,14 @@ body.sheet-open {
   color: #af52de;
 }
 
-[data-theme='dark'] .badge.purple {
+[data-theme='dark'] .badge.purple,
+[data-theme='aurora'] .badge.purple {
   background: rgba(191, 90, 242, 0.2);
   color: #bf5af2;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .badge.purple {
+  :root:not([data-theme='light']):not([data-theme='aurora']) .badge.purple {
     background: rgba(191, 90, 242, 0.2);
     color: #bf5af2;
   }
@@ -1396,35 +1409,51 @@ body.sheet-open .dock-wrap.dock-hidden {
   pointer-events: auto;
 }
 
-.sheet-card {
+.sheet-shell {
+  position: relative;
   width: 100%;
   max-width: min(var(--app-width), 580px);
   max-height: 92dvh;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  background: var(--surface-solid);
+  display: flex;
+  flex-direction: column;
   border-radius: 28px 28px 0 0;
   box-shadow: var(--sheet-shadow);
-  padding: 0 18px calc(22px + var(--safe-bottom));
   transform: translate3d(0, 100%, 0);
-  transition: transform 0.46s cubic-bezier(0.19, 1, 0.22, 1);
+  transition:
+    transform 0.46s cubic-bezier(0.19, 1, 0.22, 1),
+    max-width 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.38s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
 }
 
-.sheet-backdrop.open .sheet-card {
+.sheet-backdrop.open .sheet-shell {
   transform: translate3d(0, 0, 0);
-  box-shadow: var(--sheet-shadow), 0 460px 0 0 var(--surface-solid);
 }
 
-.sheet-backdrop.is-fullscreen {
-  align-items: stretch;
+.sheet-shell.is-fullscreen {
+  max-width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  border-radius: 0;
+}
+
+.sheet-shell.is-dragging {
+  transition: none !important;
+}
+
+.sheet-card {
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: inherit;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--surface-solid);
+  border-radius: inherit;
+  padding: 0 18px calc(22px + var(--safe-bottom));
 }
 
 .sheet-card.is-fullscreen {
-  max-width: 100%;
-  height: 100%;
-  max-height: 100%;
-  border-radius: 0;
   padding-top: var(--safe-top);
   padding-bottom: calc(14px + var(--safe-bottom));
   display: flex;
@@ -1432,16 +1461,18 @@ body.sheet-open .dock-wrap.dock-hidden {
 }
 
 .sheet-card.is-fullscreen .sheet-head {
-  cursor: default;
-  padding-top: 14px;
+  cursor: grab;
+  padding-top: 20px;
 }
 
-.sheet-card.is-fullscreen .sheet-head::before {
-  display: none;
-}
-
-.sheet-card.is-dragging {
-  transition: none !important;
+.sheet-skirt {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% - 2px);
+  height: 100vh;
+  background: var(--surface-solid);
+  pointer-events: none;
 }
 
 .sheet-head {
@@ -2316,7 +2347,7 @@ input[type="time"].input {
   outline: none;
 }
 
-.sheet-backdrop.open .sheet-card.is-stacked-under {
+.sheet-backdrop.open .sheet-shell.is-stacked-under {
   transform: translate3d(0, -14px, 0) scale(0.955);
   filter: brightness(0.92);
   pointer-events: none;

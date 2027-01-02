@@ -12,9 +12,10 @@
     (function () {
       var mode = 'auto';
       try { mode = localStorage.getItem('diary_theme') || 'auto'; } catch (e) {}
-      var isDark = mode === 'dark' || (mode === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-      var bg = isDark ? '#000000' : '#f2f2f7';
-      if (mode === 'light' || mode === 'dark') {
+      var isAurora = mode === 'aurora';
+      var isDark = isAurora || mode === 'dark' || (mode === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      var bg = isAurora ? '#080b14' : (isDark ? '#000000' : '#f2f2f7');
+      if (mode === 'light' || mode === 'dark' || mode === 'aurora') {
         document.documentElement.setAttribute('data-theme', mode);
       } else {
         document.documentElement.removeAttribute('data-theme');
@@ -31,11 +32,11 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icon.png" />
   <link rel="apple-touch-icon" href="./icon.png" />
-  <script type="module" crossorigin src="./assets/index-CqHhjecz.js"></script>
+  <script type="module" crossorigin src="./assets/index-DbBI-QQF.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/react-pcoHEaBX.js">
   <link rel="modulepreload" crossorigin href="./assets/icons-DBJTMNmr.js">
   <link rel="modulepreload" crossorigin href="./assets/supabase-C0j3487_.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-DzEDkrUP.css">
+  <link rel="stylesheet" crossorigin href="./assets/index-JWMop23X.css">
 </head>
 
 <body>

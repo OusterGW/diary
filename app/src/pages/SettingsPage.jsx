@@ -21,6 +21,7 @@ import {
   Moon,
   Send,
   ShieldCheck,
+  Sparkles,
   Sun,
   Trash2,
   User,
@@ -71,7 +72,8 @@ const MAX_BUG_MEDIA_COUNT = 6;
 const THEME_OPTIONS = [
   { id: 'auto', label: 'Авто', icon: Monitor },
   { id: 'light', label: 'Светлая', icon: Sun },
-  { id: 'dark', label: 'Тёмная', icon: Moon }
+  { id: 'dark', label: 'Тёмная', icon: Moon },
+  { id: 'aurora', label: 'Аврора', icon: Sparkles }
 ];
 
 function formatShortDateTime(iso) {
@@ -650,7 +652,7 @@ export default function SettingsPage({
         ? { label: 'Администратор', cls: 'is-admin' }
         : { label: 'Ученик', cls: '' };
 
-  const themeIdx = themeMode === 'light' ? 1 : themeMode === 'dark' ? 2 : 0;
+  const themeIdx = Math.max(0, THEME_OPTIONS.findIndex(opt => opt.id === themeMode));
 
   const pushSubText = !pushState.supported
     ? isIosDevice() && !isStandalonePwa()

@@ -142,22 +142,32 @@ export async function getAiAskStatus() {
   };
 }
 
-export async function askAiQuestion({ question, lessonId = null, history = [] }) {
+export async function askAiQuestion({ question = '', lessonId = null, history = [], images = [] }) {
   const q = String(question || '').trim();
-  if (!q) {
-    throw new Error('Введите вопрос');
+  const cleanImages = Array.isArray(images)
+    ? images
+        .filter(i => i?.data && i?.mimeType)
+        .slice(0, 4)
+        .map(i => ({ mimeType: i.mimeType, data: i.data }))
+    : [];
+
+  if (!q && !cleanImages.length) {
+    throw new Error('Введите вопрос или прикрепите фото');
   }
 
   await getAccessSession();
 
-  const { data, error } = await supabase.functions.invoke('solve-hw', {
-    body: {
-      action: 'ask',
-      question: q,
-      lessonId: lessonId || null,
-      history
-    }
-  });
+  const body = {
+    action: 'ask',
+    question: q,
+    lessonId: lessonId || null,
+    history
+  };
+  if (cleanImages.length > 0) {
+    body.images = cleanImages;
+  }
+
+  const { data, error } = await supabase.functions.invoke('solve-hw', { body });
 
   if (error) {
     const parsed = await extractInvokeError(error, 'Не удалось получить ответ от ИИ');
