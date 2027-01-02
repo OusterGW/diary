@@ -284,8 +284,8 @@ body.sheet-open {
 
 :root[data-theme='material'] .days-bar {
   border-radius: 20px;
-  background: transparent;
-  border: 1px solid var(--m3-outline);
+  background: var(--m3-surface-container);
+  border: 1px solid var(--m3-outline-soft);
   padding: 0;
   overflow: hidden;
 }
@@ -299,7 +299,7 @@ body.sheet-open {
   border-radius: 0;
   color: var(--m3-on-surface);
   font-weight: 500;
-  border-right: 1px solid var(--m3-outline);
+  border-right: 1px solid var(--hairline);
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
@@ -377,6 +377,22 @@ body.sheet-open {
 
 .seg-btn.active {
   color: var(--text);
+}
+
+:root[data-theme='material'] .segmented {
+  background: var(--m3-surface-container);
+  border-radius: 20px;
+}
+
+:root[data-theme='material'] .seg-slider {
+  background: var(--m3-secondary-container);
+  border: none;
+  box-shadow: none;
+  border-radius: 17px;
+}
+
+:root[data-theme='material'] .seg-btn.active {
+  color: var(--m3-on-secondary-container);
 }
 
 /* Buttons */
@@ -1065,7 +1081,7 @@ button.ios-row:active {
   width: 52px;
   height: 32px;
   background: var(--m3-surface-container-highest);
-  border: 2px solid var(--m3-outline);
+  border: 1.5px solid var(--m3-outline);
   padding: 0;
   display: inline-flex;
   align-items: center;
@@ -1515,7 +1531,7 @@ body.sheet-open .dock-wrap.dock-hidden {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   border: none;
-  border-top: 1px solid var(--m3-outline-variant);
+  border-top: none;
   box-shadow: none;
 }
 
@@ -1642,6 +1658,8 @@ body.sheet-open .dock-wrap.dock-hidden {
   flex: 1 1 auto;
   min-height: 0;
   max-height: inherit;
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--surface-solid);
@@ -1649,11 +1667,13 @@ body.sheet-open .dock-wrap.dock-hidden {
   padding: 0 18px calc(22px + var(--safe-bottom));
 }
 
+.sheet-card > * {
+  flex-shrink: 0;
+}
+
 .sheet-card.is-fullscreen {
   padding-top: var(--safe-top);
   padding-bottom: calc(14px + var(--safe-bottom));
-  display: flex;
-  flex-direction: column;
 }
 
 .sheet-card.is-fullscreen .sheet-head {

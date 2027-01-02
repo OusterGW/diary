@@ -428,21 +428,28 @@ a.settings-row:active {
 
 /* Material Design 3 Settings Refinements */
 :root[data-theme='material'] .settings-hero-card,
-:root[data-theme='material'] .settings-group {
+:root[data-theme='material'] .settings-group,
+:root[data-theme='material'] .settings-signout-group {
   background: var(--m3-surface-container-low);
-  border: 1px solid var(--m3-outline-variant);
-  border-radius: 16px;
+  border: none;
+  border-radius: 20px;
+  box-shadow: var(--card-shadow);
+}
+
+:root[data-theme='material'] .settings-hero-avatar-wrap {
+  background: var(--m3-surface-container-high);
+  border: none;
   box-shadow: none;
 }
 
 :root[data-theme='material'] .settings-hero-card::before {
   background:
-    radial-gradient(ellipse 90% 60% at 50% -10%, color-mix(in srgb, var(--hero-tint, var(--m3-primary)) 12%, transparent), transparent 72%);
+    radial-gradient(ellipse 90% 60% at 50% -10%, color-mix(in srgb, var(--hero-tint, var(--m3-primary)) 14%, transparent), transparent 72%);
 }
 
 :root[data-theme='material'] .settings-theme-seg {
-  background: transparent;
-  border: 1px solid var(--m3-outline);
+  background: var(--m3-surface-container);
+  border: 1px solid var(--m3-outline-soft);
   border-radius: 20px;
   padding: 0;
   overflow: hidden;
@@ -456,7 +463,7 @@ a.settings-row:active {
   border-radius: 0;
   color: var(--m3-on-surface);
   font-weight: 500;
-  border-right: 1px solid var(--m3-outline);
+  border-right: 1px solid var(--hairline);
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
@@ -468,6 +475,13 @@ a.settings-row:active {
   background: var(--m3-secondary-container);
   color: var(--m3-on-secondary-container);
   font-weight: 600;
+}
+
+:root[data-theme='material'] .settings-profile-edit-top,
+:root[data-theme='material'] .settings-bug-card,
+:root[data-theme='material'] .settings-bug-desc-box {
+  background: var(--m3-surface-container-high);
+  border: none;
 }
 
 /* Push Guidance Banner */

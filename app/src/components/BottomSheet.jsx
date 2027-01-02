@@ -150,6 +150,7 @@ export default function BottomSheet({
     }
     fsCleanupRef.current.onEnd = null;
     if (shell) {
+      delete shell.dataset.resizing;
       shell.style.transition = '';
       shell.style.height = '';
       shell.style.maxHeight = '';
@@ -167,6 +168,7 @@ export default function BottomSheet({
     }
     clearFsInlineAnim();
     animatingFsRef.current = true;
+    shell.dataset.resizing = 'true';
     shell.style.transition = 'none';
     shell.style.height = `${fromH}px`;
     shell.style.maxHeight = `${Math.max(fromH, toH)}px`;
@@ -300,6 +302,7 @@ export default function BottomSheet({
     }
 
     animatingFsRef.current = true;
+    shell.dataset.resizing = 'true';
     shell.style.transition = 'none';
     shell.style.height = `${fromH}px`;
     shell.style.maxHeight = `${Math.max(fromH, toH)}px`;
@@ -703,6 +706,8 @@ export default function BottomSheet({
     }
   }
 
+  const isHeightDragging = dragState.active && (dragState.mode === 'expand' || dragState.mode === 'collapse');
+
   const renderedRightExtra =
     rightExtra ||
     (onBack ? (
@@ -720,13 +725,13 @@ export default function BottomSheet({
     >
       <div
         ref={shellRef}
-        className={`sheet-shell ${effectiveFullScreen ? 'is-fullscreen' : ''} ${dragState.active ? 'is-dragging' : ''} ${visible && stackPos.isUnder ? 'is-stacked-under' : ''}`}
+        className={`sheet-shell ${effectiveFullScreen ? 'is-fullscreen' : ''} ${dragState.active ? 'is-dragging' : ''} ${isHeightDragging ? 'is-resizing' : ''} ${visible && stackPos.isUnder ? 'is-stacked-under' : ''}`}
         style={shellStyle}
       >
         <div
           ref={cardRef}
           tabIndex={-1}
-          className={`sheet-card ${effectiveFullScreen ? 'is-fullscreen' : ''} ${dragState.active ? 'is-dragging' : ''}`}
+          className={`sheet-card ${effectiveFullScreen ? 'is-fullscreen' : ''} ${dragState.active ? 'is-dragging' : ''} ${isHeightDragging ? 'is-resizing' : ''}`}
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
           onTouchCancel={handleTouchEnd}

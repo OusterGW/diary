@@ -707,19 +707,19 @@
   gap: 8px;
 }
 
+.sheet-card > .ai-ask-root,
 .ai-ask-root {
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-.ai-ask-root.is-fullscreen {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
 }
 
+.sheet-shell.is-fullscreen .ai-ask-messages,
+.sheet-shell.is-resizing .ai-ask-messages,
+.sheet-shell[data-resizing='true'] .ai-ask-messages,
 .ai-ask-root.is-fullscreen .ai-ask-messages {
-  flex: 1;
   max-height: none;
 }
 
@@ -733,12 +733,19 @@
   color: var(--red);
   font-size: 13.5px;
   line-height: 1.4;
+  flex-shrink: 0;
+}
+
+.ai-ask-root > .sched-ai-error {
+  flex-shrink: 0;
 }
 
 .ai-ask-messages {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  flex: 1 1 auto;
+  min-height: 0;
   max-height: 46dvh;
   overflow-y: auto;
   padding-right: 2px;
@@ -867,6 +874,7 @@
   flex-wrap: wrap;
   gap: 8px;
   padding-top: 2px;
+  flex-shrink: 0;
 }
 
 .ai-ask-thumb {
@@ -906,6 +914,7 @@
   align-items: flex-end;
   gap: 8px;
   padding-top: 4px;
+  flex-shrink: 0;
 }
 
 .ai-ask-attach-btn {
@@ -1140,10 +1149,10 @@
 
 :root[data-theme='material'] .sched-req-cta {
   height: 40px;
-  background: transparent;
+  background: var(--m3-surface-container);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  border: 1px solid var(--m3-outline);
+  border: none;
   border-radius: 20px;
   color: var(--m3-primary);
   box-shadow: none;
@@ -1157,9 +1166,9 @@
 
 :root[data-theme='material'] .sched-page .lesson-card {
   background: var(--m3-surface-container-low);
-  border: 1px solid var(--m3-outline-variant);
-  border-radius: 16px;
-  box-shadow: none;
+  border: none;
+  border-radius: 18px;
+  box-shadow: var(--card-shadow);
 }
 
 :root[data-theme='material'] .sched-page .lesson-num {
@@ -1169,25 +1178,29 @@
 }
 
 :root[data-theme='material'] .sched-hw-box {
-  background: var(--m3-surface-container-high);
+  background: var(--m3-surface-container);
   border-radius: 12px;
 }
 
 :root[data-theme='material'] .sched-page .lesson-card.is-live {
-  background: color-mix(in srgb, var(--m3-primary) 8%, var(--m3-surface-container-low));
-  border-color: var(--m3-primary);
-  box-shadow: none;
+  background: color-mix(in srgb, var(--m3-primary) 11%, var(--m3-surface-container-low));
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--m3-primary) 65%, transparent);
 }
 
 :root[data-theme='material'] .sched-page .lesson-card.is-exam {
-  background: color-mix(in srgb, var(--orange) 8%, var(--m3-surface-container-low));
-  border-color: color-mix(in srgb, var(--orange) 52%, var(--m3-outline-variant));
-  box-shadow: none;
+  background: color-mix(in srgb, var(--orange) 10%, var(--m3-surface-container-low));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--orange) 42%, transparent);
 }
 
 :root[data-theme='material'] .sched-page .lesson-card.is-cancelled {
-  background: color-mix(in srgb, var(--red) 8%, var(--m3-surface-container-low));
-  border-color: color-mix(in srgb, var(--red) 45%, var(--m3-outline-variant));
+  background: color-mix(in srgb, var(--red) 10%, var(--m3-surface-container-low));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 36%, transparent);
+}
+
+:root[data-theme='material'] .sched-detail-hw,
+:root[data-theme='material'] .sched-editor-meta {
+  background: var(--m3-surface-container-high);
+  border: none;
 }
 
 :root[data-theme='material'] .sched-ai-box,
@@ -1198,21 +1211,25 @@
 }
 
 :root[data-theme='material'] .ai-ask-chip {
-  border-radius: 8px;
-  border: 1px solid var(--m3-outline);
-  background: transparent;
+  border-radius: 12px;
+  border: none;
+  background: var(--m3-surface-container-high);
   color: var(--m3-on-surface);
 }
 
 :root[data-theme='material'] .ai-ask-input {
-  border: 1px solid var(--m3-outline);
+  border: 1px solid var(--m3-outline-soft);
   border-radius: 16px;
-  background: var(--m3-surface-container-lowest);
+  background: var(--m3-surface-container-high);
+}
+
+:root[data-theme='material'] .ai-ask-input:focus {
+  border-color: var(--m3-primary);
 }
 
 :root[data-theme='material'] .ai-ask-attach-btn {
   border-radius: 16px;
-  border: 1px solid var(--m3-outline-variant);
+  border: none;
   background: var(--m3-surface-container-high);
 }
 

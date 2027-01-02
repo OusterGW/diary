@@ -580,3 +580,30 @@
 .req-empty-action {
   margin-top: 6px;
 }
+
+/* Material Design 3 Requests Refinements */
+:root[data-theme='material'] .req-summary-card,
+:root[data-theme='material'] .req-card,
+:root[data-theme='material'] .req-empty {
+  background: var(--m3-surface-container-low);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: none;
+  box-shadow: var(--card-shadow);
+}
+
+:root[data-theme='material'] .req-filter-rail {
+  background: var(--m3-surface-container);
+  border: none;
+}
+
+:root[data-theme='material'] .req-filter-pill.is-active {
+  background: var(--m3-secondary-container);
+  color: var(--m3-on-secondary-container);
+  box-shadow: none;
+}
+
+:root[data-theme='material'] .req-comment {
+  background: var(--m3-surface-container-high);
+  border: none;
+}

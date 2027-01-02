@@ -581,3 +581,28 @@
   font-size: 13px;
   font-weight: 600;
 }
+
+/* Material Design 3 Members Refinements */
+:root[data-theme='material'] .members-page .member-card,
+:root[data-theme='material'] .members-page .members-search,
+:root[data-theme='material'] .members-empty {
+  background: var(--m3-surface-container-low);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: none;
+  box-shadow: var(--card-shadow);
+}
+
+:root[data-theme='material'] .members-filter-chip {
+  background: var(--m3-surface-container);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: none;
+  box-shadow: none;
+}
+
+:root[data-theme='material'] .members-edit-hero,
+:root[data-theme='material'] .members-role-preview {
+  background: var(--m3-surface-container-high);
+  border: none;
+}

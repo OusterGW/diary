@@ -131,42 +131,44 @@
   --m3-on-secondary-container: #1d192b;
   --m3-tertiary-container: #ffd8e4;
   --m3-on-tertiary-container: #31111d;
-  --m3-surface: #fef7ff;
+  --m3-surface: #f4effa;
   --m3-surface-container-lowest: #ffffff;
-  --m3-surface-container-low: #f7f2fa;
-  --m3-surface-container: #f3edf7;
-  --m3-surface-container-high: #ece6f0;
-  --m3-surface-container-highest: #e6e0e9;
+  --m3-surface-container-low: #ffffff;
+  --m3-surface-container: #ece6f5;
+  --m3-surface-container-high: #e3dbf0;
+  --m3-surface-container-highest: #d9cfe8;
   --m3-on-surface: #1d1b20;
   --m3-on-surface-variant: #49454f;
   --m3-outline: #79747e;
   --m3-outline-variant: #cac4d0;
+  --m3-outline-soft: rgba(121, 116, 126, 0.24);
+  --m3-on-accent-fill: #ffffff;
 
-  --bg: #fef7ff;
-  --surface: #f7f2fa;
-  --surface-solid: #f7f2fa;
-  --surface-elevated: #ece6f0;
-  --subtle: #e6e0e9;
-  --subtle-strong: #d8d1dd;
+  --bg: #f4effa;
+  --surface: #ffffff;
+  --surface-solid: #ffffff;
+  --surface-elevated: #e3dbf0;
+  --subtle: #d9cfe8;
+  --subtle-strong: #cbc0de;
 
-  --glass-bg: #f3edf7;
-  --glass-bg-strong: #f3edf7;
-  --glass-border: #cac4d0;
+  --glass-bg: #ece6f5;
+  --glass-bg-strong: #ece6f5;
+  --glass-border: rgba(73, 69, 79, 0.07);
   --glass-shadow: 0 2px 6px 2px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.12);
 
   --text: #1d1b20;
   --text-secondary: #49454f;
   --muted: #79747e;
-  --hairline: #cac4d0;
-  --card-border: #cac4d0;
-  --surface-elevated-soft: #f3edf7;
-  --photo-border: #cac4d0;
+  --hairline: rgba(73, 69, 79, 0.11);
+  --card-border: rgba(73, 69, 79, 0.06);
+  --surface-elevated-soft: #ece6f5;
+  --photo-border: rgba(73, 69, 79, 0.12);
 
   --accent: #6750a4;
   --accent-soft: #eaddff;
   --accent-text: #ffffff;
   --m3-on-container: #21005d;
-  --m3-card-bg: #f7f2fa;
+  --m3-card-bg: #ffffff;
   --focus-ring: rgba(103, 80, 164, 0.36);
 
   --green: #146c2e;
@@ -176,7 +178,7 @@
   --orange: #b06000;
   --orange-soft: #ffdf9e;
 
-  --card-shadow: none;
+  --card-shadow: 0 1px 2px rgba(29, 27, 32, 0.05);
   --sheet-shadow: 0 -4px 16px rgba(0, 0, 0, 0.16);
 }
 
@@ -190,42 +192,44 @@
     --m3-on-secondary-container: #e8def8;
     --m3-tertiary-container: #633b48;
     --m3-on-tertiary-container: #ffd8e4;
-    --m3-surface: #141218;
-    --m3-surface-container-lowest: #0f0d13;
-    --m3-surface-container-low: #1d1b20;
-    --m3-surface-container: #211f26;
-    --m3-surface-container-high: #2b2930;
-    --m3-surface-container-highest: #36343b;
+    --m3-surface: #110f15;
+    --m3-surface-container-lowest: #0c0a10;
+    --m3-surface-container-low: #1e1b24;
+    --m3-surface-container: #25222d;
+    --m3-surface-container-high: #2e2a38;
+    --m3-surface-container-highest: #393446;
     --m3-on-surface: #e6e0e9;
     --m3-on-surface-variant: #cac4d0;
     --m3-outline: #938f99;
     --m3-outline-variant: #49454f;
+    --m3-outline-soft: rgba(147, 143, 153, 0.26);
+    --m3-on-accent-fill: #1b1622;
 
-    --bg: #141218;
-    --surface: #1d1b20;
-    --surface-solid: #1d1b20;
-    --surface-elevated: #2b2930;
-    --subtle: #36343b;
-    --subtle-strong: #45424c;
+    --bg: #110f15;
+    --surface: #1e1b24;
+    --surface-solid: #1e1b24;
+    --surface-elevated: #2e2a38;
+    --subtle: #393446;
+    --subtle-strong: #464056;
 
-    --glass-bg: #211f26;
-    --glass-bg-strong: #2b2930;
-    --glass-border: #49454f;
+    --glass-bg: #25222d;
+    --glass-bg-strong: #2e2a38;
+    --glass-border: rgba(230, 224, 233, 0.06);
     --glass-shadow: 0 4px 12px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.32);
 
     --text: #e6e0e9;
     --text-secondary: #cac4d0;
     --muted: #938f99;
-    --hairline: #49454f;
-    --card-border: #49454f;
-    --surface-elevated-soft: #211f26;
-    --photo-border: #49454f;
+    --hairline: rgba(230, 224, 233, 0.09);
+    --card-border: rgba(230, 224, 233, 0.05);
+    --surface-elevated-soft: #25222d;
+    --photo-border: rgba(230, 224, 233, 0.1);
 
     --accent: #d0bcff;
     --accent-soft: #4f378b;
     --accent-text: #381e72;
     --m3-on-container: #eaddff;
-    --m3-card-bg: #1d1b20;
+    --m3-card-bg: #1e1b24;
     --focus-ring: rgba(208, 188, 255, 0.42);
 
     --green: #6dd58c;

@@ -43,6 +43,7 @@ import {
   compressImage,
   DAYS,
   DEFAULT_BASE_SCHEDULE,
+  formatDayDateRu,
   formatDayDateShort,
   formatFileSize,
   getCurrentLessonLiveInfo,
@@ -418,7 +419,7 @@ export default function SchedulePage({
   const eyebrowDir = eyebrowTrackRef.current.dir;
   const eyebrowDayInfo = DAYS.find(d => d.id === barSelectedDay) || DAYS[0];
   const eyebrowDateStr = useMemo(
-    () => formatDayDateShort(getDateForWeekday(barSelectedDay, nowDate, { afterFriSchool })),
+    () => formatDayDateRu(getDateForWeekday(barSelectedDay, nowDate, { afterFriSchool })),
     [barSelectedDay, nowDate, afterFriSchool]
   );
 
@@ -2451,10 +2452,10 @@ export default function SchedulePage({
                   triggerHaptic('light');
                   shareLessonTelegram(detailLesson);
                 }}
-                aria-label="Поделиться в Telegram"
-                title="Поделиться в Telegram"
+                aria-label="Поделиться"
+                title="Поделиться"
               >
-                <Send size={15} />
+                <Share2 size={15} />
               </button>
               {isAdmin && (
                 <button type="button" className="sheet-save-btn" onClick={() => openEditor(detailLesson)}>
@@ -2485,11 +2486,15 @@ export default function SchedulePage({
           const detailExam = getLessonExam(detailLesson);
           const detailFiles = getLessonFiles(detailLesson);
           const hasDetailAi = !detailLesson.is_cancelled && !isWindowLesson(detailLesson);
+          const detailDayInfo = DAYS.find(d => d.id === Number(detailLesson.day_of_week)) || dayInfo;
+          const detailDateRu = formatDayDateRu(
+            getDateForWeekday(Number(detailLesson.day_of_week) || selectedDay, nowDate, { afterFriSchool })
+          );
           return (
           <div className={`stack sched-detail-stack ${hasDetailAi ? 'has-fab' : ''}`}>
             <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
               <span className="badge gray">
-                {dayInfo.full}{dayDateStr ? `, ${dayDateStr}` : ''} · {lessonTimes[detailLesson.lesson_number] || detailLesson.lesson_time || '—'}
+                {detailDayInfo.full}{detailDateRu ? `, ${detailDateRu}` : ''} · {lessonTimes[detailLesson.lesson_number] || detailLesson.lesson_time || '—'}
               </span>
               {detailLive && <span className="live-pill">До конца {detailLive.remainingMin} мин</span>}
               {detailExam && (
@@ -3231,8 +3236,8 @@ export default function SchedulePage({
                     shareLessonTelegram(l);
                   }}
                 >
-                  <Send size={16} />
-                  <span>Поделиться уроком</span>
+                  <Share2 size={16} />
+                  <span>Поделиться</span>
                 </button>
               )}
               {isAdmin && (
