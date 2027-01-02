@@ -291,6 +291,91 @@ Deno.serve(async req => {
       return { sent, total: uniqueSubs.length, cleaned: staleEndpoints.length + duplicateIds.length, failed: failedStatuses.length };
     }
 
+    async function processDueScheduledBroadcasts() {
+      const nowIso = new Date().toISOString();
+      const { data: dueRows, error: dueErr } = await adminClient
+        .from('scheduled_broadcasts')
+        .select('id, created_by, title, description, include_self')
+        .eq('status', 'pending')
+        .lte('scheduled_at', nowIso)
+        .order('scheduled_at', { ascending: true })
+        .limit(10);
+
+      if (dueErr) {
+        const msg = String(dueErr.message || '').toLowerCase();
+        if (dueErr.code === '42P01' || dueErr.code === 'PGRST205' || msg.includes('scheduled_broadcasts')) {
+          return { processed: 0, sent: 0 };
+        }
+        throw dueErr;
+      }
+
+      if (!dueRows?.length) {
+        return { processed: 0, sent: 0 };
+      }
+
+      let processed = 0;
+      let totalSent = 0;
+
+      for (const row of dueRows) {
+        const { data: claimed, error: claimErr } = await adminClient
+          .from('scheduled_broadcasts')
+          .update({ status: 'processing', updated_at: new Date().toISOString() })
+          .eq('id', row.id)
+          .eq('status', 'pending')
+          .select('id')
+          .maybeSingle();
+
+        if (claimErr || !claimed) continue;
+
+        try {
+          let subsQuery = adminClient
+            .from('push_subscriptions')
+            .select('id, user_id, endpoint, p256dh, auth, user_agent, updated_at')
+            .order('updated_at', { ascending: false });
+
+          if (!row.include_self && row.created_by) {
+            subsQuery = subsQuery.neq('user_id', row.created_by);
+          }
+
+          const { data: subs, error: subsErr } = await subsQuery;
+          if (subsErr) throw subsErr;
+
+          const recipients = new Set((subs || []).map(s => s.user_id)).size;
+          const stats = await dispatchPushToSubscriptions(subs || [], {
+            title: String(row.title || '').trim().slice(0, 120),
+            body: String(row.description || '').trim().slice(0, 500),
+            page: 'hw',
+            tag: `diary-update-${row.id}`
+          });
+
+          await adminClient
+            .from('scheduled_broadcasts')
+            .update({
+              status: 'sent',
+              sent_at: new Date().toISOString(),
+              sent_count: stats.sent,
+              total_count: stats.total,
+              recipients_count: recipients,
+              error_message: null
+            })
+            .eq('id', row.id);
+
+          processed++;
+          totalSent += stats.sent;
+        } catch (err) {
+          await adminClient
+            .from('scheduled_broadcasts')
+            .update({
+              status: 'failed',
+              error_message: err instanceof Error ? err.message : 'Send error'
+            })
+            .eq('id', row.id);
+        }
+      }
+
+      return { processed, sent: totalSent };
+    }
+
     // Режим 3: уведомление всем пользователям о добавленном или обновлённом ДЗ по предмету
     if (body?.type === 'lesson_hw') {
       const authHeader = req.headers.get('authorization') || '';
@@ -696,6 +781,8 @@ Deno.serve(async req => {
         return jsonResponse({ error: 'Unauthorized cron call' }, 401);
       }
 
+      const scheduledBroadcasts = await processDueScheduledBroadcasts().catch(() => ({ processed: 0, sent: 0 }));
+
       const getLocalParts = (now: Date, timezone: string, utcOffsetMin: number) => {
         if (timezone) {
           try {
@@ -817,7 +904,7 @@ Deno.serve(async req => {
         return jsonResponse({ error: remErr.message }, 500);
       }
       if (!reminders?.length) {
-        return jsonResponse({ ok: true, checked: 0, sent: 0 });
+        return jsonResponse({ ok: true, checked: 0, sent: 0, scheduledBroadcasts });
       }
 
       const now = new Date();
@@ -836,7 +923,7 @@ Deno.serve(async req => {
         });
 
       if (!due.length) {
-        return jsonResponse({ ok: true, checked: reminders.length, due: 0, sent: 0 });
+        return jsonResponse({ ok: true, checked: reminders.length, due: 0, sent: 0, scheduledBroadcasts });
       }
 
       const userIds = due.map(d => d.user_id);
@@ -903,7 +990,8 @@ Deno.serve(async req => {
         checked: reminders.length,
         due: due.length,
         sentUsers,
-        sent: totalPushes
+        sent: totalPushes,
+        scheduledBroadcasts
       });
     }
 
@@ -1038,6 +1126,37 @@ Deno.serve(async req => {
       });
 
       return jsonResponse({ ok: true, recipients, ...stats });
+    }
+
+    // Режим 11: обработка наступивших отложенных рассылок (cron или ручной вызов супер-админа)
+    if (body?.type === 'process_scheduled_broadcasts') {
+      const incomingSecret = req.headers.get('x-webhook-secret') || '';
+      const authHeader = req.headers.get('authorization') || '';
+      const isServiceAuth = authHeader === `Bearer ${serviceRoleKey}`;
+      const isSecretValid = Boolean(webhookSecret && incomingSecret === webhookSecret);
+
+      if (!isServiceAuth && !isSecretValid) {
+        if (!authHeader) return jsonResponse({ error: 'Unauthorized' }, 401);
+        const userClient = createClient(supabaseUrl, supabaseAnonKey || serviceRoleKey, {
+          global: { headers: { Authorization: authHeader } }
+        });
+        const { data: userRes, error: authErr } = await userClient.auth.getUser();
+        const caller = userRes?.user;
+        if (authErr || !caller) return jsonResponse({ error: 'Invalid user token' }, 401);
+
+        const { data: callerProfile } = await adminClient
+          .from('profiles')
+          .select('role')
+          .eq('id', caller.id)
+          .single();
+
+        if (callerProfile?.role !== 'super_admin') {
+          return jsonResponse({ error: 'Forbidden' }, 403);
+        }
+      }
+
+      const result = await processDueScheduledBroadcasts();
+      return jsonResponse({ ok: true, ...result });
     }
 
     let hwRequest: {

@@ -39,7 +39,12 @@ import {
   supabase,
   withTimeout
 } from '../lib/supabase';
-import { sendBroadcastUpdatePush, triggerBugCommentPush, triggerBugStatusPush } from '../services/push';
+import {
+  sendBroadcastUpdatePush,
+  triggerBugCommentPush,
+  triggerBugStatusPush,
+  triggerProcessScheduledBroadcasts
+} from '../services/push';
 import '../styles/admin.css';
 
 let statsCache = {
@@ -105,6 +110,31 @@ function computeEndMinutes(cfg) {
     }
   }
   return cursor;
+}
+
+function formatLocalDateTimeInput(date) {
+  const d = date instanceof Date ? date : new Date(date);
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mi = String(d.getMinutes()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}T${hh}:${mi}`;
+}
+
+function getDefaultScheduledTimeInput() {
+  const d = new Date(Date.now() + 60 * 60 * 1000);
+  d.setSeconds(0, 0);
+  const rem = d.getMinutes() % 5;
+  if (rem !== 0) d.setMinutes(d.getMinutes() + (5 - rem));
+  return formatLocalDateTimeInput(d);
+}
+
+function getTomorrowAtTimeInput(hour, minute = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  d.setHours(hour, minute, 0, 0);
+  return formatLocalDateTimeInput(d);
 }
 
 export default function AdminPage({
@@ -185,12 +215,18 @@ export default function AdminPage({
   const [deletingBug, setDeletingBug] = useState(false);
 
   // Broadcast updates state
+  const [broadcastMode, setBroadcastMode] = useState('now'); // 'now' | 'schedule'
   const [broadcastTitle, setBroadcastTitle] = useState('');
   const [broadcastDesc, setBroadcastDesc] = useState('');
   const [broadcastIncludeSelf, setBroadcastIncludeSelf] = useState(true);
+  const [broadcastScheduledAt, setBroadcastScheduledAt] = useState(() => getDefaultScheduledTimeInput());
   const [broadcastConfirmOpen, setBroadcastConfirmOpen] = useState(false);
   const [broadcastSending, setBroadcastSending] = useState(false);
   const [broadcastResult, setBroadcastResult] = useState(null);
+  const [scheduledBroadcasts, setScheduledBroadcasts] = useState([]);
+  const [scheduledLoading, setScheduledLoading] = useState(false);
+  const [scheduledMissingTable, setScheduledMissingTable] = useState(false);
+  const [scheduledBusyId, setScheduledBusyId] = useState(null);
 
   // Safety refs against stale async updates, duplicate nav/refresh triggers, and double-submits
   const mountedRef = useRef(true);
@@ -203,6 +239,7 @@ export default function AdminPage({
   const deletingBugRef = useRef(false);
   const sendingCommentRef = useRef(false);
   const broadcastSendingRef = useRef(false);
+  const scheduledAutoTriggeredRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -356,22 +393,73 @@ export default function AdminPage({
     }
   }, [isSuperAdmin, currentUser?.id, isOffline]);
 
+  const loadScheduledBroadcasts = useCallback(async ({ allowAutoProcess = true } = {}) => {
+    if (!isSuperAdmin || !currentUser?.id) return;
+    setScheduledLoading(true);
+    try {
+      const { data, error } = await withTimeout(
+        supabase
+          .from('scheduled_broadcasts')
+          .select('*')
+          .order('scheduled_at', { ascending: false })
+          .limit(20),
+        8000
+      );
+      if (!mountedRef.current) return;
+      if (error) {
+        const msg = String(error.message || '').toLowerCase();
+        if (error.code === '42P01' || error.code === 'PGRST205' || msg.includes('scheduled_broadcasts')) {
+          setScheduledMissingTable(true);
+          setScheduledBroadcasts([]);
+        }
+        return;
+      }
+      setScheduledMissingTable(false);
+      const rows = Array.isArray(data) ? data : [];
+      setScheduledBroadcasts(rows);
+
+      if (allowAutoProcess && !scheduledAutoTriggeredRef.current && !isOffline) {
+        const nowMs = Date.now();
+        const hasDue = rows.some(
+          item => item.status === 'pending' && new Date(item.scheduled_at).getTime() <= nowMs
+        );
+        if (hasDue) {
+          scheduledAutoTriggeredRef.current = true;
+          const res = await triggerProcessScheduledBroadcasts().catch(() => null);
+          if (mountedRef.current && res?.ok && res.processed > 0) {
+            await loadScheduledBroadcasts({ allowAutoProcess: false });
+          }
+        }
+      }
+    } catch (err) {
+      // ignore transient errors
+    } finally {
+      if (mountedRef.current) setScheduledLoading(false);
+    }
+  }, [isSuperAdmin, currentUser?.id, isOffline]);
+
   useEffect(() => {
     if (isSuperAdmin && activeTab === 'stats') {
       loadStats();
+    } else if (isSuperAdmin && activeTab === 'broadcast') {
+      scheduledAutoTriggeredRef.current = false;
+      loadScheduledBroadcasts();
     }
-  }, [isSuperAdmin, activeTab, loadStats]);
+  }, [isSuperAdmin, activeTab, loadStats, loadScheduledBroadcasts]);
 
   useEffect(() => {
     if (pullRefreshSeq > prevPullSeqRef.current) {
       prevPullSeqRef.current = pullRefreshSeq;
       if (isSuperAdmin && activeTab === 'stats') {
         loadStats();
+      } else if (isSuperAdmin && activeTab === 'broadcast') {
+        scheduledAutoTriggeredRef.current = false;
+        loadScheduledBroadcasts();
       }
     } else {
       prevPullSeqRef.current = pullRefreshSeq;
     }
-  }, [pullRefreshSeq, isSuperAdmin, activeTab, loadStats]);
+  }, [pullRefreshSeq, isSuperAdmin, activeTab, loadStats, loadScheduledBroadcasts]);
 
   const journalFilterKey = `${period}|${selectedLogUserId}|${hideSelf ? '1' : '0'}`;
   const usesServerJournal = selectedLogUserId !== 'all' || hideSelf || period !== 'today';
@@ -857,6 +945,135 @@ export default function AdminPage({
     }
   };
 
+  const handleScheduleBroadcast = async () => {
+    const title = broadcastTitle.trim();
+    const description = broadcastDesc.trim();
+    if (!title || !description || broadcastSendingRef.current || !currentUser?.id) return;
+    if (isOffline) {
+      onShowToast('Нет подключения к интернету');
+      return;
+    }
+    const targetDate = new Date(broadcastScheduledAt);
+    if (Number.isNaN(targetDate.getTime()) || targetDate.getTime() <= Date.now() + 30000) {
+      onShowToast('Выберите время в будущем (минимум на 1 минуту вперёд)');
+      return;
+    }
+    broadcastSendingRef.current = true;
+    setBroadcastSending(true);
+    try {
+      const { error } = await supabase.from('scheduled_broadcasts').insert([
+        {
+          created_by: currentUser.id,
+          title,
+          description,
+          include_self: broadcastIncludeSelf,
+          scheduled_at: targetDate.toISOString(),
+          status: 'pending'
+        }
+      ]);
+      if (error) {
+        const msg = String(error.message || '').toLowerCase();
+        if (error.code === '42P01' || error.code === 'PGRST205' || msg.includes('scheduled_broadcasts')) {
+          setScheduledMissingTable(true);
+          onShowToast('Сначала выполните sql/scheduled_broadcasts.sql в Supabase');
+        } else {
+          onShowToast('Ошибка: ' + error.message);
+        }
+        return;
+      }
+      triggerHaptic('light');
+      setBroadcastTitle('');
+      setBroadcastDesc('');
+      setBroadcastScheduledAt(getDefaultScheduledTimeInput());
+      onShowToast(
+        `Запланировано на ${targetDate.toLocaleString('ru-RU', {
+          day: 'numeric',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit'
+        })}`
+      );
+      await loadScheduledBroadcasts({ allowAutoProcess: false });
+    } catch (err) {
+      onShowToast('Ошибка: ' + (err?.message || 'не удалось запланировать'));
+    } finally {
+      broadcastSendingRef.current = false;
+      if (mountedRef.current) setBroadcastSending(false);
+    }
+  };
+
+  const handleSendScheduledNow = async item => {
+    if (!item?.id || scheduledBusyId) return;
+    if (isOffline) {
+      onShowToast('Нет подключения к интернету');
+      return;
+    }
+    setScheduledBusyId(item.id);
+    try {
+      const { error } = await supabase
+        .from('scheduled_broadcasts')
+        .update({ scheduled_at: new Date().toISOString() })
+        .eq('id', item.id)
+        .eq('status', 'pending');
+      if (error) {
+        onShowToast('Ошибка: ' + error.message);
+        return;
+      }
+      const res = await triggerProcessScheduledBroadcasts();
+      if (!res?.ok) {
+        onShowToast('Ошибка: ' + (res?.error || 'не удалось отправить'));
+      } else {
+        triggerHaptic('light');
+        onShowToast(`Отправлено: ${res.sent || 0} устр.`);
+      }
+      await loadScheduledBroadcasts({ allowAutoProcess: false });
+    } catch (err) {
+      onShowToast('Ошибка: ' + (err?.message || 'не удалось отправить'));
+    } finally {
+      if (mountedRef.current) setScheduledBusyId(null);
+    }
+  };
+
+  const handleCancelScheduled = async item => {
+    if (!item?.id || scheduledBusyId) return;
+    setScheduledBusyId(item.id);
+    try {
+      const { error } = await supabase
+        .from('scheduled_broadcasts')
+        .update({ status: 'cancelled' })
+        .eq('id', item.id);
+      if (error) {
+        onShowToast('Ошибка: ' + error.message);
+        return;
+      }
+      triggerHaptic('light');
+      onShowToast('Рассылка отменена');
+      await loadScheduledBroadcasts({ allowAutoProcess: false });
+    } catch (err) {
+      onShowToast('Ошибка: ' + (err?.message || 'не удалось отменить'));
+    } finally {
+      if (mountedRef.current) setScheduledBusyId(null);
+    }
+  };
+
+  const handleDeleteScheduled = async item => {
+    if (!item?.id || scheduledBusyId) return;
+    setScheduledBusyId(item.id);
+    try {
+      const { error } = await supabase.from('scheduled_broadcasts').delete().eq('id', item.id);
+      if (error) {
+        onShowToast('Ошибка: ' + error.message);
+        return;
+      }
+      triggerHaptic('light');
+      setScheduledBroadcasts(prev => prev.filter(x => x.id !== item.id));
+    } catch (err) {
+      onShowToast('Ошибка: ' + (err?.message || 'не удалось удалить'));
+    } finally {
+      if (mountedRef.current) setScheduledBusyId(null);
+    }
+  };
+
   const bugCounts = useMemo(() => {
     let open = 0;
     let inProgress = 0;
@@ -1315,6 +1532,26 @@ export default function AdminPage({
             </div>
 
             <div className="stack" style={{ gap: 12 }}>
+              <div className="segmented" style={{ '--cols': 2 }}>
+                <div className="seg-slider" style={{ '--idx': broadcastMode === 'schedule' ? 1 : 0 }} />
+                <button
+                  type="button"
+                  className={`seg-btn ${broadcastMode === 'now' ? 'active' : ''}`}
+                  onClick={() => setBroadcastMode('now')}
+                  disabled={broadcastSending}
+                >
+                  Сейчас
+                </button>
+                <button
+                  type="button"
+                  className={`seg-btn ${broadcastMode === 'schedule' ? 'active' : ''}`}
+                  onClick={() => setBroadcastMode('schedule')}
+                  disabled={broadcastSending}
+                >
+                  Отложить
+                </button>
+              </div>
+
               <div className="field">
                 <div className="admin-broadcast-field-meta">
                   <label htmlFor="admin-broadcast-title">Заголовок</label>
@@ -1368,6 +1605,50 @@ export default function AdminPage({
                 </div>
               )}
 
+              {broadcastMode === 'schedule' && (
+                <div className="stack" style={{ gap: 8 }}>
+                  <div className="admin-schedule-presets">
+                    <button
+                      type="button"
+                      className="admin-schedule-preset-btn"
+                      onClick={() => setBroadcastScheduledAt(getDefaultScheduledTimeInput())}
+                      disabled={broadcastSending}
+                    >
+                      +1 час
+                    </button>
+                    <button
+                      type="button"
+                      className="admin-schedule-preset-btn"
+                      onClick={() => setBroadcastScheduledAt(getTomorrowAtTimeInput(9, 0))}
+                      disabled={broadcastSending}
+                    >
+                      Завтра 09:00
+                    </button>
+                    <button
+                      type="button"
+                      className="admin-schedule-preset-btn"
+                      onClick={() => setBroadcastScheduledAt(getTomorrowAtTimeInput(18, 0))}
+                      disabled={broadcastSending}
+                    >
+                      Завтра 18:00
+                    </button>
+                  </div>
+
+                  <div className="field">
+                    <label htmlFor="admin-broadcast-schedule-at">Дата и время отправки</label>
+                    <input
+                      id="admin-broadcast-schedule-at"
+                      className="input"
+                      type="datetime-local"
+                      min={formatLocalDateTimeInput(new Date())}
+                      value={broadcastScheduledAt}
+                      onChange={e => setBroadcastScheduledAt(e.target.value)}
+                      disabled={broadcastSending}
+                    />
+                  </div>
+                </div>
+              )}
+
               <div className="admin-broadcast-toggle-row">
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)' }}>
@@ -1385,15 +1666,27 @@ export default function AdminPage({
                 />
               </div>
 
-              <button
-                type="button"
-                className="btn"
-                disabled={broadcastSending || !broadcastTitle.trim() || !broadcastDesc.trim()}
-                onClick={() => setBroadcastConfirmOpen(true)}
-              >
-                <Send size={16} />
-                <span>{broadcastSending ? 'Отправка...' : 'Отправить всем'}</span>
-              </button>
+              {broadcastMode === 'now' ? (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={broadcastSending || !broadcastTitle.trim() || !broadcastDesc.trim()}
+                  onClick={() => setBroadcastConfirmOpen(true)}
+                >
+                  <Send size={16} />
+                  <span>{broadcastSending ? 'Отправка...' : 'Отправить всем'}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={broadcastSending || !broadcastTitle.trim() || !broadcastDesc.trim() || !broadcastScheduledAt}
+                  onClick={handleScheduleBroadcast}
+                >
+                  <Clock size={16} />
+                  <span>{broadcastSending ? 'Сохранение...' : 'Запланировать'}</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -1408,6 +1701,118 @@ export default function AdminPage({
               </div>
             </div>
           )}
+
+          <div className="stack" style={{ gap: 8 }}>
+            <div className="admin-logs-toolbar">
+              <div className="ios-section-label" style={{ paddingBottom: 0 }}>
+                Отложенные и история
+              </div>
+              <button
+                type="button"
+                className="btn sm soft"
+                onClick={() => {
+                  scheduledAutoTriggeredRef.current = false;
+                  loadScheduledBroadcasts();
+                }}
+                disabled={scheduledLoading}
+              >
+                <RefreshCw size={13} className={scheduledLoading ? 'spin-icon' : ''} />
+                <span>Обновить</span>
+              </button>
+            </div>
+
+            {scheduledMissingTable ? (
+              <div className="admin-inline-alert" role="status">
+                <div className="admin-inline-alert-left">
+                  <AlertCircle size={15} style={{ flexShrink: 0 }} />
+                  <span>Для отложенных уведомлений выполните sql/scheduled_broadcasts.sql в Supabase SQL Editor.</span>
+                </div>
+              </div>
+            ) : scheduledLoading && scheduledBroadcasts.length === 0 ? (
+              <div className="skeleton-block" style={{ height: 92 }} />
+            ) : scheduledBroadcasts.length === 0 ? (
+              <div className="admin-status-card" style={{ padding: '20px 16px' }}>
+                <div className="admin-status-sub">Отложенных уведомлений пока нет</div>
+              </div>
+            ) : (
+              <div className="admin-scheduled-list">
+                {scheduledBroadcasts.map(item => {
+                  const busy = scheduledBusyId === item.id;
+                  const dtLabel = new Date(item.scheduled_at).toLocaleString('ru-RU', {
+                    day: 'numeric',
+                    month: 'short',
+                    hour: '2-digit',
+                    minute: '2-digit'
+                  });
+                  let statusLabel = 'Запланировано';
+                  let statusTone = 'blue';
+                  if (item.status === 'processing') {
+                    statusLabel = 'Отправляется';
+                    statusTone = 'orange';
+                  } else if (item.status === 'sent') {
+                    statusLabel = `Отправлено (${item.sent_count || 0}/${item.total_count || 0})`;
+                    statusTone = 'green';
+                  } else if (item.status === 'cancelled') {
+                    statusLabel = 'Отменено';
+                    statusTone = 'gray';
+                  } else if (item.status === 'failed') {
+                    statusLabel = 'Ошибка';
+                    statusTone = 'red';
+                  }
+
+                  return (
+                    <div key={item.id} className="admin-scheduled-card">
+                      <div className="admin-scheduled-head">
+                        <div className="admin-scheduled-time">
+                          <Clock size={13} />
+                          <span>{dtLabel}</span>
+                        </div>
+                        <span className={`badge ${statusTone}`}>{statusLabel}</span>
+                      </div>
+                      <div className="admin-scheduled-title">{item.title}</div>
+                      <div className="admin-scheduled-desc">{item.description}</div>
+                      {item.status === 'failed' && item.error_message && (
+                        <div style={{ fontSize: 12, color: 'var(--red)', marginTop: 4 }}>{item.error_message}</div>
+                      )}
+                      <div className="admin-scheduled-actions">
+                        {item.status === 'pending' ? (
+                          <>
+                            <button
+                              type="button"
+                              className="btn sm accent-soft"
+                              disabled={busy}
+                              onClick={() => handleSendScheduledNow(item)}
+                            >
+                              <Send size={13} />
+                              <span>{busy ? '...' : 'Отправить сейчас'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="btn sm soft"
+                              disabled={busy}
+                              onClick={() => handleCancelScheduled(item)}
+                            >
+                              <span>Отменить</span>
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn sm danger-soft"
+                            disabled={busy}
+                            onClick={() => handleDeleteScheduled(item)}
+                          >
+                            <Trash2 size={13} />
+                            <span>Удалить</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       )}
 

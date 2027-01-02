@@ -290,3 +290,22 @@ export async function sendBroadcastUpdatePush({ title, description, includeSelf 
   }
   return data || { ok: false, error: 'Пустой ответ сервера' };
 }
+
+export async function triggerProcessScheduledBroadcasts() {
+  if (!isWebPushConfigured()) return { ok: false, error: 'Push не настроен' };
+  let { data: { session } } = await supabase.auth.getSession();
+  if (!session?.access_token) {
+    const refreshed = await supabase.auth.refreshSession();
+    session = refreshed?.data?.session || null;
+  }
+  if (!session?.access_token) {
+    return { ok: false, error: 'Нет активной сессии' };
+  }
+  const { data, error } = await supabase.functions.invoke('send-hw-push', {
+    body: { type: 'process_scheduled_broadcasts' }
+  });
+  if (error) {
+    return { ok: false, error: error.message || 'Не удалось запустить отправку' };
+  }
+  return data || { ok: false, error: 'Пустой ответ сервера' };
+}
