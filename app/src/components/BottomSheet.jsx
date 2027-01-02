@@ -51,6 +51,7 @@ export default function BottomSheet({
   backLabel = 'Назад',
   viewKey = null,
   viewDir = 'push',
+  fullScreen = false,
   children
 }) {
   const [rendered, setRendered] = useState(open);
@@ -58,6 +59,7 @@ export default function BottomSheet({
   const [dragY, setDragY] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [stackPos, setStackPos] = useState({ isTop: true, isUnder: false });
+  const [vvBox, setVvBox] = useState(null);
 
   const titleId = useId();
   const cardRef = useRef(null);
@@ -177,6 +179,31 @@ export default function BottomSheet({
   }, []);
 
   useEffect(() => {
+    if (!visible || typeof window === 'undefined' || !window.visualViewport) {
+      setVvBox(null);
+      return;
+    }
+    const vv = window.visualViewport;
+    const syncViewport = () => {
+      const h = Math.round(vv.height);
+      const top = Math.max(0, Math.round(vv.offsetTop));
+      const keyboardOpen = h < window.innerHeight - 60;
+      if (keyboardOpen || fullScreen) {
+        setVvBox({ height: h, top });
+      } else {
+        setVvBox(null);
+      }
+    };
+    syncViewport();
+    vv.addEventListener('resize', syncViewport);
+    vv.addEventListener('scroll', syncViewport);
+    return () => {
+      vv.removeEventListener('resize', syncViewport);
+      vv.removeEventListener('scroll', syncViewport);
+    };
+  }, [visible, fullScreen]);
+
+  useEffect(() => {
     const el = cardRef.current;
     if (!rendered || !el) return;
     const onTouchMove = e => {
@@ -249,6 +276,7 @@ export default function BottomSheet({
   const isHeaderInteractive = target => Boolean(target?.closest('button, a, input, select, textarea'));
 
   const handleTouchStart = e => {
+    if (fullScreen) return;
     const t = e.touches[0];
     if (!t) return;
     if (onBack && t.clientX <= 28) {
@@ -312,7 +340,7 @@ export default function BottomSheet({
   };
 
   const handleHeadMouseDown = e => {
-    if (e.button !== 0 || isHeaderInteractive(e.target)) return;
+    if (fullScreen || e.button !== 0 || isHeaderInteractive(e.target)) return;
     dragRef.current = {
       active: true,
       edgeBack: false,
@@ -333,9 +361,15 @@ export default function BottomSheet({
       </button>
     ) : null);
 
+  const backdropStyle =
+    visible && vvBox
+      ? { height: `${vvBox.height}px`, top: `${vvBox.top}px`, bottom: 'auto' }
+      : undefined;
+
   return createPortal(
     <div
-      className={`sheet-backdrop ${visible ? 'open' : ''}`}
+      className={`sheet-backdrop ${visible ? 'open' : ''} ${fullScreen ? 'is-fullscreen' : ''}`}
+      style={backdropStyle}
       onClick={e => {
         if (e.target === e.currentTarget) onClose?.();
       }}
@@ -343,7 +377,7 @@ export default function BottomSheet({
       <div
         ref={cardRef}
         tabIndex={-1}
-        className={`sheet-card ${dragging ? 'is-dragging' : ''} ${visible && stackPos.isUnder ? 'is-stacked-under' : ''}`}
+        className={`sheet-card ${fullScreen ? 'is-fullscreen' : ''} ${dragging ? 'is-dragging' : ''} ${visible && stackPos.isUnder ? 'is-stacked-under' : ''}`}
         style={visible && dragging ? { transform: `translate3d(0, ${dragY}px, 0)` } : undefined}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}

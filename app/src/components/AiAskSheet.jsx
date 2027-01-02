@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Clock, Copy, Send, Sparkles, Trash2 } from 'lucide-react';
+import { Clock, Copy, Maximize2, Minimize2, Send, Sparkles, Trash2 } from 'lucide-react';
 import AiSolutionContent from './AiSolutionContent';
 import BottomSheet from './BottomSheet';
 import { triggerHaptic } from '../lib/haptics';
@@ -34,6 +34,7 @@ export default function AiAskSheet({
   const [errorMsg, setErrorMsg] = useState('');
   const [blockedUntilMs, setBlockedUntilMs] = useState(() => getLocalBlockedUntilMs());
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [fullScreen, setFullScreen] = useState(false);
 
   const listRef = useRef(null);
   const inputRef = useRef(null);
@@ -45,7 +46,10 @@ export default function AiAskSheet({
   const isBlocked = remainingSec > 0;
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setFullScreen(false);
+      return;
+    }
     setErrorMsg('');
     setBlockedUntilMs(getLocalBlockedUntilMs());
     setNowMs(Date.now());
@@ -74,15 +78,7 @@ export default function AiAskSheet({
   useEffect(() => {
     if (!open || !listRef.current) return;
     listRef.current.scrollTop = listRef.current.scrollHeight;
-  }, [open, messages.length, sending]);
-
-  const lessonPreview = useMemo(() => {
-    if (!lesson) return '';
-    const hw = String(lesson.homework || '').trim().replace(/\s+/g, ' ');
-    if (hw) return hw.length > 90 ? hw.slice(0, 87) + '...' : hw;
-    const photos = Array.isArray(lesson.photo_urls) ? lesson.photo_urls.length : 0;
-    return photos ? `Прикреплено фото: ${photos}` : 'Без текста задания';
-  }, [lesson]);
+  }, [open, messages.length, sending, fullScreen]);
 
   const submitQuestion = async rawText => {
     const q = String(rawText ?? draft).trim();
@@ -193,37 +189,42 @@ export default function AiAskSheet({
     <BottomSheet
       open={open}
       onClose={onClose}
-      title={lesson ? `ИИ · ${lesson.subject}` : 'Вопрос ИИ'}
+      fullScreen={fullScreen}
+      title={lesson ? `AI · ${lesson.subject}` : 'Вопрос AI'}
       rightExtra={
-        messages.length > 0 ? (
+        <div className="ai-ask-head-actions">
+          {messages.length > 0 && (
+            <button
+              type="button"
+              className="sheet-circle-btn"
+              onClick={handleClear}
+              aria-label="Очистить диалог"
+              title="Очистить диалог"
+            >
+              <Trash2 size={15} />
+            </button>
+          )}
           <button
             type="button"
             className="sheet-circle-btn"
-            onClick={handleClear}
-            aria-label="Очистить диалог"
-            title="Очистить диалог"
+            onClick={() => {
+              triggerHaptic('light');
+              setFullScreen(v => !v);
+            }}
+            aria-label={fullScreen ? 'Свернуть окно' : 'На весь экран'}
+            title={fullScreen ? 'Свернуть окно' : 'На весь экран'}
           >
-            <Trash2 size={15} />
+            {fullScreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
           </button>
-        ) : null
+        </div>
       }
     >
-      <div className="ai-ask-root">
-        {lesson && (
-          <div className="ai-ask-context">
-            <div className="ai-ask-context-title">
-              <Sparkles size={13} />
-              <span>Контекст урока · {lesson.subject}</span>
-            </div>
-            <div className="ai-ask-context-sub">{lessonPreview}</div>
-          </div>
-        )}
-
+      <div className={`ai-ask-root ${fullScreen ? 'is-fullscreen' : ''}`}>
         {isBlocked && (
           <div className="ai-ask-ban-banner">
             <Clock size={16} style={{ flexShrink: 0 }} />
             <div>
-              Доступ к вопросам ИИ временно ограничен за вопрос не по учёбе. Осталось:{' '}
+              Доступ к вопросам AI временно ограничен за вопрос не по учёбе. Осталось:{' '}
               <strong>{formatCountdown(remainingSec)}</strong>
             </div>
           </div>
@@ -280,7 +281,7 @@ export default function AiAskSheet({
                   <div className="ai-ask-msg-head">
                     <span className="ai-ask-msg-label">
                       <Sparkles size={13} />
-                      <span>ИИ</span>
+                      <span>AI</span>
                     </span>
                     <button
                       type="button"
@@ -321,7 +322,7 @@ export default function AiAskSheet({
             disabled={sending || isBlocked}
             placeholder={
               isBlocked
-                ? `Ограничение: ${formatCountdown(remainingSec)}`
+                ? 'Ввод временно недоступен'
                 : 'Спросите по ДЗ или предмету...'
             }
             value={draft}

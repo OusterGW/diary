@@ -2165,17 +2165,17 @@ export default function SchedulePage({
             triggerHaptic('light');
             setAiAskState({ open: true, lesson: null });
           }}
-          aria-label="Спросить ИИ"
-          title="Спросить ИИ"
+          aria-label="Спросить AI"
+          title="Спросить AI"
         >
-          <Sparkles size={15} />
-          <span>ИИ</span>
+          <Sparkles size={14} />
+          <span>AI</span>
         </button>
       )}
       {!editMode && (
         <button
           type="button"
-          className="icon-pill-btn"
+          className="icon-pill-btn icon-only"
           onClick={shareDayHomework}
           aria-label="Поделиться ДЗ на день"
           title="Поделиться ДЗ на день"
@@ -2427,7 +2427,7 @@ export default function SchedulePage({
                       ) : (
                         <>
                           <Sparkles size={15} />
-                          <span>Решить с ИИ</span>
+                          <span>Решить с AI</span>
                         </>
                       )}
                     </button>
@@ -2440,7 +2440,7 @@ export default function SchedulePage({
                       <div className="sched-ai-head">
                         <div className="sched-ai-title">
                           <Sparkles size={14} />
-                          <span>Решение ИИ</span>
+                          <span>Решение AI</span>
                           {aiState.cached && <span className="sched-ai-badge">Кэш</span>}
                         </div>
                         <div className="sched-ai-actions">
@@ -2484,7 +2484,7 @@ export default function SchedulePage({
                     }}
                   >
                     <MessageCircle size={15} />
-                    <span>Задать вопрос ИИ</span>
+                    <span>Задать вопрос AI</span>
                   </button>
                 </div>
               );

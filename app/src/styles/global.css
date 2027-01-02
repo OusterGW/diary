@@ -93,6 +93,7 @@ body.sheet-open {
 }
 
 .page-title-block {
+  flex: 1;
   min-width: 0;
 }
 
@@ -123,10 +124,13 @@ body.sheet-open {
 
 .page-title {
   margin: 0;
-  font-size: 30px;
+  font-size: clamp(22px, 6.2vw, 30px);
   font-weight: 700;
   letter-spacing: -0.03em;
   line-height: 1.1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .header-actions {
@@ -158,6 +162,11 @@ body.sheet-open {
   transition: transform 0.16s var(--ease-ios), background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
 }
 
+.icon-pill-btn.icon-only {
+  width: 36px;
+  padding: 0;
+}
+
 .icon-pill-btn svg {
   flex-shrink: 0;
 }
@@ -170,6 +179,26 @@ body.sheet-open {
   background: var(--accent);
   color: var(--accent-text);
   border-color: transparent;
+}
+
+@media (max-width: 430px) {
+  .page-header {
+    gap: 8px;
+  }
+  .header-actions {
+    gap: 6px;
+  }
+  .icon-pill-btn {
+    height: 34px;
+    min-width: 34px;
+    padding: 0 10px;
+    font-size: 13px;
+    gap: 5px;
+  }
+  .icon-pill-btn.icon-only {
+    width: 34px;
+    padding: 0;
+  }
 }
 
 /* Days Segmented Bar */
@@ -1353,6 +1382,7 @@ body.sheet-open .dock-wrap.dock-hidden {
   position: fixed;
   inset: 0;
   z-index: 100;
+  overflow: hidden;
   background: rgba(0, 0, 0, 0);
   display: flex;
   align-items: flex-end;
@@ -1383,6 +1413,31 @@ body.sheet-open .dock-wrap.dock-hidden {
 
 .sheet-backdrop.open .sheet-card {
   transform: translate3d(0, 0, 0);
+  box-shadow: var(--sheet-shadow), 0 460px 0 0 var(--surface-solid);
+}
+
+.sheet-backdrop.is-fullscreen {
+  align-items: stretch;
+}
+
+.sheet-card.is-fullscreen {
+  max-width: 100%;
+  height: 100%;
+  max-height: 100%;
+  border-radius: 0;
+  padding-top: var(--safe-top);
+  padding-bottom: calc(14px + var(--safe-bottom));
+  display: flex;
+  flex-direction: column;
+}
+
+.sheet-card.is-fullscreen .sheet-head {
+  cursor: default;
+  padding-top: 14px;
+}
+
+.sheet-card.is-fullscreen .sheet-head::before {
+  display: none;
 }
 
 .sheet-card.is-dragging {
