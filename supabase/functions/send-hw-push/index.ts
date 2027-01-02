@@ -983,6 +983,63 @@ Deno.serve(async req => {
       return jsonResponse({ ok: true, previewTitle: title, previewBody: bodyText, ...stats });
     }
 
+    // Режим 10: массовая рассылка push-уведомлений об обновлениях от главного админа
+    if (body?.type === 'broadcast_update') {
+      const authHeader = req.headers.get('authorization') || '';
+      if (!authHeader) return jsonResponse({ error: 'Unauthorized' }, 401);
+
+      const userClient = createClient(supabaseUrl, supabaseAnonKey || serviceRoleKey, {
+        global: { headers: { Authorization: authHeader } }
+      });
+      const { data: userRes, error: authErr } = await userClient.auth.getUser();
+      const caller = userRes?.user;
+      if (authErr || !caller) return jsonResponse({ error: 'Invalid user token' }, 401);
+
+      const { data: callerProfile } = await adminClient
+        .from('profiles')
+        .select('role')
+        .eq('id', caller.id)
+        .single();
+
+      if (callerProfile?.role !== 'super_admin') {
+        return jsonResponse({ error: 'Forbidden' }, 403);
+      }
+
+      const title = String(body?.title || '').trim().slice(0, 120);
+      const description = String(body?.description || body?.body || '').trim().slice(0, 500);
+      if (!title || !description) {
+        return jsonResponse({ error: 'Заголовок и описание обязательны' }, 400);
+      }
+
+      const includeSelf = body?.includeSelf !== false;
+
+      if (isDuplicateDispatch(`broadcast:${caller.id}:${title}:${description}`, 10000)) {
+        return jsonResponse({ ok: true, sent: 0, total: 0, recipients: 0, deduplicated: true });
+      }
+
+      let subsQuery = adminClient
+        .from('push_subscriptions')
+        .select('id, user_id, endpoint, p256dh, auth, user_agent, updated_at')
+        .order('updated_at', { ascending: false });
+
+      if (!includeSelf) {
+        subsQuery = subsQuery.neq('user_id', caller.id);
+      }
+
+      const { data: subs, error: subsErr } = await subsQuery;
+      if (subsErr) throw subsErr;
+
+      const recipients = new Set((subs || []).map(s => s.user_id)).size;
+      const stats = await dispatchPushToSubscriptions(subs || [], {
+        title,
+        body: description,
+        page: 'hw',
+        tag: `diary-update-${Date.now()}`
+      });
+
+      return jsonResponse({ ok: true, recipients, ...stats });
+    }
+
     let hwRequest: {
       id: number;
       user_id: string;

@@ -26,6 +26,7 @@ import {
 import Avatar from '../components/Avatar';
 import BottomSheet from '../components/BottomSheet';
 import HwRequestsList from '../components/HwRequestsList';
+import IosSwitch from '../components/IosSwitch';
 import PageHeader from '../components/PageHeader';
 import { triggerHaptic } from '../lib/haptics';
 import {
@@ -38,7 +39,7 @@ import {
   supabase,
   withTimeout
 } from '../lib/supabase';
-import { triggerBugCommentPush, triggerBugStatusPush } from '../services/push';
+import { sendBroadcastUpdatePush, triggerBugCommentPush, triggerBugStatusPush } from '../services/push';
 import '../styles/admin.css';
 
 let statsCache = {
@@ -183,6 +184,14 @@ export default function AdminPage({
   const [confirmDeleteBug, setConfirmDeleteBug] = useState(null);
   const [deletingBug, setDeletingBug] = useState(false);
 
+  // Broadcast updates state
+  const [broadcastTitle, setBroadcastTitle] = useState('');
+  const [broadcastDesc, setBroadcastDesc] = useState('');
+  const [broadcastIncludeSelf, setBroadcastIncludeSelf] = useState(true);
+  const [broadcastConfirmOpen, setBroadcastConfirmOpen] = useState(false);
+  const [broadcastSending, setBroadcastSending] = useState(false);
+  const [broadcastResult, setBroadcastResult] = useState(null);
+
   // Safety refs against stale async updates, duplicate nav/refresh triggers, and double-submits
   const mountedRef = useRef(true);
   const statsReqIdRef = useRef(0);
@@ -193,6 +202,7 @@ export default function AdminPage({
   const updatingBugRef = useRef(false);
   const deletingBugRef = useRef(false);
   const sendingCommentRef = useRef(false);
+  const broadcastSendingRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -214,7 +224,7 @@ export default function AdminPage({
     }
     lastNavRef.current = { req: navRequest, superAdmin: isSuperAdmin };
 
-    if (navRequest.tab && ['stats', 'requests', 'bugs', 'bells'].includes(navRequest.tab)) {
+    if (navRequest.tab && ['stats', 'requests', 'bugs', 'bells', 'broadcast'].includes(navRequest.tab)) {
       if (isSuperAdmin || navRequest.tab === 'bugs') {
         setActiveTab(navRequest.tab);
       }
@@ -800,6 +810,53 @@ export default function AdminPage({
     }
   };
 
+  const handleSendBroadcast = async () => {
+    const title = broadcastTitle.trim();
+    const description = broadcastDesc.trim();
+    if (!title || !description || broadcastSendingRef.current) return;
+    if (isOffline) {
+      onShowToast('Нет подключения к интернету');
+      return;
+    }
+    broadcastSendingRef.current = true;
+    setBroadcastSending(true);
+    try {
+      const res = await sendBroadcastUpdatePush({
+        title,
+        description,
+        includeSelf: broadcastIncludeSelf
+      });
+      if (!mountedRef.current) return;
+      if (!res?.ok) {
+        onShowToast('Ошибка: ' + (res?.error || 'не удалось отправить уведомление'));
+        return;
+      }
+      triggerHaptic('light');
+      setBroadcastConfirmOpen(false);
+      setBroadcastResult({
+        sent: Number(res.sent || 0),
+        total: Number(res.total || 0),
+        recipients: Number(res.recipients || 0),
+        failed: Number(res.failed || 0),
+        title
+      });
+      if (Number(res.total || 0) === 0) {
+        onShowToast('Нет подключённых устройств для рассылки');
+      } else {
+        onShowToast(`Отправлено: ${res.sent} из ${res.total} устр.`);
+        setBroadcastTitle('');
+        setBroadcastDesc('');
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        onShowToast('Ошибка: ' + (err?.message || 'не удалось отправить'));
+      }
+    } finally {
+      broadcastSendingRef.current = false;
+      if (mountedRef.current) setBroadcastSending(false);
+    }
+  };
+
   const bugCounts = useMemo(() => {
     let open = 0;
     let inProgress = 0;
@@ -939,6 +996,28 @@ export default function AdminPage({
               <div className="admin-nav-sub">
                 {bellSpanSummary.rangeLabel} · {bellDraft.lessonDuration} мин
               </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'broadcast'}
+            className={`admin-nav-card admin-nav-card-wide ${activeTab === 'broadcast' ? 'active' : ''}`}
+            style={{ '--tile-tint': '#af52de' }}
+            onClick={() => {
+              triggerHaptic('light');
+              setActiveTab('broadcast');
+            }}
+          >
+            <div className="admin-nav-top">
+              <div className="admin-nav-icon">
+                <Megaphone size={17} />
+              </div>
+            </div>
+            <div className="admin-nav-text">
+              <div className="admin-nav-title">Рассылка</div>
+              <div className="admin-nav-sub">Push об обновлениях всем</div>
             </div>
           </button>
         </div>
@@ -1221,6 +1300,114 @@ export default function AdminPage({
             onReloadAll={onReloadAll}
             onShowToast={onShowToast}
           />
+        </div>
+      )}
+
+      {/* BROADCAST TAB */}
+      {activeTab === 'broadcast' && isSuperAdmin && (
+        <div className="stack fade-in-soft">
+          <div className="admin-broadcast-card">
+            <div className="admin-broadcast-head">
+              <div className="admin-broadcast-title">Уведомление об обновлении</div>
+              <div className="admin-broadcast-sub">
+                Придёт push-уведомлением на все подключённые устройства пользователей
+              </div>
+            </div>
+
+            <div className="stack" style={{ gap: 12 }}>
+              <div className="field">
+                <div className="admin-broadcast-field-meta">
+                  <label htmlFor="admin-broadcast-title">Заголовок</label>
+                  <span>{broadcastTitle.length}/120</span>
+                </div>
+                <input
+                  id="admin-broadcast-title"
+                  className="input"
+                  type="text"
+                  maxLength={120}
+                  placeholder="Например: Новое в Diary — ИИ-помощник"
+                  value={broadcastTitle}
+                  onChange={e => setBroadcastTitle(e.target.value)}
+                  disabled={broadcastSending}
+                />
+              </div>
+
+              <div className="field">
+                <div className="admin-broadcast-field-meta">
+                  <label htmlFor="admin-broadcast-desc">Описание</label>
+                  <span>{broadcastDesc.length}/500</span>
+                </div>
+                <textarea
+                  id="admin-broadcast-desc"
+                  className="input"
+                  rows={4}
+                  maxLength={500}
+                  placeholder="Коротко расскажите, что появилось или изменилось..."
+                  value={broadcastDesc}
+                  onChange={e => setBroadcastDesc(e.target.value)}
+                  disabled={broadcastSending}
+                  style={{ resize: 'vertical', minHeight: 96 }}
+                />
+              </div>
+
+              {(broadcastTitle.trim() || broadcastDesc.trim()) && (
+                <div className="admin-broadcast-preview" aria-label="Предпросмотр уведомления">
+                  <img src="./icon.png" alt="" className="admin-broadcast-preview-icon" />
+                  <div className="admin-broadcast-preview-content">
+                    <div className="admin-broadcast-preview-top">
+                      <span>Diary</span>
+                      <span>сейчас</span>
+                    </div>
+                    <div className="admin-broadcast-preview-title">
+                      {broadcastTitle.trim() || 'Заголовок уведомления'}
+                    </div>
+                    <div className="admin-broadcast-preview-body">
+                      {broadcastDesc.trim() || 'Текст описания...'}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="admin-broadcast-toggle-row">
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)' }}>
+                    Отправить и на мои устройства
+                  </div>
+                  <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
+                    Чтобы сразу проверить, как выглядит уведомление
+                  </div>
+                </div>
+                <IosSwitch
+                  checked={broadcastIncludeSelf}
+                  onChange={setBroadcastIncludeSelf}
+                  disabled={broadcastSending}
+                  label="Отправить и на мои устройства"
+                />
+              </div>
+
+              <button
+                type="button"
+                className="btn"
+                disabled={broadcastSending || !broadcastTitle.trim() || !broadcastDesc.trim()}
+                onClick={() => setBroadcastConfirmOpen(true)}
+              >
+                <Send size={16} />
+                <span>{broadcastSending ? 'Отправка...' : 'Отправить всем'}</span>
+              </button>
+            </div>
+          </div>
+
+          {broadcastResult && (
+            <div className="admin-broadcast-result" role="status">
+              <div className="admin-broadcast-result-title">
+                Последняя рассылка: «{broadcastResult.title}»
+              </div>
+              <div className="admin-broadcast-result-sub">
+                Доставлено на {broadcastResult.sent} из {broadcastResult.total} устройств ({broadcastResult.recipients} пол.)
+                {broadcastResult.failed > 0 ? ` · Ошибок доставки: ${broadcastResult.failed}` : ''}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1806,6 +1993,45 @@ export default function AdminPage({
               onClick={handleClearStats}
             >
               {clearingLogs ? 'Удаление...' : 'Очистить всё'}
+            </button>
+          </div>
+        </div>
+      </BottomSheet>
+
+      {/* Confirm Broadcast Push Sheet */}
+      <BottomSheet
+        open={broadcastConfirmOpen}
+        onClose={() => !broadcastSending && setBroadcastConfirmOpen(false)}
+        title="Отправить уведомление всем?"
+      >
+        <div className="stack">
+          <div className="admin-sheet-box">
+            <div className="admin-sheet-box-label">Предпросмотр</div>
+            <div style={{ fontWeight: 700, marginBottom: 4 }}>{broadcastTitle.trim()}</div>
+            <div style={{ whiteSpace: 'pre-wrap' }}>{broadcastDesc.trim()}</div>
+          </div>
+          <div style={{ fontSize: 13.5, color: 'var(--muted)' }}>
+            Push придёт на все подключённые устройства пользователей
+            {broadcastIncludeSelf ? ' (включая ваши)' : ' (кроме ваших)'}.
+          </div>
+          <div className="row" style={{ gap: 10 }}>
+            <button
+              type="button"
+              className="btn soft"
+              style={{ flex: 1 }}
+              disabled={broadcastSending}
+              onClick={() => setBroadcastConfirmOpen(false)}
+            >
+              Отмена
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{ flex: 1 }}
+              disabled={broadcastSending}
+              onClick={handleSendBroadcast}
+            >
+              {broadcastSending ? 'Отправка...' : 'Отправить'}
             </button>
           </div>
         </div>

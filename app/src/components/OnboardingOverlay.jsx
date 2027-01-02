@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Bell, BellRing, CalendarDays, CheckCircle2, Moon, Sparkles } from 'lucide-react';
+import { Bell, BellRing, CalendarDays, CheckCircle2, Moon, Palette, Sparkles } from 'lucide-react';
 import { acquireSheetLock, releaseSheetLock } from './BottomSheet';
 import { triggerHaptic } from '../lib/haptics';
 import {
@@ -40,7 +40,7 @@ export default function OnboardingOverlay({
 
   const finish = () => {
     try {
-      localStorage.setItem('diary_onboarding_done', '1');
+      localStorage.setItem('diary_onboarding_done', '2');
     } catch (e) {}
     setStep(0);
     onClose?.();
@@ -162,12 +162,24 @@ export default function OnboardingOverlay({
 
               <div className="ios-row">
                 <div className="ios-row-left">
-                  <div className="ios-row-icon" style={{ background: '#5856d6' }}>
+                  <div className="ios-row-icon" style={{ background: '#af52de' }}>
                     <Sparkles size={16} />
                   </div>
                   <div className="ios-row-text">
-                    <div className="ios-row-title">AI-помощник и темы</div>
-                    <div className="ios-row-sub">Решение задач, вопросы по учёбе, светлая, тёмная и Material темы</div>
+                    <div className="ios-row-title">ИИ для решения заданий</div>
+                    <div className="ios-row-sub">Пошаговый разбор ДЗ, решение задач по фото и ответы на вопросы по учёбе</div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="ios-row">
+                <div className="ios-row-left">
+                  <div className="ios-row-icon" style={{ background: '#5856d6' }}>
+                    <Palette size={16} />
+                  </div>
+                  <div className="ios-row-text">
+                    <div className="ios-row-title">Свой стиль и темы</div>
+                    <div className="ios-row-sub">Светлая, тёмная и Material темы оформления</div>
                   </div>
                 </div>
               </div>
@@ -281,7 +293,13 @@ export default function OnboardingOverlay({
                 disabled={pushBusy}
               >
                 <BellRing size={16} />
-                <span>{pushBusy ? 'Сохранение...' : `Включить в ${remindTime}`}</span>
+                <span>
+                  {pushBusy
+                    ? 'Сохранение...'
+                    : eveningReminder?.configured && eveningReminder?.enabled
+                      ? `Сохранить (${remindTime})`
+                      : `Включить в ${remindTime}`}
+                </span>
               </button>
               <div className="row" style={{ gap: 10 }}>
                 <button type="button" className="btn soft" style={{ flex: 1 }} onClick={() => setStep(1)} disabled={pushBusy}>
@@ -291,10 +309,10 @@ export default function OnboardingOverlay({
                   type="button"
                   className="btn soft"
                   style={{ flex: 1 }}
-                  onClick={() => handleCompleteReminder(false)}
+                  onClick={() => (eveningReminder?.configured ? finish() : handleCompleteReminder(false))}
                   disabled={pushBusy}
                 >
-                  Позже
+                  {eveningReminder?.configured ? 'Оставить как есть' : 'Позже'}
                 </button>
               </div>
             </div>

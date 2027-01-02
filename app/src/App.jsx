@@ -1156,7 +1156,7 @@ export default function App() {
   useEffect(() => {
     if (!user?.id) return;
     try {
-      if (localStorage.getItem('diary_onboarding_done') !== '1') {
+      if (localStorage.getItem('diary_onboarding_done') !== '2') {
         setOnboardingOpen(true);
       }
     } catch (e) {}
@@ -1182,7 +1182,7 @@ export default function App() {
     }
     let onboardingDone = false;
     try {
-      onboardingDone = localStorage.getItem('diary_onboarding_done') === '1';
+      onboardingDone = localStorage.getItem('diary_onboarding_done') === '2';
     } catch (e) {}
     if (!onboardingDone) return undefined;
     const t = setTimeout(() => setReminderPromptOpen(true), 650);

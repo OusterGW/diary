@@ -266,3 +266,27 @@ export async function triggerEveningReminderTest({ timezone = '', utcOffsetMin =
   }
   return data || { ok: false, error: 'Пустой ответ сервера' };
 }
+
+export async function sendBroadcastUpdatePush({ title, description, includeSelf = true } = {}) {
+  if (!isWebPushConfigured()) return { ok: false, error: 'Push не настроен' };
+  let { data: { session } } = await supabase.auth.getSession();
+  if (!session?.access_token) {
+    const refreshed = await supabase.auth.refreshSession();
+    session = refreshed?.data?.session || null;
+  }
+  if (!session?.access_token) {
+    return { ok: false, error: 'Нет активной сессии' };
+  }
+  const { data, error } = await supabase.functions.invoke('send-hw-push', {
+    body: {
+      type: 'broadcast_update',
+      title: String(title || '').trim(),
+      description: String(description || '').trim(),
+      includeSelf: Boolean(includeSelf)
+    }
+  });
+  if (error) {
+    return { ok: false, error: error.message || 'Не удалось отправить рассылку' };
+  }
+  return data || { ok: false, error: 'Пустой ответ сервера' };
+}
