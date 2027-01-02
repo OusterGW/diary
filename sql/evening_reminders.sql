@@ -63,25 +63,23 @@ create trigger trg_evening_reminders_updated_at
 -- 2. Раскомментируйте SQL ниже и замените <SERVICE_ROLE_KEY> на ваш service_role ключ
 --    (или храните ключ в Supabase Vault как 'service_role_key').
 -- =========================================================================
-/*
-create extension if not exists pg_cron;
-create extension if not exists pg_net;
-
-select cron.unschedule('diary-evening-reminders')
-where exists (select 1 from cron.job where jobname = 'diary-evening-reminders');
-
-select cron.schedule(
-  'diary-evening-reminders',
-  '*/5 * * * *',
-  $$
-  select net.http_post(
-    url := 'https://cvjobvwcnuiplvwmvewv.supabase.co/functions/v1/send-hw-push',
-    headers := jsonb_build_object(
-      'Content-Type', 'application/json',
-      'Authorization', 'Bearer <SERVICE_ROLE_KEY>'
-    ),
-    body := '{"type":"evening_reminders"}'::jsonb
-  );
-  $$
-);
-*/
+-- create extension if not exists pg_cron;
+-- create extension if not exists pg_net;
+--
+-- select cron.unschedule('diary-evening-reminders')
+-- where exists (select 1 from cron.job where jobname = 'diary-evening-reminders');
+--
+-- select cron.schedule(
+--   'diary-evening-reminders',
+--   '*/5 * * * *',
+--   $$
+--   select net.http_post(
+--     url := 'https://cvjobvwcnuiplvwmvewv.supabase.co/functions/v1/send-hw-push',
+--     headers := jsonb_build_object(
+--       'Content-Type', 'application/json',
+--       'Authorization', 'Bearer <SERVICE_ROLE_KEY>'
+--     ),
+--     body := '{"type":"evening_reminders"}'::jsonb
+--   );
+--   $$
+-- );
