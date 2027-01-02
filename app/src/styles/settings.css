@@ -29,15 +29,14 @@
   pointer-events: none;
 }
 
-:root[data-theme='dark'] .settings-hero-card::before,
-:root[data-theme='aurora'] .settings-hero-card::before {
+:root[data-theme='dark'] .settings-hero-card::before {
   background:
     radial-gradient(ellipse 95% 68% at 50% -6%, color-mix(in srgb, var(--hero-tint, var(--accent)) 28%, transparent), transparent 72%),
     linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, transparent 48%);
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']):not([data-theme='aurora']) .settings-hero-card::before {
+  :root:not([data-theme='light']) .settings-hero-card::before {
     background:
       radial-gradient(ellipse 95% 68% at 50% -6%, color-mix(in srgb, var(--hero-tint, var(--accent)) 28%, transparent), transparent 72%),
       linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, transparent 48%);
@@ -140,14 +139,13 @@
   color: #af52de;
 }
 
-:root[data-theme='dark'] .settings-role-pill.is-super,
-:root[data-theme='aurora'] .settings-role-pill.is-super {
+:root[data-theme='dark'] .settings-role-pill.is-super {
   background: rgba(191, 90, 242, 0.2);
   color: #bf5af2;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']):not([data-theme='aurora']) .settings-role-pill.is-super {
+  :root:not([data-theme='light']) .settings-role-pill.is-super {
     background: rgba(191, 90, 242, 0.2);
     color: #bf5af2;
   }
@@ -163,14 +161,13 @@
   color: #5856d6;
 }
 
-:root[data-theme='dark'] .settings-role-pill.is-preview,
-:root[data-theme='aurora'] .settings-role-pill.is-preview {
+:root[data-theme='dark'] .settings-role-pill.is-preview {
   background: rgba(94, 92, 230, 0.22);
   color: #7d7aff;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']):not([data-theme='aurora']) .settings-role-pill.is-preview {
+  :root:not([data-theme='light']) .settings-role-pill.is-preview {
     background: rgba(94, 92, 230, 0.22);
     color: #7d7aff;
   }
@@ -427,6 +424,40 @@ a.settings-row:active {
 .settings-theme-btn:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
+}
+
+/* Material Design 3 Settings Refinements */
+:root[data-theme='material'] .settings-hero-card,
+:root[data-theme='material'] .settings-group {
+  background: var(--m3-card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 20px;
+}
+
+:root[data-theme='material'] .settings-hero-card::before {
+  background:
+    radial-gradient(ellipse 90% 60% at 50% -10%, color-mix(in srgb, var(--hero-tint, var(--accent)) 14%, transparent), transparent 72%);
+}
+
+:root[data-theme='material'] .settings-theme-seg {
+  background: transparent;
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+}
+
+:root[data-theme='material'] .settings-theme-slider {
+  background: var(--m3-secondary-container);
+  border: none;
+  box-shadow: none;
+  border-radius: 13px;
+}
+
+:root[data-theme='material'] .settings-theme-btn {
+  border-radius: 13px;
+}
+
+:root[data-theme='material'] .settings-theme-btn.active {
+  color: var(--m3-on-secondary-container);
 }
 
 /* Push Guidance Banner */

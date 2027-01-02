@@ -462,9 +462,10 @@ export default function SchedulePage({
     let active = true;
     Promise.allSettled(
       entries.map(async (entry, idx) => {
-        const res = await fetch(entry.url);
+        const res = await fetch(entry.url, { mode: 'cors' });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const blob = await res.blob();
+        if (!blob || blob.size === 0) throw new Error('Empty blob');
         const mime = blob.type && blob.type.startsWith('image/') ? blob.type : 'image/jpeg';
         const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
         const num = entry.lesson?.lesson_number ?? idx + 1;
@@ -1427,9 +1428,10 @@ export default function SchedulePage({
           if (!files || !files.length) {
             const settled = await Promise.allSettled(
               photoEntries.map(async (entry, idx) => {
-                const res = await fetch(entry.url);
+                const res = await fetch(entry.url, { mode: 'cors' });
                 if (!res.ok) throw new Error('HTTP ' + res.status);
                 const blob = await res.blob();
+                if (!blob || blob.size === 0) throw new Error('Empty blob');
                 const mime = blob.type && blob.type.startsWith('image/') ? blob.type : 'image/jpeg';
                 const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
                 const num = entry.lesson?.lesson_number ?? idx + 1;
@@ -1444,7 +1446,7 @@ export default function SchedulePage({
             }
           }
           if (files.length && navigator.canShare({ files, text: baseText })) {
-            await navigator.share({ title: header, files, text: baseText });
+            await navigator.share({ files, text: baseText });
             return;
           }
         }
@@ -1474,9 +1476,16 @@ export default function SchedulePage({
       }
     }
 
-    const tgUrl = photoEntries.length
-      ? `https://t.me/share/url?url=${encodeURIComponent(photoEntries[0].url)}&text=${encodeURIComponent(textWithLinks)}`
-      : `https://t.me/share/url?url=%20&text=${encodeURIComponent(baseText)}`;
+    let tgUrl = `https://t.me/share/url?url=%20&text=${encodeURIComponent(baseText)}`;
+    if (photoEntries.length > 0) {
+      const extraPhotoLinks = photoEntries.slice(1).map(
+        (e, i) => `${i + 2}. ${e.lesson.subject}: ${e.url}`
+      );
+      const tgText = extraPhotoLinks.length
+        ? `${baseText}\n\n🖼 Ещё фото:\n${extraPhotoLinks.join('\n')}`
+        : baseText;
+      tgUrl = `https://t.me/share/url?url=${encodeURIComponent(photoEntries[0].url)}&text=${encodeURIComponent(tgText)}`;
+    }
     const win = window.open(tgUrl, '_blank', 'noopener,noreferrer');
     if (!win) {
       try {
@@ -2449,6 +2458,30 @@ export default function SchedulePage({
               {detailLesson.is_cancelled && <span className="badge red">Урока не будет</span>}
             </div>
 
+            <div className="sched-detail-top-actions">
+              {!detailLesson.is_cancelled && !isWindowLesson(detailLesson) && (
+                <button
+                  type="button"
+                  className="btn soft sm sched-detail-action-btn"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setAiAskState({ open: true, lesson: detailLesson });
+                  }}
+                >
+                  <MessageCircle size={15} />
+                  <span>Задать вопрос AI</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn tg-btn sm sched-detail-action-btn"
+                onClick={() => shareLessonTelegram(detailLesson)}
+              >
+                <Send size={15} />
+                <span>Поделиться в Telegram</span>
+              </button>
+            </div>
+
             {detailLesson.homework ? (
               <div className="sched-detail-hw">
                 <div className="sched-detail-hw-label">Домашнее задание</div>
@@ -2507,6 +2540,18 @@ export default function SchedulePage({
                   );
                 })}
               </div>
+            )}
+
+            {Boolean(detailLesson.homework?.trim()) && (
+              <button
+                type="button"
+                className="btn soft sm"
+                style={{ width: '100%' }}
+                onClick={() => copyLessonHomework(detailLesson)}
+              >
+                <Copy size={15} />
+                <span>Скопировать ДЗ</span>
+              </button>
             )}
 
             {(() => {
@@ -2584,39 +2629,9 @@ export default function SchedulePage({
                       </div>
                     </div>
                   )}
-
-                  <button
-                    type="button"
-                    className="btn soft sm sched-ai-ask-btn"
-                    onClick={() => {
-                      triggerHaptic('light');
-                      setAiAskState({ open: true, lesson: detailLesson });
-                    }}
-                  >
-                    <MessageCircle size={15} />
-                    <span>Задать вопрос AI</span>
-                  </button>
                 </div>
               );
             })()}
-
-            <div className="row" style={{ gap: 10, marginTop: 4 }}>
-              {Boolean(detailLesson.homework?.trim()) && (
-                <button
-                  type="button"
-                  className="btn soft sm"
-                  style={{ flex: 1 }}
-                  onClick={() => copyLessonHomework(detailLesson)}
-                >
-                  <Copy size={15} />
-                  <span>Скопировать ДЗ</span>
-                </button>
-              )}
-              <button type="button" className="btn tg-btn sm" style={{ flex: 1 }} onClick={() => shareLessonTelegram(detailLesson)}>
-                <Send size={15} />
-                <span>Поделиться в Telegram</span>
-              </button>
-            </div>
           </div>
           );
         })()}

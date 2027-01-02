@@ -677,6 +677,21 @@
   gap: 8px;
 }
 
+.sched-detail-top-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sched-detail-action-btn {
+  flex: 1 1 140px;
+  min-width: 0;
+  white-space: nowrap;
+  font-size: 13px;
+  padding: 0 11px;
+  gap: 6px;
+}
+
 .sched-ai-btn,
 .sched-ai-ask-btn {
   width: 100%;
@@ -787,7 +802,7 @@
   max-width: 85%;
   padding: 9px 13px;
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-text);
   border-bottom-right-radius: 6px;
   white-space: pre-wrap;
   display: flex;
@@ -945,7 +960,7 @@
   border-radius: 14px;
   border: none;
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-text);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1069,52 +1084,93 @@
 
 /* Dark theme refinements */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']):not([data-theme='aurora']) .sched-page .lesson-card.is-live {
+  :root:not([data-theme='light']):not([data-theme='material']) .sched-page .lesson-card.is-live {
     background: color-mix(in srgb, var(--accent) 8%, var(--surface-solid));
   }
-  :root:not([data-theme='light']):not([data-theme='aurora']) .sched-page .lesson-card.is-exam {
+  :root:not([data-theme='light']):not([data-theme='material']) .sched-page .lesson-card.is-exam {
     background: color-mix(in srgb, var(--orange) 8%, var(--surface-solid));
   }
-  :root:not([data-theme='light']):not([data-theme='aurora']) .sched-page .lesson-card.is-cancelled {
+  :root:not([data-theme='light']):not([data-theme='material']) .sched-page .lesson-card.is-cancelled {
     background: color-mix(in srgb, var(--red) 11%, var(--surface-solid));
   }
-  :root:not([data-theme='light']):not([data-theme='aurora']) .sched-hw-box {
+  :root:not([data-theme='light']):not([data-theme='material']) .sched-hw-box {
     background: rgba(255, 255, 255, 0.045);
   }
-  :root:not([data-theme='light']):not([data-theme='aurora']) .sched-ai-box,
-  :root:not([data-theme='light']):not([data-theme='aurora']) .ai-ask-msg.is-model {
+  :root:not([data-theme='light']):not([data-theme='material']) .sched-ai-box,
+  :root:not([data-theme='light']):not([data-theme='material']) .ai-ask-msg.is-model {
     background: color-mix(in srgb, var(--accent) 10%, var(--surface-solid));
   }
 }
 
-:root[data-theme='dark'] .sched-page .lesson-card.is-live,
-:root[data-theme='aurora'] .sched-page .lesson-card.is-live {
+:root[data-theme='dark'] .sched-page .lesson-card.is-live {
   background: color-mix(in srgb, var(--accent) 8%, var(--surface-solid));
 }
 
-:root[data-theme='dark'] .sched-page .lesson-card.is-exam,
-:root[data-theme='aurora'] .sched-page .lesson-card.is-exam {
+:root[data-theme='dark'] .sched-page .lesson-card.is-exam {
   background: color-mix(in srgb, var(--orange) 8%, var(--surface-solid));
 }
 
-:root[data-theme='dark'] .sched-page .lesson-card.is-cancelled,
-:root[data-theme='aurora'] .sched-page .lesson-card.is-cancelled {
+:root[data-theme='dark'] .sched-page .lesson-card.is-cancelled {
   background: color-mix(in srgb, var(--red) 11%, var(--surface-solid));
 }
 
-:root[data-theme='dark'] .sched-hw-box,
-:root[data-theme='aurora'] .sched-hw-box {
+:root[data-theme='dark'] .sched-hw-box {
   background: rgba(255, 255, 255, 0.045);
 }
 
 :root[data-theme='dark'] .sched-ai-box,
-:root[data-theme='dark'] .ai-ask-msg.is-model,
-:root[data-theme='aurora'] .sched-ai-box,
-:root[data-theme='aurora'] .ai-ask-msg.is-model {
+:root[data-theme='dark'] .ai-ask-msg.is-model {
   background: color-mix(in srgb, var(--accent) 10%, var(--surface-solid));
 }
 
-:root[data-theme='aurora'] .sched-ai-btn {
-  background: linear-gradient(135deg, #7c5cff, #38bdf8);
-  border-color: transparent;
+/* Material Design 3 Schedule Refinements */
+:root[data-theme='material'] .sched-req-status,
+:root[data-theme='material'] .sched-req-cta,
+:root[data-theme='material'] .sched-page .edit-toolbar,
+:root[data-theme='material'] .sched-summary,
+:root[data-theme='material'] .sched-page .ann-banner {
+  background: var(--m3-card-bg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 1px solid var(--card-border);
+  border-radius: 20px;
+}
+
+:root[data-theme='material'] .sched-page .lesson-card {
+  background: var(--m3-card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 20px;
+}
+
+:root[data-theme='material'] .sched-page .lesson-card.is-live {
+  background: color-mix(in srgb, var(--accent) 7%, var(--m3-card-bg));
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--card-border));
+}
+
+:root[data-theme='material'] .sched-page .lesson-card.is-exam {
+  background: color-mix(in srgb, var(--orange) 7%, var(--m3-card-bg));
+  border-color: color-mix(in srgb, var(--orange) 42%, var(--card-border));
+}
+
+:root[data-theme='material'] .sched-page .lesson-card.is-cancelled {
+  background: color-mix(in srgb, var(--red) 7%, var(--m3-card-bg));
+  border-color: color-mix(in srgb, var(--red) 34%, var(--card-border));
+}
+
+:root[data-theme='material'] .sched-ai-box,
+:root[data-theme='material'] .ai-ask-msg.is-model {
+  background: var(--surface-elevated);
+  border: 1px solid var(--card-border);
+  border-radius: 20px;
+}
+
+:root[data-theme='material'] .ai-ask-input {
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  background: var(--m3-card-bg);
+}
+
+:root[data-theme='material'] .ai-ask-attach-btn,
+:root[data-theme='material'] .ai-ask-send-btn {
+  border-radius: 16px;
 }

@@ -42,22 +42,20 @@
   background: radial-gradient(circle, rgba(175, 82, 222, 0.14) 0%, rgba(0, 122, 255, 0.08) 50%, transparent 74%);
 }
 
-:root[data-theme='dark'] .auth-wrap::before,
-:root[data-theme='aurora'] .auth-wrap::before {
+:root[data-theme='dark'] .auth-wrap::before {
   background: radial-gradient(circle, rgba(10, 132, 255, 0.26) 0%, rgba(94, 92, 230, 0.12) 50%, transparent 74%);
 }
 
-:root[data-theme='dark'] .auth-wrap::after,
-:root[data-theme='aurora'] .auth-wrap::after {
+:root[data-theme='dark'] .auth-wrap::after {
   background: radial-gradient(circle, rgba(191, 90, 242, 0.2) 0%, rgba(10, 132, 255, 0.1) 50%, transparent 74%);
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']):not([data-theme='aurora']) .auth-wrap::before {
+  :root:not([data-theme='light']):not([data-theme='material']) .auth-wrap::before {
     background: radial-gradient(circle, rgba(10, 132, 255, 0.26) 0%, rgba(94, 92, 230, 0.12) 50%, transparent 74%);
   }
 
-  :root:not([data-theme='light']):not([data-theme='aurora']) .auth-wrap::after {
+  :root:not([data-theme='light']):not([data-theme='material']) .auth-wrap::after {
     background: radial-gradient(circle, rgba(191, 90, 242, 0.2) 0%, rgba(10, 132, 255, 0.1) 50%, transparent 74%);
   }
 }

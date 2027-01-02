@@ -14,6 +14,7 @@ import {
   ImagePlus,
   Info,
   KeyRound,
+  Layers,
   LogOut,
   Mail,
   MessageSquare,
@@ -21,7 +22,6 @@ import {
   Moon,
   Send,
   ShieldCheck,
-  Sparkles,
   Sun,
   Trash2,
   User,
@@ -73,7 +73,7 @@ const THEME_OPTIONS = [
   { id: 'auto', label: 'Авто', icon: Monitor },
   { id: 'light', label: 'Светлая', icon: Sun },
   { id: 'dark', label: 'Тёмная', icon: Moon },
-  { id: 'aurora', label: 'Аврора', icon: Sparkles }
+  { id: 'material', label: 'Material', icon: Layers }
 ];
 
 function formatShortDateTime(iso) {

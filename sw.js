@@ -1,5 +1,5 @@
-// Diary Service Worker v11 (React/Vite Assets + Push + SWR Offline Cache)
-const SHELL_CACHE = 'diary-shell-v11';
+// Diary Service Worker v12 (React/Vite Assets + Push + Network-First HTML / SWR Shell Cache)
+const SHELL_CACHE = 'diary-shell-v12';
 const ASSETS_CACHE = 'diary-assets-v1';
 const MEDIA_CACHE = 'diary-media-v3';
 const MAX_ASSET_CACHE_ENTRIES = 60;
@@ -98,7 +98,8 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // index.html и остальные ресурсы: Stale-While-Revalidate для мгновенного запуска
+  // index.html (навигация): Network-First с таймаутом 2.5с и откатом в кэш, чтобы свежие деплои приходили сразу
+  // Остальные shell-ресурсы (manifest, icon): Stale-While-Revalidate
   event.respondWith((async () => {
     const cache = await caches.open(SHELL_CACHE);
     const isNav = req.mode === 'navigate';
@@ -123,6 +124,21 @@ self.addEventListener('fetch', event => {
         return res;
       })
       .catch(() => null);
+
+    if (isNav) {
+      const timeoutPromise = cached
+        ? new Promise(resolve => setTimeout(() => resolve(null), 2500))
+        : networkPromise;
+      const fastNet = await Promise.race([networkPromise, timeoutPromise]);
+      if (fastNet && fastNet.ok) return fastNet;
+      if (cached) {
+        event.waitUntil(networkPromise);
+        return cached;
+      }
+      const res = await networkPromise;
+      if (res) return res;
+      return new Response('Offline', { status: 503, statusText: 'Offline' });
+    }
 
     if (cached) {
       event.waitUntil(networkPromise);
