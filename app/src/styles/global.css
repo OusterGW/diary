@@ -1696,6 +1696,15 @@ input[type="time"].input {
   display: block;
 }
 
+.onboarding-logo {
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+  margin: 0 auto 14px;
+  display: block;
+  object-fit: cover;
+}
+
 .auth-notice {
   background: var(--accent-soft);
   border-radius: 16px;

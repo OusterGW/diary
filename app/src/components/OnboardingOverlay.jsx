@@ -74,7 +74,7 @@ export default function OnboardingOverlay({ open, userId, onClose, onShowToast }
         role="dialog"
         aria-modal="true"
       >
-        <img src="./icon.png" alt="Diary" className="auth-logo" />
+        <img src="./icon.png" alt="Diary" className="onboarding-logo" />
 
         {step === 0 ? (
           <div className="stack" style={{ gap: 14 }}>
