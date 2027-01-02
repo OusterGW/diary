@@ -113,7 +113,7 @@ export default function AiAskSheet({
       });
       setChatsByCtx(prev => ({
         ...prev,
-        [requestCtx]: [...(prev[requestCtx] || []), { role: 'model', text: answer }]
+        [requestCtx]: [...(prev[requestCtx] || []), { role: 'model', text: answer, animate: true }]
       }));
     } catch (err) {
       const details = err?.details;
@@ -293,7 +293,15 @@ export default function AiAskSheet({
                       <Copy size={13} />
                     </button>
                   </div>
-                  <AiSolutionContent text={m.text} />
+                  <AiSolutionContent
+                    text={m.text}
+                    animate={Boolean(m.animate)}
+                    onProgress={() => {
+                      if (listRef.current) {
+                        listRef.current.scrollTop = listRef.current.scrollHeight;
+                      }
+                    }}
+                  />
                 </div>
               )
             )

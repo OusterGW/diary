@@ -1,4 +1,4 @@
-import React, { Fragment, useMemo } from 'react';
+import React, { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import '../styles/ai-solution.css';
@@ -994,8 +994,160 @@ function parseBlocks(rawText) {
   return blocks;
 }
 
-export default function AiSolutionContent({ text }) {
-  const blocks = useMemo(() => parseBlocks(text), [text]);
+function splitRevealTokens(rawText) {
+  const str = String(rawText || '');
+  if (!str) return [];
+  const tokens = [];
+  let i = 0;
+
+  while (i < str.length) {
+    // Code fence ```...```
+    if (str.startsWith('```', i)) {
+      const end = str.indexOf('```', i + 3);
+      if (end !== -1) {
+        tokens.push(str.slice(i, end + 3));
+        i = end + 3;
+        continue;
+      }
+    }
+
+    // Display math $$...$$
+    if (str.startsWith('$$', i)) {
+      const end = findClosingToken(str, i + 2, '$$');
+      if (end !== -1) {
+        tokens.push(str.slice(i, end + 2));
+        i = end + 2;
+        continue;
+      }
+    }
+
+    // Display math \[...\]
+    if (str.startsWith('\\[', i)) {
+      const end = str.indexOf('\\]', i + 2);
+      if (end !== -1) {
+        tokens.push(str.slice(i, end + 2));
+        i = end + 2;
+        continue;
+      }
+    }
+
+    // Inline math \(...\)
+    if (str.startsWith('\\(', i)) {
+      const end = str.indexOf('\\)', i + 2);
+      if (end !== -1) {
+        tokens.push(str.slice(i, end + 2));
+        i = end + 2;
+        continue;
+      }
+    }
+
+    // LaTeX environment \begin{...}...\end{...}
+    if (str.startsWith('\\begin{', i)) {
+      const envMatch = str.slice(i).match(/^\\begin\{([a-zA-Z*]+)\}/);
+      if (envMatch) {
+        const endToken = `\\end{${envMatch[1]}}`;
+        const endIdx = str.indexOf(endToken, i + envMatch[0].length);
+        if (endIdx !== -1) {
+          tokens.push(str.slice(i, endIdx + endToken.length));
+          i = endIdx + endToken.length;
+          continue;
+        }
+      }
+    }
+
+    // Inline math $...$
+    if (str[i] === '$' && i + 1 < str.length && str[i + 1] !== '$' && !/\s/.test(str[i + 1])) {
+      const end = findClosingDollar(str, i + 1);
+      if (end !== -1) {
+        tokens.push(str.slice(i, end + 1));
+        i = end + 1;
+        continue;
+      }
+    }
+
+    // Inline HTML tag <...>
+    if (str[i] === '<') {
+      const end = str.indexOf('>', i + 1);
+      if (end !== -1 && end - i < 24) {
+        tokens.push(str.slice(i, end + 1));
+        i = end + 1;
+        continue;
+      }
+    }
+
+    // Regular word + trailing horizontal whitespace, or newline
+    if (str[i] === '\n') {
+      tokens.push('\n');
+      i++;
+      continue;
+    }
+
+    let j = i;
+    while (j < str.length && !/\s/.test(str[j]) && str[j] !== '$' && str[j] !== '<') {
+      if (str.startsWith('\\(', j) || str.startsWith('\\[', j) || str.startsWith('\\begin{', j)) {
+        break;
+      }
+      j++;
+    }
+    if (j === i) j++;
+    while (j < str.length && (str[j] === ' ' || str[j] === '\t')) {
+      j++;
+    }
+    tokens.push(str.slice(i, j));
+    i = j;
+  }
+
+  return tokens;
+}
+
+export default function AiSolutionContent({ text, animate = false, onProgress = null }) {
+  const fullText = String(text || '');
+  const tokens = useMemo(() => (animate ? splitRevealTokens(fullText) : null), [animate, fullText]);
+  const [revealedCount, setRevealedCount] = useState(() => (animate && tokens ? Math.min(tokens.length, 3) : 0));
+  const onProgressRef = useRef(onProgress);
+  onProgressRef.current = onProgress;
+
+  useEffect(() => {
+    if (!animate || !tokens || tokens.length === 0) {
+      setRevealedCount(0);
+      return;
+    }
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    if (reduced) {
+      setRevealedCount(tokens.length);
+      return;
+    }
+
+    let count = Math.min(tokens.length, 3);
+    setRevealedCount(count);
+    const step = Math.max(1, Math.ceil(tokens.length / 50));
+    let lastTime = 0;
+    let rafId = 0;
+
+    const tick = now => {
+      if (!lastTime || now - lastTime >= 32) {
+        lastTime = now;
+        count = Math.min(tokens.length, count + step);
+        setRevealedCount(count);
+        onProgressRef.current?.();
+        if (count >= tokens.length) return;
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [animate, tokens]);
+
+  const isAnimating = Boolean(animate && tokens && revealedCount < tokens.length);
+  const visibleText = useMemo(() => {
+    if (!isAnimating || !tokens) return fullText;
+    return tokens.slice(0, revealedCount).join('');
+  }, [isAnimating, tokens, revealedCount, fullText]);
+
+  const blocks = useMemo(() => parseBlocks(visibleText), [visibleText]);
 
   return (
     <div className="ai-md">
@@ -1072,6 +1224,7 @@ export default function AiSolutionContent({ text }) {
             return <p key={k}>{renderLinesWithBreaks(block.lines, k)}</p>;
         }
       })}
+      {isAnimating && <span className="ai-md-cursor" aria-hidden="true" />}
     </div>
   );
 }

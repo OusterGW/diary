@@ -59,7 +59,6 @@ export default function BottomSheet({
   const [dragY, setDragY] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [stackPos, setStackPos] = useState({ isTop: true, isUnder: false });
-  const [vvBox, setVvBox] = useState(null);
 
   const titleId = useId();
   const cardRef = useRef(null);
@@ -68,6 +67,8 @@ export default function BottomSheet({
   const dragRef = useRef({ active: false, startX: 0, startY: 0, startTime: 0, mode: null, fromHead: false });
   const latestOnBackRef = useRef(onBack);
   latestOnBackRef.current = onBack;
+  const latestOnCloseRef = useRef(onClose);
+  latestOnCloseRef.current = onClose;
 
   useEffect(() => {
     const syncStack = () => {
@@ -142,7 +143,7 @@ export default function BottomSheet({
       if (!isTop) return;
       if (e.key === 'Escape') {
         if (latestOnBackRef.current) latestOnBackRef.current();
-        else onClose?.();
+        else latestOnCloseRef.current?.();
         return;
       }
       if (e.key === 'Tab' && cardRef.current) {
@@ -168,7 +169,7 @@ export default function BottomSheet({
       releaseSheetLock(token);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [visible, onClose]);
+  }, [visible]);
 
   useEffect(() => {
     const token = lockTokenRef.current;
@@ -177,31 +178,6 @@ export default function BottomSheet({
       unregisterSheetFromStack(token);
     };
   }, []);
-
-  useEffect(() => {
-    if (!visible || typeof window === 'undefined' || !window.visualViewport) {
-      setVvBox(null);
-      return;
-    }
-    const vv = window.visualViewport;
-    const syncViewport = () => {
-      const h = Math.round(vv.height);
-      const top = Math.max(0, Math.round(vv.offsetTop));
-      const keyboardOpen = h < window.innerHeight - 60;
-      if (keyboardOpen || fullScreen) {
-        setVvBox({ height: h, top });
-      } else {
-        setVvBox(null);
-      }
-    };
-    syncViewport();
-    vv.addEventListener('resize', syncViewport);
-    vv.addEventListener('scroll', syncViewport);
-    return () => {
-      vv.removeEventListener('resize', syncViewport);
-      vv.removeEventListener('scroll', syncViewport);
-    };
-  }, [visible, fullScreen]);
 
   useEffect(() => {
     const el = cardRef.current;
@@ -276,7 +252,7 @@ export default function BottomSheet({
   const isHeaderInteractive = target => Boolean(target?.closest('button, a, input, select, textarea'));
 
   const handleTouchStart = e => {
-    if (fullScreen) return;
+    if (fullScreen || e.target?.closest?.('input, textarea, select, [contenteditable]')) return;
     const t = e.touches[0];
     if (!t) return;
     if (onBack && t.clientX <= 28) {
@@ -361,17 +337,11 @@ export default function BottomSheet({
       </button>
     ) : null);
 
-  const backdropStyle =
-    visible && vvBox
-      ? { height: `${vvBox.height}px`, top: `${vvBox.top}px`, bottom: 'auto' }
-      : undefined;
-
   return createPortal(
     <div
       className={`sheet-backdrop ${visible ? 'open' : ''} ${fullScreen ? 'is-fullscreen' : ''}`}
-      style={backdropStyle}
       onClick={e => {
-        if (e.target === e.currentTarget) onClose?.();
+        if (e.target === e.currentTarget) latestOnCloseRef.current?.();
       }}
     >
       <div

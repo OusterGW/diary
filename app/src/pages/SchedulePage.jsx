@@ -166,7 +166,7 @@ export default function SchedulePage({
   const [contextMenu, setContextMenu] = useState(null); // { lesson, x, y }
   const [detailLessonId, setDetailLessonId] = useState(null);
   const detailLesson = useMemo(() => lessons.find(l => l.id === detailLessonId) || null, [lessons, detailLessonId]);
-  const [aiState, setAiState] = useState({ lessonKey: '', loading: false, solution: '', cached: false, error: '' });
+  const [aiState, setAiState] = useState({ lessonKey: '', loading: false, solution: '', cached: false, animate: false, error: '' });
   const [aiAskState, setAiAskState] = useState({ open: false, lesson: null });
   const detailAiKeyRef = useRef('');
   const [animateEnter, setAnimateEnter] = useState(!initialLessonsAnimated);
@@ -365,7 +365,7 @@ export default function SchedulePage({
     const key = buildLessonAiKey(detailLesson);
     detailAiKeyRef.current = key;
     if (!key) {
-      setAiState({ lessonKey: '', loading: false, solution: '', cached: false, error: '' });
+      setAiState({ lessonKey: '', loading: false, solution: '', cached: false, animate: false, error: '' });
       return;
     }
     const mem = getMemoryAiSolution(detailLesson);
@@ -374,6 +374,7 @@ export default function SchedulePage({
       loading: false,
       solution: mem?.solution || '',
       cached: Boolean(mem?.cached),
+      animate: false,
       error: ''
     });
   }, [detailLesson]);
@@ -1456,6 +1457,7 @@ export default function SchedulePage({
       loading: true,
       solution: force ? prev.solution : '',
       cached: force ? prev.cached : false,
+      animate: false,
       error: ''
     }));
     try {
@@ -1466,6 +1468,7 @@ export default function SchedulePage({
         loading: false,
         solution: res.solution,
         cached: Boolean(res.cached),
+        animate: !res.cached,
         error: ''
       });
     } catch (err) {
@@ -2469,7 +2472,7 @@ export default function SchedulePage({
                       </div>
                       <div className="sched-ai-body">
                         <Suspense fallback={<div style={{ whiteSpace: 'pre-wrap' }}>{solution}</div>}>
-                          <AiSolutionContent text={solution} />
+                          <AiSolutionContent text={solution} animate={Boolean(aiState.animate)} />
                         </Suspense>
                       </div>
                     </div>
