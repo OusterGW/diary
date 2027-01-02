@@ -1,5 +1,6 @@
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Clock, Copy, Send, Sparkles, Trash2 } from 'lucide-react';
+import AiSolutionContent from './AiSolutionContent';
 import BottomSheet from './BottomSheet';
 import { triggerHaptic } from '../lib/haptics';
 import {
@@ -7,8 +8,6 @@ import {
   getAiAskStatus,
   getLocalBlockedUntilMs
 } from '../services/aiSolver';
-
-const AiSolutionContent = lazy(() => import('./AiSolutionContent'));
 
 function formatCountdown(totalSec) {
   const s = Math.max(0, Math.floor(totalSec));
@@ -293,9 +292,7 @@ export default function AiAskSheet({
                       <Copy size={13} />
                     </button>
                   </div>
-                  <Suspense fallback={<div style={{ whiteSpace: 'pre-wrap' }}>{m.text}</div>}>
-                    <AiSolutionContent text={m.text} />
-                  </Suspense>
+                  <AiSolutionContent text={m.text} />
                 </div>
               )
             )
