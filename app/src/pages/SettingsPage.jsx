@@ -935,7 +935,7 @@ export default function SettingsPage({
             </div>
             <div className="settings-row-text">
               <div className="settings-row-title">О приложении</div>
-              <div className="settings-row-sub">Версия 2.0.0 и обучение</div>
+              <div className="settings-row-sub">Версия 2.0.0</div>
             </div>
           </div>
           <ChevronRight size={18} color="var(--muted)" />
@@ -1262,6 +1262,7 @@ export default function SettingsPage({
       {/* Nested My Bug Reports & Detail Sheet */}
       <BottomSheet
         open={myBugsOpen}
+        expandable
         onClose={() => {
           setMyBugsOpen(false);
           setSelectedMyBugId(null);

@@ -284,6 +284,7 @@ export default function AiAskSheet({
     <BottomSheet
       open={open}
       onClose={onClose}
+      expandable
       fullScreen={fullScreen}
       onFullScreenChange={setFullScreen}
       title={lesson ? `AI · ${lesson.subject}` : 'Вопрос AI'}

@@ -150,6 +150,15 @@ export default function AdminPage({
   const [selectedLogUserId, setSelectedLogUserId] = useState('all');
   const [showAllLogs, setShowAllLogs] = useState(false);
   const [hideSelf, setHideSelf] = useState(false);
+  const [statsVersion, setStatsVersion] = useState(0);
+  const [journalQuery, setJournalQuery] = useState({
+    key: '',
+    logs: [],
+    exactCount: null,
+    loading: false,
+    error: ''
+  });
+  const journalReqIdRef = useRef(0);
   const [confirmClearLogsOpen, setConfirmClearLogsOpen] = useState(false);
   const [clearingLogs, setClearingLogs] = useState(false);
 
@@ -229,6 +238,7 @@ export default function AdminPage({
       setActivityLogs([]);
       setExactCounts({ visits: null, logs: null });
       setStatsError('');
+      setJournalQuery({ key: '', logs: [], exactCount: null, loading: false, error: '' });
     }
   }, [currentUser?.id]);
 
@@ -267,7 +277,7 @@ export default function AdminPage({
             .from('app_activity_logs')
             .select('id, user_id, action, details, created_at')
             .order('created_at', { ascending: false })
-            .limit(400),
+            .limit(1000),
           supabase.from('app_visits').select('id', { count: 'exact', head: true }),
           supabase.from('app_activity_logs').select('id', { count: 'exact', head: true })
         ]),
@@ -314,6 +324,7 @@ export default function AdminPage({
           exactLogsCount: nextExactL,
           loaded: true
         };
+        setStatsVersion(v => v + 1);
       }
 
       if (visitsRes.error && logsRes.error) {
@@ -350,8 +361,80 @@ export default function AdminPage({
     }
   }, [pullRefreshSeq, isSuperAdmin, activeTab, loadStats]);
 
+  const journalFilterKey = `${period}|${selectedLogUserId}|${hideSelf ? '1' : '0'}`;
+  const usesServerJournal = selectedLogUserId !== 'all' || hideSelf || period !== 'today';
+
+  useEffect(() => {
+    if (!isSuperAdmin || activeTab !== 'stats' || statsView !== 'logs' || !usesServerJournal || !currentUser?.id) {
+      return;
+    }
+    const reqId = ++journalReqIdRef.current;
+    const key = journalFilterKey;
+    setJournalQuery(prev => ({
+      ...prev,
+      key,
+      loading: true,
+      error: ''
+    }));
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const now = new Date();
+        const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const startWeek = new Date(startToday.getTime() - 6 * 86400000);
+
+        let query = supabase
+          .from('app_activity_logs')
+          .select('id, user_id, action, details, created_at', { count: 'exact' })
+          .order('created_at', { ascending: false })
+          .limit(300);
+
+        if (selectedLogUserId !== 'all') {
+          query = query.eq('user_id', selectedLogUserId);
+        } else if (hideSelf) {
+          query = query.neq('user_id', currentUser.id);
+        }
+
+        if (period === 'today') {
+          query = query.gte('created_at', startToday.toISOString());
+        } else if (period === 'week') {
+          query = query.gte('created_at', startWeek.toISOString());
+        }
+
+        const res = await withTimeout(query, 9000);
+        if (cancelled || !mountedRef.current || reqId !== journalReqIdRef.current) return;
+
+        if (res.error || !Array.isArray(res.data)) {
+          setJournalQuery(prev =>
+            prev.key === key ? { ...prev, loading: false, error: res.error?.message || 'Ошибка загрузки журнала' } : prev
+          );
+          return;
+        }
+
+        setJournalQuery({
+          key,
+          logs: res.data,
+          exactCount: typeof res.count === 'number' ? res.count : res.data.length,
+          loading: false,
+          error: ''
+        });
+      } catch (err) {
+        if (cancelled || !mountedRef.current || reqId !== journalReqIdRef.current) return;
+        setJournalQuery(prev =>
+          prev.key === key ? { ...prev, loading: false, error: err?.message || 'Ошибка загрузки журнала' } : prev
+        );
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isSuperAdmin, activeTab, statsView, usesServerJournal, journalFilterKey, period, selectedLogUserId, hideSelf, currentUser?.id, statsVersion]);
+
   const toggleHideSelf = () => {
     triggerHaptic('light');
+    setShowAllLogs(false);
     setHideSelf(prev => {
       const next = !prev;
       if (next && selectedLogUserId === currentUser?.id) {
@@ -420,6 +503,8 @@ export default function AdminPage({
       }
       setStatsError('');
       setShowAllLogs(false);
+      setJournalQuery({ key: '', logs: [], exactCount: null, loading: false, error: '' });
+      setStatsVersion(v => v + 1);
       setConfirmClearLogsOpen(false);
       onShowToast('Вся статистика очищена');
     } catch (err) {
@@ -498,7 +583,7 @@ export default function AdminPage({
       totalActions: totalActionsDisplay,
       filteredActionsCount: filteredUserLogs.length,
       userRows,
-      recentLogs: filteredUserLogs.slice(0, 80),
+      recentLogs: filteredUserLogs.slice(0, 200),
       membersMap
     };
   }, [visits, activityLogs, exactCounts, members, period, selectedLogUserId, hideSelf, currentUser?.id]);
@@ -862,13 +947,13 @@ export default function AdminPage({
         <div className="stack fade-in-soft">
           <div className="segmented" style={{ '--cols': 3 }}>
             <div className="seg-slider" style={{ '--idx': periodIdx }} />
-            <button type="button" className={`seg-btn ${period === 'today' ? 'active' : ''}`} onClick={() => setPeriod('today')}>
+            <button type="button" className={`seg-btn ${period === 'today' ? 'active' : ''}`} onClick={() => { setShowAllLogs(false); setPeriod('today'); }}>
               Сегодня
             </button>
-            <button type="button" className={`seg-btn ${period === 'week' ? 'active' : ''}`} onClick={() => setPeriod('week')}>
+            <button type="button" className={`seg-btn ${period === 'week' ? 'active' : ''}`} onClick={() => { setShowAllLogs(false); setPeriod('week'); }}>
               7 дней
             </button>
-            <button type="button" className={`seg-btn ${period === 'all' ? 'active' : ''}`} onClick={() => setPeriod('all')}>
+            <button type="button" className={`seg-btn ${period === 'all' ? 'active' : ''}`} onClick={() => { setShowAllLogs(false); setPeriod('all'); }}>
               Всё время
             </button>
           </div>
@@ -1015,16 +1100,29 @@ export default function AdminPage({
                     ))}
                   </div>
                 )
-              ) : (
+              ) : (() => {
+                const serverJournalReady =
+                  usesServerJournal && journalQuery.key === journalFilterKey && !journalQuery.loading && !journalQuery.error;
+                const serverJournalLoading =
+                  usesServerJournal && (journalQuery.key !== journalFilterKey || journalQuery.loading);
+                const displayedLogs = serverJournalReady ? journalQuery.logs : statsSummary.recentLogs;
+                const displayedLogsCount = serverJournalReady
+                  ? (journalQuery.exactCount ?? journalQuery.logs.length)
+                  : statsSummary.filteredActionsCount;
+
+                return (
                 <>
                   <div className="admin-logs-toolbar">
                     <div className="ios-section-label" style={{ paddingBottom: 0 }}>
-                      Действий ({statsSummary.filteredActionsCount})
+                      Действий ({serverJournalLoading ? '...' : displayedLogsCount})
                     </div>
                     <select
                       className="select admin-user-select"
                       value={selectedLogUserId}
-                      onChange={e => setSelectedLogUserId(e.target.value)}
+                      onChange={e => {
+                        setShowAllLogs(false);
+                        setSelectedLogUserId(e.target.value);
+                      }}
                       aria-label="Фильтр по участнику"
                     >
                       <option value="all">Все участники</option>
@@ -1036,7 +1134,12 @@ export default function AdminPage({
                     </select>
                   </div>
 
-                  {statsSummary.recentLogs.length === 0 ? (
+                  {serverJournalLoading ? (
+                    <div className="admin-status-card">
+                      <span className="spinner" />
+                      <div className="admin-status-sub">Загрузка журнала действий...</div>
+                    </div>
+                  ) : displayedLogs.length === 0 ? (
                     <div className="admin-status-card">
                       <div className="admin-status-icon">
                         <Activity size={22} />
@@ -1050,7 +1153,7 @@ export default function AdminPage({
                     </div>
                   ) : (
                     <div className="ios-group" style={{ marginBottom: 0 }}>
-                      {(showAllLogs ? statsSummary.recentLogs : statsSummary.recentLogs.slice(0, 15)).map(log => {
+                      {(showAllLogs ? displayedLogs : displayedLogs.slice(0, 15)).map(log => {
                         const prof = statsSummary.membersMap.get(log.user_id) || {
                           id: log.user_id,
                           full_name: 'Участник'
@@ -1086,19 +1189,20 @@ export default function AdminPage({
                           </div>
                         );
                       })}
-                      {statsSummary.recentLogs.length > 15 && (
+                      {displayedLogs.length > 15 && (
                         <button
                           type="button"
                           className="admin-log-more-btn"
                           onClick={() => setShowAllLogs(v => !v)}
                         >
-                          {showAllLogs ? 'Свернуть' : `Показать все (${statsSummary.recentLogs.length})`}
+                          {showAllLogs ? 'Свернуть' : `Показать все (${displayedLogs.length})`}
                         </button>
                       )}
                     </div>
                   )}
                 </>
-              )}
+                );
+              })()}
             </div>
           )}
         </div>
@@ -1457,6 +1561,7 @@ export default function AdminPage({
       <BottomSheet
         open={Boolean(selectedBug)}
         onClose={() => setSelectedBugId(null)}
+        expandable
         title={selectedBug?.title || 'Обращение'}
         rightExtra={
           selectedBug ? (

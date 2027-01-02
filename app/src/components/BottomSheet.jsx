@@ -78,7 +78,7 @@ export default function BottomSheet({
   viewDir = 'push',
   fullScreen = false,
   onFullScreenChange = null,
-  expandable = true,
+  expandable = false,
   floatingAction = null,
   children
 }) {

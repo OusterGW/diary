@@ -2441,6 +2441,7 @@ export default function SchedulePage({
       <BottomSheet
         open={Boolean(detailLesson)}
         onClose={() => setDetailLessonId(null)}
+        expandable
         title={detailLesson ? `${detailLesson.lesson_number}. ${detailLesson.subject}` : ''}
         rightExtra={
           detailLesson ? (
